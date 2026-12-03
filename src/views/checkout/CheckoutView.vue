@@ -38,10 +38,11 @@ const isInvalidCheckoutItem = computed(() => {
   return !experience.value;
 });
 
-// Número efectivo de pasajeros según modo de compra
+// Número efectivo de viajeros únicos según modo de compra
+// En carrito multitour, las experiencias comparten pasajeros: se toma el máximo de pax entre los tours del carrito.
 const effectivePaxCount = computed(() => {
   if (checkoutMode.value === 'cart' && cartStore.items.length > 0) {
-    return Math.max(1, cartStore.totalItems);
+    return Math.max(1, cartStore.maxPassengers);
   }
   return paxCount.value;
 });

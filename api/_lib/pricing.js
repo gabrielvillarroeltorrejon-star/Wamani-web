@@ -130,7 +130,7 @@ export async function calculateOrderPricing(payload) {
       }
 
       subtotal += unitPrice * itemQty;
-      totalPax += itemQty;
+      totalPax = Math.max(totalPax, itemQty);
       validatedItems.push({
         tourId: pkg ? pkg.id : exp.id,
         tourTitle: pkg ? pkg.title : exp.title,

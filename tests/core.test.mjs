@@ -69,6 +69,25 @@ test('pricing.js recalcula tarifas server-side para tour directo, paquete y carr
   });
   assert.equal(cart.amount, 140000);
   assert.equal(cart.experienceSlug, 'cart');
+
+  const multiCart = await calculateOrderPricing({
+    mode: 'cart',
+    cartItems: [
+      { tourId: 'parque-safari-desde-santiago', tickets: [{ type: 'adult', quantity: 2 }] },
+      { tourId: 'concha-y-toro-centro-del-vino', tickets: [{ type: 'adult', quantity: 2 }] }
+    ]
+  });
+  assert.equal(multiCart.pax, 2);
+  assert.equal(multiCart.amount, 250000);
+
+  const asymmetricCart = await calculateOrderPricing({
+    mode: 'cart',
+    cartItems: [
+      { tourId: 'parque-safari-desde-santiago', tickets: [{ type: 'adult', quantity: 2 }] },
+      { tourId: 'concha-y-toro-centro-del-vino', tickets: [{ type: 'adult', quantity: 3 }] }
+    ]
+  });
+  assert.equal(asymmetricCart.pax, 3);
 });
 
 test('mockData incluye variedad real de dificultades y currency.ts formatea sin prefijo duplicado', () => {

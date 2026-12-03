@@ -41,6 +41,15 @@ export const useCartStore = defineStore('cart', {
       }
       return count;
     },
+
+    maxPassengers: (state) => {
+      let maxPax = 0;
+      for (const item of state.items) {
+        const itemPax = item.tickets.reduce((sum, ticket) => sum + (Number(ticket.quantity) || 0), 0);
+        if (itemPax > maxPax) maxPax = itemPax;
+      }
+      return maxPax;
+    },
     
     subtotal: (state) => {
       let sum = 0;
