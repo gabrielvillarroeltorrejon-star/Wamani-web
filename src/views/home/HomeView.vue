@@ -70,30 +70,6 @@ onUnmounted(() => {
     <!-- 1. Hero Principal -->
     <HomeHero />
 
-    <!-- Franja de Confianza Oficial (CRO) -->
-    <section aria-label="Garantías y acreditaciones oficiales" class="trust-strip py-3 border-bottom border-light border-opacity-10">
-      <div class="container">
-        <div class="row g-2 justify-content-center align-items-center text-center small fw-semibold" style="color: #F7F4EC;">
-          <div class="col-6 col-md-3 d-flex align-items-center justify-content-center gap-2">
-            <i class="bi bi-patch-check-fill text-accent" aria-hidden="true"></i>
-            <span>Registro SERNATUR N° {{ contentStore.content.legal.sernaturRegistry }}</span>
-          </div>
-          <div class="col-6 col-md-3 d-flex align-items-center justify-content-center gap-2">
-            <i class="bi bi-credit-card-2-front-fill text-accent" aria-hidden="true"></i>
-            <span>Pago Seguro Webpay Plus</span>
-          </div>
-          <div class="col-6 col-md-3 d-flex align-items-center justify-content-center gap-2">
-            <i class="bi bi-calendar-check-fill text-accent" aria-hidden="true"></i>
-            <span>Cancelación Gratuita 48h</span>
-          </div>
-          <div class="col-6 col-md-3 d-flex align-items-center justify-content-center gap-2">
-            <i class="bi bi-award-fill text-accent" aria-hidden="true"></i>
-            <span>Guías Certificados</span>
-          </div>
-        </div>
-      </div>
-    </section>
-
     <!-- 2. TOURS DESTACADOS (SLIDER 3D COVERFLOW) -->
     <section class="featured-3d-section py-4 px-2 px-md-4">
       <div class="container-fluid px-lg-4">
@@ -146,11 +122,5 @@ onUnmounted(() => {
 <style scoped>
 .max-w-700 {
   max-width: 700px;
-}
-.trust-strip {
-  background-color: #0B4B48;
-}
-.text-accent {
-  color: #E7DCC3;
 }
 </style>
