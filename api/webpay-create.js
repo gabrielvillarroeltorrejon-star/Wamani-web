@@ -169,9 +169,10 @@ export default async function handler(req, res) {
     });
   } catch (error) {
     console.error('Error al crear transacción Webpay:', error);
-    const isClientError = error.message?.includes('no encontrado') || error.message?.includes('inválid');
+    const msg = String(error.message || '');
+    const isClientError = /no encontrad|inválid|expirad|pagada|anulada|seleccionar|disponible/i.test(msg);
     return res.status(isClientError ? 400 : 500).json({
-      error: isClientError ? error.message : 'No se pudo iniciar la transacción con Transbank Webpay Plus'
+      error: isClientError ? msg : 'No se pudo iniciar la transacción con Transbank Webpay Plus'
     });
   }
 }

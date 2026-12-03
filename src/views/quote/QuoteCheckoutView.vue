@@ -144,6 +144,7 @@ const billingAddress = ref('');
 
 const accompanyingPassengers = ref<CompanionPassenger[]>([]);
 const termsAccepted = ref(false);
+const hasAttemptedSubmit = ref(false);
 const formError = ref('');
 const isProcessing = ref(false);
 
@@ -536,46 +537,86 @@ const buildPassengersManifest = () => {
   return [titular, ...companions];
 };
 
+watch(
+  [firstName, lastName, email, phone, rut, passport, termsAccepted, accompanyingPassengers],
+  () => {
+    if (formError.value) formError.value = '';
+  },
+  { deep: true }
+);
+
+const reportValidationError = (message: string, targetSelector?: string) => {
+  hasAttemptedSubmit.value = true;
+  formError.value = message;
+  if (targetSelector) {
+    setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(targetSelector);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.focus({ preventScroll: true });
+      }
+    }, 120);
+  }
+};
+
 const validateAndPayWebpay = async () => {
   formError.value = '';
   webpayAbortedMsg.value = '';
+  hasAttemptedSubmit.value = true;
 
   if (allActiveTours.value.length === 0) {
-    formError.value = 'Debes seleccionar al menos una experiencia.';
+    reportValidationError('Debes seleccionar al menos una experiencia.');
     return;
   }
 
   for (const tour of allActiveTours.value) {
     if (!tour.date || tour.date < todayDate) {
-      formError.value = `Por favor elige una fecha válida (hoy o posterior) para "${tour.title}".`;
+      const selector = tour.isExtra ? `#extra-date-${tour.itemId}` : `#quote-date-${tour.itemId}`;
+      reportValidationError(`Por favor elige una fecha válida (hoy o posterior) para "${tour.title}".`, selector);
       return;
     }
   }
 
-  if (!firstName.value.trim() || !lastName.value.trim() || !email.value.trim() || !phone.value.trim()) {
-    formError.value = 'Por favor completa tu Nombre, Apellidos, Correo Electrónico y WhatsApp/Teléfono.';
+  if (!firstName.value.trim()) {
+    reportValidationError('Por favor ingresa tu Nombre antes de pagar.', '#qt-first-name');
+    return;
+  }
+  if (!lastName.value.trim()) {
+    reportValidationError('Por favor ingresa tus Apellidos antes de pagar.', '#qt-last-name');
+    return;
+  }
+  if (!email.value.trim()) {
+    reportValidationError('Por favor ingresa tu Correo Electrónico para enviarte el comprobante.', '#qt-email');
+    return;
+  }
+  if (!phone.value.trim()) {
+    reportValidationError('Por favor ingresa tu Teléfono / WhatsApp de contacto.', '#qt-phone');
     return;
   }
 
   const titularDoc = docType.value === 'rut' ? rut.value.trim() : passport.value.trim();
   if (!titularDoc) {
-    formError.value = 'Por favor ingresa el RUT o Pasaporte/DNI del pasajero titular.';
+    reportValidationError('Por favor ingresa el RUT o Pasaporte/DNI del pasajero titular.', '#qt-doc-input');
     return;
   }
   if (docType.value === 'rut' && !validateRut(titularDoc)) {
     docError.value = true;
-    formError.value = 'El RUT del pasajero titular no es válido.';
+    reportValidationError('El RUT del pasajero titular no es válido.', '#qt-doc-input');
     return;
   }
 
   for (let i = 0; i < accompanyingPassengers.value.length; i++) {
     const comp = accompanyingPassengers.value[i];
-    if (!comp.fullName.trim() || !comp.documentNumber.trim()) {
-      formError.value = `Completa el nombre y documento del Pasajero #${i + 2}.`;
+    if (!comp.fullName.trim()) {
+      reportValidationError(`Completa el nombre completo del Pasajero #${i + 2}.`, `#qt-comp-name-${i}`);
+      return;
+    }
+    if (!comp.documentNumber.trim()) {
+      reportValidationError(`Completa el RUT o Pasaporte del Pasajero #${i + 2}.`, `#qt-comp-doc-${i}`);
       return;
     }
     if (comp.documentType === 'rut' && !validateRut(comp.documentNumber)) {
-      formError.value = `El RUT del Pasajero #${i + 2} no es válido.`;
+      reportValidationError(`El RUT del Pasajero #${i + 2} no es válido.`, `#qt-comp-doc-${i}`);
       return;
     }
   }
@@ -583,13 +624,13 @@ const validateAndPayWebpay = async () => {
   if (invoiceType.value === 'factura') {
     if (!billingBusinessName.value.trim() || !validateRut(billingRut.value) || !billingActivity.value.trim() || !billingAddress.value.trim()) {
       showOptionalDetails.value = true;
-      formError.value = 'Completa todos los datos de facturación con un RUT de empresa válido.';
+      reportValidationError('Completa todos los datos de facturación con un RUT de empresa válido.', '#qt-billing-name');
       return;
     }
   }
 
   if (!termsAccepted.value) {
-    formError.value = 'Debes aceptar los Términos y Condiciones y Políticas de Cancelación para continuar al pago.';
+    reportValidationError('Marca la casilla de Términos y Condiciones y Políticas de Cancelación para ir a Webpay.', '#qt-terms');
     return;
   }
 
@@ -612,7 +653,7 @@ const validateAndPayWebpay = async () => {
   let redirected = false;
   try {
     const returnUrl = `${window.location.origin}/cotizar/${encodeURIComponent(quoteCode.value)}`;
-    const res = await fetch('/api/webpay-create', {
+    const res = await fetch('/api/webpay/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1286,25 +1327,25 @@ onMounted(async () => {
               <div class="row g-3">
                 <div class="col-md-6">
                   <label for="qt-first-name" class="form-label small fw-bold text-beige">Nombre *</label>
-                  <input id="qt-first-name" v-model="firstName" type="text" class="form-control premium-green-input" placeholder="Ej: Juan" required autocomplete="given-name">
+                  <input id="qt-first-name" v-model="firstName" type="text" class="form-control premium-green-input" :class="{ 'is-invalid': hasAttemptedSubmit && !firstName.trim() }" placeholder="Ej: Juan" required autocomplete="given-name">
                 </div>
                 <div class="col-md-6">
                   <label for="qt-last-name" class="form-label small fw-bold text-beige">Apellidos *</label>
-                  <input id="qt-last-name" v-model="lastName" type="text" class="form-control premium-green-input" placeholder="Ej: Pérez González" required autocomplete="family-name">
+                  <input id="qt-last-name" v-model="lastName" type="text" class="form-control premium-green-input" :class="{ 'is-invalid': hasAttemptedSubmit && !lastName.trim() }" placeholder="Ej: Pérez González" required autocomplete="family-name">
                 </div>
                 <div class="col-md-6">
                   <label for="qt-email" class="form-label small fw-bold text-beige">Correo Electrónico (Para Voucher) *</label>
-                  <input id="qt-email" v-model="email" type="email" class="form-control premium-green-input" placeholder="correo@ejemplo.com" required autocomplete="email">
+                  <input id="qt-email" v-model="email" type="email" class="form-control premium-green-input" :class="{ 'is-invalid': hasAttemptedSubmit && !email.trim() }" placeholder="correo@ejemplo.com" required autocomplete="email">
                 </div>
                 <div class="col-md-6">
                   <label for="qt-phone" class="form-label small fw-bold text-beige">Teléfono / WhatsApp *</label>
-                  <input id="qt-phone" v-model="phone" type="tel" class="form-control premium-green-input" placeholder="+56 9 1234 5678" required autocomplete="tel">
+                  <input id="qt-phone" v-model="phone" type="tel" class="form-control premium-green-input" :class="{ 'is-invalid': hasAttemptedSubmit && !phone.trim() }" placeholder="+56 9 1234 5678" required autocomplete="tel">
                 </div>
 
                 <!-- Documento -->
                 <div class="col-md-8">
                   <div class="d-flex justify-content-between align-items-center mb-1 flex-wrap gap-2">
-                    <label class="form-label small fw-bold text-beige mb-0">Documento de Identidad *</label>
+                    <label for="qt-doc-input" class="form-label small fw-bold text-beige mb-0">Documento de Identidad *</label>
                     <div class="btn-group btn-group-sm">
                       <button type="button" class="btn py-0 px-3" :class="docType === 'rut' ? 'btn-beige-solid' : 'btn-outline-light'" @click="docType = 'rut'">
                         RUT Chileno
@@ -1316,19 +1357,22 @@ onMounted(async () => {
                   </div>
                   <input
                     v-if="docType === 'rut'"
+                    id="qt-doc-input"
                     v-model="rut"
                     @input="handleRutInput"
                     type="text"
                     class="form-control premium-green-input font-monospace"
-                    :class="{ 'is-invalid': docError }"
+                    :class="{ 'is-invalid': docError || (hasAttemptedSubmit && !rut.trim()) }"
                     placeholder="12.345.678-9"
                     required
                   >
                   <input
                     v-else
+                    id="qt-doc-input"
                     v-model="passport"
                     type="text"
                     class="form-control premium-green-input font-monospace"
+                    :class="{ 'is-invalid': hasAttemptedSubmit && !passport.trim() }"
                     placeholder="N° Pasaporte o DNI"
                     required
                   >
@@ -1364,14 +1408,16 @@ onMounted(async () => {
                       </div>
                       <div class="row g-2">
                         <div class="col-md-5">
-                          <input v-model="comp.fullName" type="text" class="form-control form-control-sm premium-green-input" placeholder="Nombre completo *" required>
+                          <input :id="`qt-comp-name-${idx}`" v-model="comp.fullName" type="text" class="form-control form-control-sm premium-green-input" :class="{ 'is-invalid': hasAttemptedSubmit && !comp.fullName.trim() }" placeholder="Nombre completo *" required>
                         </div>
                         <div class="col-md-4">
                           <input
+                            :id="`qt-comp-doc-${idx}`"
                             v-model="comp.documentNumber"
                             @input="handleCompanionRutInput(idx)"
                             type="text"
                             class="form-control form-control-sm premium-green-input font-monospace"
+                            :class="{ 'is-invalid': hasAttemptedSubmit && !comp.documentNumber.trim() }"
                             :placeholder="comp.documentType === 'rut' ? 'RUT *' : 'Pasaporte / DNI *'"
                             required
                           >
@@ -1418,7 +1464,7 @@ onMounted(async () => {
                       </div>
                       <div v-if="invoiceType === 'factura'" class="row g-2 mt-2">
                         <div class="col-md-6">
-                          <input v-model="billingBusinessName" type="text" class="form-control form-control-sm premium-green-input" placeholder="Razón Social *">
+                          <input id="qt-billing-name" v-model="billingBusinessName" type="text" class="form-control form-control-sm premium-green-input" placeholder="Razón Social *">
                         </div>
                         <div class="col-md-6">
                           <input v-model="billingRut" @input="handleBillingRutInput" type="text" class="form-control form-control-sm premium-green-input font-monospace" :class="{ 'is-invalid': billingRutError }" placeholder="RUT Empresa *">
@@ -1436,8 +1482,11 @@ onMounted(async () => {
 
                 <!-- Términos -->
                 <div class="col-12 pt-2">
-                  <div class="form-check">
-                    <input id="qt-terms" v-model="termsAccepted" class="form-check-input" type="checkbox">
+                  <div
+                    class="form-check p-3 rounded-3 transition-all"
+                    :class="hasAttemptedSubmit && !termsAccepted ? 'border border-danger bg-danger bg-opacity-10' : ''"
+                  >
+                    <input id="qt-terms" v-model="termsAccepted" class="form-check-input ms-0 me-2" type="checkbox">
                     <label class="form-check-label small text-beige-content" for="qt-terms">
                       Acepto los <router-link to="/terminos-y-condiciones" target="_blank" class="text-beige fw-semibold">Términos y Condiciones</router-link>
                       y la <router-link to="/politica-de-reembolsos" target="_blank" class="text-beige fw-semibold">Política de Cancelación y Reprogramación</router-link>.
@@ -1532,6 +1581,11 @@ onMounted(async () => {
               </div>
 
               <!-- Acciones de Pago (Homologado exacto con DetailView) -->
+              <div v-if="formError" class="alert alert-danger rounded-3 py-2 px-3 small d-flex align-items-start gap-2 mb-3" role="alert">
+                <i class="bi bi-exclamation-octagon-fill mt-1 flex-shrink-0" aria-hidden="true"></i>
+                <span>{{ formError }}</span>
+              </div>
+
               <div class="d-flex flex-column gap-3">
                 <button
                   type="button"
@@ -1539,7 +1593,10 @@ onMounted(async () => {
                   :disabled="isProcessing || allActiveTours.length === 0"
                   @click="validateAndPayWebpay"
                 >
-                  <span v-if="isProcessing" class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                  <template v-if="isProcessing">
+                    <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                    <span class="fw-bold fs-6">Conectando con Webpay...</span>
+                  </template>
                   <template v-else>
                     <span class="fw-bold fs-6">Pagar con</span>
                     <img src="/webpay-logo-transparent.png" alt="Webpay.cl Transbank" width="90" height="30" style="height: 30px; width: auto; object-fit: contain;" />
@@ -1585,22 +1642,30 @@ onMounted(async () => {
     <!-- Barra resumen fija móvil -->
     <div
       v-if="quote && quote.status === 'pending' && !purchaseCompleted && !isLoading"
-      class="d-lg-none fixed-bottom p-2 px-3 shadow-lg d-flex align-items-center justify-content-between gap-2"
+      class="d-lg-none fixed-bottom shadow-lg"
       style="background: rgba(8, 40, 38, 0.97); backdrop-filter: blur(14px); border-top: 1px solid rgba(231, 220, 195, 0.3); z-index: 1035;"
     >
-      <div>
-        <div class="small text-beige-muted" style="font-size: 0.7rem;">{{ allActiveTours.length }} {{ allActiveTours.length === 1 ? 'tour' : 'tours' }} • {{ paxCount }} pax</div>
-        <div class="fw-bold text-white font-monospace fs-5 lh-1">{{ formatCLP(totalToPayCLP) }}</div>
+      <div v-if="formError" class="bg-danger text-white small px-3 py-1 text-center fw-semibold">
+        <i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i>{{ formError }}
       </div>
-      <button
-        type="button"
-        class="btn btn-beige-solid py-2 px-3 fw-bold d-flex align-items-center gap-2 rounded-pill kowalski-btn"
-        :disabled="isProcessing || allActiveTours.length === 0"
-        @click="validateAndPayWebpay"
-      >
-        <span class="small fw-bold">Pagar con</span>
-        <img src="/webpay-logo-transparent.png" alt="Webpay" height="22" style="height: 22px; width: auto; object-fit: contain;" />
-      </button>
+      <div class="p-2 px-3 d-flex align-items-center justify-content-between gap-2">
+        <div>
+          <div class="small text-beige-muted" style="font-size: 0.7rem;">{{ allActiveTours.length }} {{ allActiveTours.length === 1 ? 'tour' : 'tours' }} • {{ paxCount }} pax</div>
+          <div class="fw-bold text-white font-monospace fs-5 lh-1">{{ formatCLP(totalToPayCLP) }}</div>
+        </div>
+        <button
+          type="button"
+          class="btn btn-beige-solid py-2 px-3 fw-bold d-flex align-items-center gap-2 rounded-pill kowalski-btn"
+          :disabled="isProcessing || allActiveTours.length === 0"
+          @click="validateAndPayWebpay"
+        >
+          <span v-if="isProcessing" class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+          <template v-else>
+            <span class="small fw-bold">Pagar con</span>
+            <img src="/webpay-logo-transparent.png" alt="Webpay" height="22" style="height: 22px; width: auto; object-fit: contain;" />
+          </template>
+        </button>
+      </div>
     </div>
   </div>
 </template>
