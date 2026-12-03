@@ -1607,7 +1607,7 @@ const sendQuoteWhatsApp = async () => {
     `📎 *Te adjuntamos el archivo PDF formal de 1 página con membrete oficial, itinerarios y datos bancarios.*\n\n` +
     `📌 *Condiciones:* ${quoteForm.value.notes}\n` +
     `📅 *Validez:* Oferta vigente hasta ${quoteForm.value.validUntil}\n\n` +
-    (generatedQuoteLink.value ? `🔗 *Elige tus fechas, horarios y paga directo en Webpay Plus aquí:*\n${generatedQuoteLink.value}\n\n` : '') +
+    (generatedQuoteLink.value ? `🔗 *Revisa tu propuesta, completa tus datos y paga directo en Webpay Plus aquí:*\n${generatedQuoteLink.value}\n\n` : '') +
     `💳 *Datos de Pago:* Webpay Plus o Transferencia Bancaria.\n\n` +
     `_Wamani Experience SpA • Reg. SERNATUR N° ${contentStore.content.legal.sernaturRegistry} • ${contentStore.content.legal.city}, Chile_`
   );
@@ -1733,6 +1733,7 @@ const publishInteractiveQuoteLink = async () => {
           id: it.id,
           title: it.title,
           description: it.description,
+          quantity: Math.max(1, Number(it.quantity) || Number(quoteForm.value.paxTotal) || 1),
           unitPrice: Math.round(Number(it.unitPrice) || 0),
           defaultDate: it.defaultDate || quoteForm.value.activityDate,
           defaultTimeSlot: it.defaultTimeSlot || 'AM'
@@ -1785,7 +1786,7 @@ const sendGeneratedLinkWhatsApp = () => {
     `${idx + 1}. *${it.title}* (${formatPrice(it.unitPrice)} p/p)`
   ).join('\n');
   const text = encodeURIComponent(
-    `Hola${quoteForm.value.clientName ? ` ${quoteForm.value.clientName}` : ''}! Te comparto tu link personalizado de Wamani Experience para revisar los valores, elegir fecha y horario (AM/PM) de tus tours y pagar directo con Webpay Plus:\n\n` +
+    `Hola${quoteForm.value.clientName ? ` ${quoteForm.value.clientName}` : ''}! Te comparto tu link personalizado de Wamani Experience para revisar el detalle de tu propuesta, completar tus datos de pasajero y pagar directo con Webpay Plus:\n\n` +
     `${itemsText}\n\n` +
     `🔗 *Abre tu cotización aquí:*\n${generatedQuoteLink.value}`
   );
@@ -3820,7 +3821,7 @@ const saveEditGalleryForm = () => {
                 <span>Links de Cotización y Pago Generados (Meta / WhatsApp)</span>
               </h4>
               <p class="small text-white opacity-75 mb-0">
-                Cada enlace permite al cliente elegir sus fechas y horarios (AM / PM), ver precios desglosados y pagar directo con Transbank Webpay Plus.
+                Cada enlace muestra al cliente su propuesta cerrada en solo lectura para que complete sus datos personales y pague directo con Transbank Webpay Plus.
               </p>
             </div>
             <button type="button" class="btn btn-sm btn-outline-light" :disabled="isLoadingQuotes" @click="fetchSavedQuotes">

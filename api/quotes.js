@@ -149,6 +149,7 @@ export default async function handler(req, res) {
         id: String(it?.id || `it-${idx + 1}`).trim().slice(0, 64),
         title: String(it?.title || '').trim().slice(0, 160),
         description: String(it?.description || '').trim().slice(0, 500),
+        quantity: Math.max(1, Math.min(30, Math.floor(Number(it?.quantity) || Number(body.defaultPax) || 1))),
         unitPrice: Math.round(Number(it?.unitPrice) || 0),
         defaultDate: String(it?.defaultDate || '').trim().slice(0, 20),
         defaultTimeSlot: String(it?.defaultTimeSlot || 'AM').trim().slice(0, 40)

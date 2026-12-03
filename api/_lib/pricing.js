@@ -98,7 +98,7 @@ async function fetchCatalogSources() {
   return { experiences, packages, discounts };
 }
 
-export function calculateCustomQuotePricing(quoteRow, selectedItems, pax, extraTours = [], catalogExperiences = []) {
+export function calculateCustomQuotePricing(quoteRow) {
   if (!quoteRow || typeof quoteRow !== 'object') {
     throw new Error('Cotización no encontrada.');
   }
@@ -118,81 +118,41 @@ export function calculateCustomQuotePricing(quoteRow, selectedItems, pax, extraT
     throw new Error('Esta cotización ha expirado. Solicita un nuevo enlace a Wamani Experience.');
   }
 
-  const cleanPax = Math.max(1, Math.min(30, Math.floor(Number(pax) || 1)));
+  const defaultPax = Math.max(1, Math.min(30, Math.floor(Number(quoteRow.default_pax) || 1)));
   const rawItems = Array.isArray(quoteRow.items) ? quoteRow.items : [];
-  const selections = Array.isArray(selectedItems) ? selectedItems : [];
-  const extraSelections = Array.isArray(extraTours) ? extraTours : [];
-
-  if (selections.length === 0 && extraSelections.length === 0) {
-    throw new Error('Debes seleccionar al menos un tour de la cotización.');
+  if (rawItems.length === 0) {
+    throw new Error('La cotización no contiene ítems válidos.');
   }
 
-  const seenIds = new Set();
   const validatedItems = [];
   let subtotal = 0;
 
-  for (const sel of selections) {
-    const itemId = String(sel?.itemId || '').trim();
-    if (!itemId || seenIds.has(itemId)) continue;
-    seenIds.add(itemId);
-
-    const quoteItem = rawItems.find((it) => String(it?.id || '').trim() === itemId);
-    if (!quoteItem) {
-      throw new Error(`Ítem de cotización no encontrado: ${itemId}`);
-    }
-
+  for (const quoteItem of rawItems) {
+    if (!quoteItem || typeof quoteItem !== 'object') continue;
     const unitPrice = Math.round(Number(quoteItem.unitPrice) || 0);
     if (!Number.isFinite(unitPrice) || unitPrice < 100) {
-      throw new Error(`Tarifa inválida para ítem de cotización: ${quoteItem.title || itemId}`);
+      throw new Error(`Tarifa inválida para ítem de cotización: ${quoteItem.title || quoteItem.id || ''}`);
     }
 
-    subtotal += unitPrice * cleanPax;
+    const itemQty = Math.max(1, Math.min(30, Math.floor(Number(quoteItem.quantity) || defaultPax)));
+    subtotal += unitPrice * itemQty;
     validatedItems.push({
-      itemId: quoteItem.id,
-      tourId: quoteItem.id,
+      itemId: String(quoteItem.id || `it-${validatedItems.length + 1}`),
+      tourId: String(quoteItem.id || `it-${validatedItems.length + 1}`),
       tourTitle: String(quoteItem.title || 'Experiencia Wamani'),
-      quantity: cleanPax,
+      quantity: itemQty,
       unitPrice,
-      scheduleDate: String(sel?.date || quoteItem.defaultDate || '').trim(),
-      scheduleTime: String(sel?.timeSlot || quoteItem.defaultTimeSlot || 'AM').trim(),
+      scheduleDate: String(quoteItem.defaultDate || '').trim(),
+      scheduleTime: String(quoteItem.defaultTimeSlot || 'AM').trim(),
       isExtra: false
     });
   }
 
-  const seenExtraIds = new Set();
-  const catalogList = Array.isArray(catalogExperiences) ? catalogExperiences : [];
-  for (const ext of extraSelections) {
-    const key = String(ext?.tourId || ext?.slug || '').trim();
-    if (!key || seenExtraIds.has(key)) continue;
-    seenExtraIds.add(key);
-
-    const exp = catalogList.find((e) => e.id === key || e.slug === key);
-    if (!exp) {
-      throw new Error(`Experiencia adicional no encontrada o inactiva: ${key}`);
-    }
-
-    const unitPrice = Math.round(Number(exp.basePrice) || 0);
-    if (!Number.isFinite(unitPrice) || unitPrice < 100) {
-      throw new Error(`Tarifa inválida para experiencia adicional: ${exp.title || key}`);
-    }
-
-    subtotal += unitPrice * cleanPax;
-    validatedItems.push({
-      itemId: `extra:${exp.id}`,
-      tourId: exp.id,
-      tourTitle: String(exp.title || key),
-      quantity: cleanPax,
-      unitPrice,
-      scheduleDate: String(ext?.date || '').trim(),
-      scheduleTime: String(ext?.timeSlot || 'AM').trim(),
-      isExtra: true
-    });
-  }
-
   if (validatedItems.length === 0) {
-    throw new Error('Debes seleccionar al menos un tour válido de la cotización.');
+    throw new Error('La cotización no contiene ítems válidos.');
   }
 
+  const resolvedPax = Math.max(defaultPax, ...validatedItems.map((it) => it.quantity));
   const rawDiscount = Math.max(0, Math.round(Number(quoteRow.discount_amount) || 0));
   const discountAmount = rawDiscount > 0 ? Math.min(Math.max(0, subtotal - 100), rawDiscount) : 0;
   const baseAfterDiscount = Math.max(100, subtotal - discountAmount);
@@ -210,7 +170,7 @@ export function calculateCustomQuotePricing(quoteRow, selectedItems, pax, extraT
     amount: finalAmount,
     subtotal,
     discountAmount,
-    pax: cleanPax,
+    pax: resolvedPax,
     experienceTitle,
     experienceSlug: `quote:${quoteRow.code}`,
     meetingPoint: quoteRow.destination || 'A coordinar con Wamani Experience',
@@ -221,7 +181,7 @@ export function calculateCustomQuotePricing(quoteRow, selectedItems, pax, extraT
 }
 
 export async function calculateOrderPricing(payload) {
-  const { mode, experienceSlug, packageId, pax, cartItems, couponCode, quoteCode, selectedItems, extraTours } = payload || {};
+  const { mode, experienceSlug, packageId, pax, cartItems, couponCode, quoteCode } = payload || {};
 
   if (mode === 'quote' && quoteCode) {
     const client = getSupabaseAdmin() || getSupabasePublic();
@@ -239,12 +199,7 @@ export async function calculateOrderPricing(payload) {
       throw new Error(`Cotización no encontrada: ${cleanCode}`);
     }
 
-    let catalogExperiences = [];
-    if (Array.isArray(extraTours) && extraTours.length > 0) {
-      const sources = await fetchCatalogSources();
-      catalogExperiences = sources.experiences || [];
-    }
-    return calculateCustomQuotePricing(quoteRow, selectedItems, pax, extraTours, catalogExperiences);
+    return calculateCustomQuotePricing(quoteRow);
   }
 
   const { experiences, packages, discounts } = await fetchCatalogSources();
