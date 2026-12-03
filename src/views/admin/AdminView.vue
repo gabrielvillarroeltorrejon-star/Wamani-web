@@ -3,7 +3,15 @@ import { ref, computed, onMounted, watch } from 'vue';
 import { useContentStore, type ServiceItem, type Advisor, type GalleryImage, type TransportServiceCard } from '@/shared/stores/contentStore';
 import { uploadImageToStorageOrBase64, uploadMultipleImagesToStorage } from '@/shared/lib/supabaseStorage';
 import { formatLanguages } from '@/shared/lib/formatters';
-import type { Experience } from '@/entities/experience/model/schemas';
+import type { Experience, ExperienceAvailability } from '@/entities/experience/model/schemas';
+import {
+  normalizeAvailability,
+  getDateAvailability,
+  getEffectiveQuotaForDate,
+  getChileTodayDateStr,
+  hasCustomAvailabilityRules,
+  getDayOfWeek
+} from '@/shared/lib/availability';
 
 import { supabase } from '@/shared/api/supabaseClient';
 import { buildCrmCsvContent } from '@/features/admin/exportCrmCsv';
@@ -116,6 +124,7 @@ const showExpModal = ref(false);
 const modalMode = ref<'add' | 'edit'>('add');
 const editingExpId = ref<string | null>(null);
 const expSearchQuery = ref('');
+const expStatusFilter = ref<'all' | 'active' | 'paused'>('all');
 
 const expForm = ref({
   title: '',
@@ -248,16 +257,351 @@ const handleMultipleGalleryUpload = async (event: Event) => {
   }
 };
 
+const pausedExperiencesCount = computed(() =>
+  contentStore.experiences.filter(exp => exp.status === 'paused').length
+);
+
 const filteredExperiences = computed(() => {
-  if (!expSearchQuery.value.trim()) return contentStore.experiences;
+  let list = contentStore.experiences;
+  if (expStatusFilter.value === 'active') {
+    list = list.filter(exp => exp.status === 'active');
+  } else if (expStatusFilter.value === 'paused') {
+    list = list.filter(exp => exp.status === 'paused');
+  }
+  if (!expSearchQuery.value.trim()) return list;
   const q = expSearchQuery.value.toLowerCase();
-  return contentStore.experiences.filter(exp => 
+  return list.filter(exp => 
     exp.title.toLowerCase().includes(q) ||
     exp.destinationId.toLowerCase().includes(q) ||
     exp.summary.toLowerCase().includes(q) ||
     exp.tags.some(t => t.toLowerCase().includes(q))
   );
 });
+
+// --- 1B. PAUSADOR Y CALENDARIO DE OPERACIÓN / CUPOS DIARIOS ---
+const handleToggleExpStatus = async (exp: Experience) => {
+  const nextStatus = await contentStore.toggleExperienceStatus(exp.id);
+  if (nextStatus === 'paused') {
+    triggerToast(`Tour "${exp.title}" pausado (oculto del sitio público).`);
+  } else if (nextStatus === 'active') {
+    triggerToast(`Tour "${exp.title}" reactivado y publicado nuevamente.`);
+  }
+};
+
+const showAvailabilityModal = ref(false);
+const availabilityTargetExp = ref<Experience | null>(null);
+const isSavingAvailability = ref(false);
+const availDraft = ref(normalizeAvailability(undefined));
+const adminTodayStr = ref(getChileTodayDateStr());
+const availCalendarYear = ref(Number(adminTodayStr.value.slice(0, 4)));
+const availCalendarMonth = ref(Number(adminTodayStr.value.slice(5, 7)) - 1);
+const selectedCalendarDate = ref(adminTodayStr.value);
+const selectedDayQuotaInput = ref('');
+
+const WEEKDAY_OPTIONS = [
+  { value: 1, label: 'Lun' },
+  { value: 2, label: 'Mar' },
+  { value: 3, label: 'Mié' },
+  { value: 4, label: 'Jue' },
+  { value: 5, label: 'Vie' },
+  { value: 6, label: 'Sáb' },
+  { value: 0, label: 'Dom' }
+];
+
+const MONTH_NAMES_ES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+];
+
+const availMonthTitle = computed(() => `${MONTH_NAMES_ES[availCalendarMonth.value]} ${availCalendarYear.value}`);
+
+const canGoPrevAvailMonth = computed(() => {
+  const curY = Number(adminTodayStr.value.slice(0, 4));
+  const curM = Number(adminTodayStr.value.slice(5, 7)) - 1;
+  return availCalendarYear.value > curY || (availCalendarYear.value === curY && availCalendarMonth.value > curM);
+});
+
+const prevAvailMonth = () => {
+  if (!canGoPrevAvailMonth.value) return;
+  if (availCalendarMonth.value === 0) {
+    availCalendarMonth.value = 11;
+    availCalendarYear.value -= 1;
+  } else {
+    availCalendarMonth.value -= 1;
+  }
+};
+
+const nextAvailMonth = () => {
+  if (availCalendarMonth.value === 11) {
+    availCalendarMonth.value = 0;
+    availCalendarYear.value += 1;
+  } else {
+    availCalendarMonth.value += 1;
+  }
+};
+
+const availConfirmedBookedMap = computed<Record<string, number>>(() => {
+  const target = availabilityTargetExp.value;
+  if (!target) return {};
+  const map: Record<string, number> = {};
+  const slugLower = target.slug.toLowerCase();
+  const idLower = target.id.toLowerCase();
+  const titleLower = target.title.toLowerCase();
+
+  for (const b of contentStore.bookings) {
+    if (b.status !== 'confirmed') continue;
+    const bSlug = (b.experienceSlug || '').toLowerCase();
+    const bTitle = (b.experienceTitle || '').toLowerCase();
+    if (bSlug === slugLower || bSlug === idLower || (!bSlug && bTitle === titleLower) || (bSlug !== 'cart' && bTitle === titleLower)) {
+      if (b.bookingDate) {
+        map[b.bookingDate] = (map[b.bookingDate] || 0) + (Number(b.pax) || 0);
+      }
+    } else if (bSlug === 'cart' && b.notes) {
+      const lines = b.notes.split(/\r?\n/);
+      for (const line of lines) {
+        const structured = line.match(/\[tour:([^|\]]+)\|(\d{4}-\d{2}-\d{2})\|(\d+)\]/i);
+        if (structured) {
+          const key = structured[1].trim().toLowerCase();
+          if (key === slugLower || key === idLower) {
+            map[structured[2]] = (map[structured[2]] || 0) + Number(structured[3]);
+          }
+          continue;
+        }
+        const bullet = line.match(/^\s*•\s*(.+?)\s*—\s*(\d{4}-\d{2}-\d{2})\b.*?×\s*(\d+)\s*pax/i);
+        if (bullet && bullet[1].trim().toLowerCase() === titleLower) {
+          map[bullet[2]] = (map[bullet[2]] || 0) + Number(bullet[3]);
+        }
+      }
+    }
+  }
+  return map;
+});
+
+const syncSelectedDayQuotaInput = (dateStr: string) => {
+  if (dateStr && Object.prototype.hasOwnProperty.call(availDraft.value.dailyQuotas, dateStr)) {
+    selectedDayQuotaInput.value = String(availDraft.value.dailyQuotas[dateStr]);
+  } else {
+    selectedDayQuotaInput.value = '';
+  }
+};
+
+const openAvailabilityModal = async (exp: Experience) => {
+  adminTodayStr.value = getChileTodayDateStr();
+  availabilityTargetExp.value = exp;
+  availDraft.value = normalizeAvailability(exp.availability);
+  availCalendarYear.value = Number(adminTodayStr.value.slice(0, 4));
+  availCalendarMonth.value = Number(adminTodayStr.value.slice(5, 7)) - 1;
+  selectedCalendarDate.value = adminTodayStr.value;
+  syncSelectedDayQuotaInput(selectedCalendarDate.value);
+  showAvailabilityModal.value = true;
+  if (contentStore.bookings.length === 0) {
+    await contentStore.fetchAdminBookings();
+  }
+};
+
+const selectAdminCalendarDate = (dateStr: string) => {
+  selectedCalendarDate.value = dateStr;
+  syncSelectedDayQuotaInput(dateStr);
+};
+
+const setAdminDateEnabled = (dateStr: string, shouldEnable: boolean) => {
+  const blocked = new Set(availDraft.value.blockedDates);
+  const enabled = new Set(availDraft.value.enabledDates);
+
+  if (availDraft.value.mode === 'allowlist') {
+    blocked.delete(dateStr);
+    if (shouldEnable) {
+      enabled.add(dateStr);
+    } else {
+      enabled.delete(dateStr);
+    }
+  } else {
+    if (shouldEnable) {
+      blocked.delete(dateStr);
+      const dow = getDayOfWeek(dateStr);
+      if (!availDraft.value.weekdays.includes(dow)) {
+        enabled.add(dateStr);
+      }
+    } else {
+      enabled.delete(dateStr);
+      blocked.add(dateStr);
+    }
+  }
+
+  availDraft.value.blockedDates = [...blocked].sort();
+  availDraft.value.enabledDates = [...enabled].sort();
+};
+
+const toggleAdminWeekday = (dayVal: number) => {
+  const set = new Set(availDraft.value.weekdays);
+  if (set.has(dayVal)) {
+    set.delete(dayVal);
+  } else {
+    set.add(dayVal);
+  }
+  availDraft.value.weekdays = [...set].sort((a, b) => a - b);
+};
+
+const applySelectedDayQuota = () => {
+  const dateStr = selectedCalendarDate.value;
+  if (!dateStr) return;
+  const raw = String(selectedDayQuotaInput.value ?? '').trim();
+  const nextQuotas = { ...availDraft.value.dailyQuotas };
+  if (raw === '') {
+    delete nextQuotas[dateStr];
+  } else {
+    const num = Math.max(0, Math.floor(Number(raw) || 0));
+    nextQuotas[dateStr] = num;
+    selectedDayQuotaInput.value = String(num);
+  }
+  availDraft.value.dailyQuotas = nextQuotas;
+};
+
+const clearSelectedDayQuota = () => {
+  const dateStr = selectedCalendarDate.value;
+  if (!dateStr) return;
+  const nextQuotas = { ...availDraft.value.dailyQuotas };
+  delete nextQuotas[dateStr];
+  availDraft.value.dailyQuotas = nextQuotas;
+  selectedDayQuotaInput.value = '';
+};
+
+const availCalendarCells = computed(() => {
+  const year = availCalendarYear.value;
+  const month = availCalendarMonth.value;
+  const firstDow = new Date(Date.UTC(year, month, 1)).getUTCDay();
+  const leadingEmpty = (firstDow + 6) % 7; // lunes = 0
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+
+  const cells: Array<{
+    empty: boolean;
+    key: string;
+    dateStr?: string;
+    dayNum?: number;
+    isPast?: boolean;
+    isToday?: boolean;
+    isSelected?: boolean;
+    hasCustomQuota?: boolean;
+    bookedPax?: number;
+    quota?: number | null;
+    enabled?: boolean;
+    reason?: string | null;
+  }> = [];
+
+  for (let i = 0; i < leadingEmpty; i++) {
+    cells.push({ empty: true, key: `empty-${i}` });
+  }
+
+  const mm = String(month + 1).padStart(2, '0');
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dd = String(day).padStart(2, '0');
+    const dateStr = `${year}-${mm}-${dd}`;
+    const isPast = dateStr < adminTodayStr.value;
+    const bookedPax = availConfirmedBookedMap.value[dateStr] || 0;
+    const status = getDateAvailability(availDraft.value, dateStr, bookedPax, adminTodayStr.value);
+    const hasCustomQuota = Object.prototype.hasOwnProperty.call(availDraft.value.dailyQuotas, dateStr);
+    const quota = getEffectiveQuotaForDate(availDraft.value, dateStr);
+
+    cells.push({
+      empty: false,
+      key: dateStr,
+      dateStr,
+      dayNum: day,
+      isPast,
+      isToday: dateStr === adminTodayStr.value,
+      isSelected: dateStr === selectedCalendarDate.value,
+      hasCustomQuota,
+      bookedPax,
+      quota,
+      enabled: status.reason !== 'blocked' && status.reason !== 'not_enabled' && status.reason !== 'weekday_closed' && !isPast,
+      reason: status.reason
+    });
+  }
+
+  return cells;
+});
+
+const selectedDayStatus = computed(() => {
+  const dateStr = selectedCalendarDate.value;
+  if (!dateStr) return null;
+  const booked = availConfirmedBookedMap.value[dateStr] || 0;
+  return getDateAvailability(availDraft.value, dateStr, booked, adminTodayStr.value);
+});
+
+const formatSelectedCalendarLabel = (dateStr: string) => {
+  if (!dateStr) return '';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  return new Intl.DateTimeFormat('es-CL', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC'
+  }).format(dt);
+};
+
+const applyAvailMonthQuickAction = (action: 'enable-all' | 'enable-weekends' | 'block-all' | 'reset') => {
+  if (action === 'reset') {
+    availDraft.value = normalizeAvailability(undefined);
+    syncSelectedDayQuotaInput(selectedCalendarDate.value);
+    return;
+  }
+
+  const year = availCalendarYear.value;
+  const month = availCalendarMonth.value;
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const mm = String(month + 1).padStart(2, '0');
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dateStr = `${year}-${mm}-${String(day).padStart(2, '0')}`;
+    if (dateStr < adminTodayStr.value) continue;
+    const dow = getDayOfWeek(dateStr);
+    if (action === 'enable-all') {
+      setAdminDateEnabled(dateStr, true);
+    } else if (action === 'block-all') {
+      setAdminDateEnabled(dateStr, false);
+    } else if (action === 'enable-weekends') {
+      if (dow === 0 || dow === 6) {
+        setAdminDateEnabled(dateStr, true);
+      }
+    }
+  }
+};
+
+const summarizeTourAvailability = (exp: Experience) => {
+  if (!hasCustomAvailabilityRules(exp.availability)) return '';
+  const norm = normalizeAvailability(exp.availability);
+  const parts: string[] = [];
+  if (norm.mode === 'allowlist') {
+    parts.push(`Solo ${norm.enabledDates.length} fecha(s)`);
+  } else {
+    if (norm.weekdays.length < 7) parts.push(`${norm.weekdays.length} días/sem`);
+    if (norm.blockedDates.length > 0) parts.push(`${norm.blockedDates.length} bloq.`);
+  }
+  if (norm.defaultDailyQuota) {
+    parts.push(`Cupo ${norm.defaultDailyQuota}/día`);
+  } else if (Object.keys(norm.dailyQuotas).length > 0) {
+    parts.push(`${Object.keys(norm.dailyQuotas).length} cupos esp.`);
+  }
+  return parts.join(' · ') || 'Calendario activo';
+};
+
+const saveExperienceAvailability = async () => {
+  if (!availabilityTargetExp.value) return;
+  isSavingAvailability.value = true;
+  try {
+    const cleaned = normalizeAvailability(availDraft.value);
+    const payload: ExperienceAvailability | undefined = hasCustomAvailabilityRules(cleaned)
+      ? cleaned
+      : undefined;
+    await contentStore.updateExperienceAvailability(availabilityTargetExp.value.id, payload);
+    showAvailabilityModal.value = false;
+    triggerToast(`Calendario y cupos de "${availabilityTargetExp.value.title}" guardados.`);
+  } finally {
+    isSavingAvailability.value = false;
+  }
+};
 
 const openAddModal = () => {
   modalMode.value = 'add';
@@ -2190,13 +2534,39 @@ const saveEditGalleryForm = () => {
               <h3 class="h5 fw-bold mb-1 text-white">Catálogo General de Tours & Experiencias</h3>
               <p class="small text-white opacity-85 mb-0">Crea, edita, duplica o elimina experiencias con itinerarios, precios y fotografías.</p>
             </div>
-            <div class="d-flex gap-2">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <div class="btn-group btn-group-sm" role="group" aria-label="Filtrar tours por estado">
+                <button
+                  type="button"
+                  class="btn fw-semibold"
+                  :class="expStatusFilter === 'all' ? 'btn-accent text-dark-mountain' : 'btn-outline-light'"
+                  @click="expStatusFilter = 'all'"
+                >
+                  Todos ({{ contentStore.experiences.length }})
+                </button>
+                <button
+                  type="button"
+                  class="btn fw-semibold"
+                  :class="expStatusFilter === 'active' ? 'btn-success text-white' : 'btn-outline-light'"
+                  @click="expStatusFilter = 'active'"
+                >
+                  Activos
+                </button>
+                <button
+                  type="button"
+                  class="btn fw-semibold"
+                  :class="expStatusFilter === 'paused' ? 'btn-warning text-dark' : 'btn-outline-light'"
+                  @click="expStatusFilter = 'paused'"
+                >
+                  Pausados ({{ pausedExperiencesCount }})
+                </button>
+              </div>
               <input 
                 v-model="expSearchQuery" 
                 type="text" 
                 class="form-control form-control-sm admin-input text-white" 
                 placeholder="Buscar tour por título o lugar..."
-                style="min-width: 220px;"
+                style="min-width: 210px; width: auto;"
               />
               <button class="btn btn-accent px-4 py-2 fw-bold text-dark-mountain text-nowrap" @click="openAddModal">
                 <i class="bi bi-plus-lg me-2"></i>Nuevo Tour
@@ -2213,20 +2583,40 @@ const saveEditGalleryForm = () => {
                   <th scope="col" style="width: 150px;">Ubicación</th>
                   <th scope="col" style="width: 130px;">Dificultad</th>
                   <th scope="col" style="width: 140px;">Precio Base</th>
-                  <th scope="col" class="text-end" style="width: 180px;">Acciones</th>
+                  <th scope="col" class="text-end" style="width: 260px;">Acciones</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="exp in filteredExperiences" :key="exp.id">
+                <tr
+                  v-for="exp in filteredExperiences"
+                  :key="exp.id"
+                  :class="{ 'tour-row-paused': exp.status === 'paused' }"
+                >
                   <td>
                     <img :src="exp.coverImage.url" alt="Preview" class="rounded-3 object-fit-cover shadow-sm" style="width: 60px; height: 60px;">
                   </td>
                   <td>
-                    <div class="fw-bold text-white fs-6">{{ exp.title }}</div>
+                    <div class="d-flex align-items-center flex-wrap gap-2">
+                      <span class="fw-bold text-white fs-6">{{ exp.title }}</span>
+                      <span
+                        v-if="exp.status === 'paused'"
+                        class="badge bg-warning text-dark text-uppercase fw-bold"
+                        style="font-size: 0.68rem;"
+                      >
+                        <i class="bi bi-pause-circle-fill me-1"></i>Pausado · Fuera de temporada
+                      </span>
+                    </div>
                     <div class="small text-white opacity-75 text-truncate" style="max-width: 320px;">{{ exp.summary }}</div>
-                    <div class="mt-1 d-flex align-items-center gap-1">
+                    <div class="mt-1 d-flex align-items-center flex-wrap gap-1">
                       <span class="badge bg-dark bg-opacity-75 border border-secondary border-opacity-40 text-accent font-monospace" style="font-size: 0.7rem;">
                         <i class="bi bi-translate me-1"></i>{{ formatLanguages(exp.languages) }}
+                      </span>
+                      <span
+                        v-if="hasCustomAvailabilityRules(exp.availability)"
+                        class="badge bg-info bg-opacity-25 border border-info border-opacity-50 text-white"
+                        style="font-size: 0.7rem;"
+                      >
+                        <i class="bi bi-calendar2-week me-1"></i>{{ summarizeTourAvailability(exp) }}
                       </span>
                     </div>
                   </td>
@@ -2247,7 +2637,22 @@ const saveEditGalleryForm = () => {
                   <td class="fw-bold text-accent font-monospace fs-6">
                     {{ formatPrice(exp.pricing.basePrice) }}
                   </td>
-                  <td class="text-end">
+                  <td class="text-end text-nowrap">
+                    <button
+                      class="btn btn-sm btn-outline-info me-1 px-2 py-1"
+                      @click="openAvailabilityModal(exp)"
+                      title="Calendario operativo y cupos diarios"
+                    >
+                      <i class="bi bi-calendar-range"></i>
+                    </button>
+                    <button
+                      class="btn btn-sm me-1 px-2 py-1"
+                      :class="exp.status === 'paused' ? 'btn-success' : 'btn-outline-warning'"
+                      @click="handleToggleExpStatus(exp)"
+                      :title="exp.status === 'paused' ? 'Reactivar tour en el sitio público' : 'Pausar tour (ocultar fuera de temporada)'"
+                    >
+                      <i class="bi" :class="exp.status === 'paused' ? 'bi-play-circle-fill' : 'bi-pause-circle'"></i>
+                    </button>
                     <button class="btn btn-sm btn-outline-info me-1 px-2 py-1" @click="copyTourLink(exp)" title="Copiar enlace directo del tour para clientes o redes sociales">
                       <i class="bi bi-link-45deg"></i>
                     </button>
@@ -5053,6 +5458,263 @@ const saveEditGalleryForm = () => {
       </div>
     </div>
 
+    <!-- MODAL: CALENDARIO DE OPERACIÓN Y CUPOS DIARIOS -->
+    <div v-if="showAvailabilityModal && availabilityTargetExp" class="modal-backdrop-custom d-flex align-items-center justify-content-center p-3" @click.self="showAvailabilityModal = false">
+      <div class="modal-card p-4 p-md-5 shadow-lg overflow-y-auto text-white" style="width: 100%; max-width: 820px; max-height: 92vh; border-radius: 24px;">
+        <div class="d-flex flex-wrap justify-content-between align-items-start mb-4 border-bottom border-secondary border-opacity-25 pb-3 gap-2">
+          <div>
+            <span class="badge bg-accent text-dark-mountain fw-bold px-3 py-1 mb-2 text-uppercase" style="font-size: 0.7rem; letter-spacing: 0.08em;">
+              Operación y Cupos Diarios
+            </span>
+            <h3 class="h4 fw-bold text-white mb-1 d-flex align-items-center flex-wrap gap-2">
+              <span>{{ availabilityTargetExp.title }}</span>
+              <span
+                class="badge"
+                :class="availabilityTargetExp.status === 'paused' ? 'bg-warning text-dark' : 'bg-success text-white'"
+                style="font-size: 0.72rem;"
+              >
+                {{ availabilityTargetExp.status === 'paused' ? 'Pausado' : 'Activo' }}
+              </span>
+            </h3>
+            <p class="small text-white opacity-75 mb-0">
+              Define qué días opera este tour y cuántos cupos máximos de pasajeros se pueden vender por día.
+            </p>
+          </div>
+          <button class="btn-close btn-close-white" @click="showAvailabilityModal = false" aria-label="Cerrar calendario"></button>
+        </div>
+
+        <!-- Modo de operación -->
+        <div class="row g-3 mb-4">
+          <div class="col-12 col-md-6">
+            <button
+              type="button"
+              class="w-100 text-start p-3 rounded-4 border transition-all avail-mode-card"
+              :class="availDraft.mode === 'open' ? 'avail-mode-card--active' : ''"
+              @click="availDraft.mode = 'open'"
+            >
+              <div class="d-flex align-items-center gap-2 fw-bold text-white mb-1">
+                <i class="bi bi-calendar-check text-accent"></i>
+                <span>Abierto con bloqueos</span>
+              </div>
+              <div class="small text-white opacity-75">
+                Opera todos los días habilitados de la semana salvo fechas específicas que marques como ocupadas/bloqueadas.
+              </div>
+            </button>
+          </div>
+          <div class="col-12 col-md-6">
+            <button
+              type="button"
+              class="w-100 text-start p-3 rounded-4 border transition-all avail-mode-card"
+              :class="availDraft.mode === 'allowlist' ? 'avail-mode-card--active' : ''"
+              @click="availDraft.mode = 'allowlist'"
+            >
+              <div class="d-flex align-items-center gap-2 fw-bold text-white mb-1">
+                <i class="bi bi-calendar2-check text-accent"></i>
+                <span>Solo fechas habilitadas manualmente</span>
+              </div>
+              <div class="small text-white opacity-75">
+                Ideal para temporadas o salidas fijas: los clientes solo podrán reservar en los días marcados en verde.
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Días de semana y cupo por defecto -->
+        <div class="row g-3 mb-4 align-items-end">
+          <div v-if="availDraft.mode === 'open'" class="col-12 col-lg-7">
+            <label class="form-label small fw-bold text-accent mb-2">Días de la semana operativos</label>
+            <div class="d-flex flex-wrap gap-1">
+              <button
+                v-for="wd in WEEKDAY_OPTIONS"
+                :key="wd.value"
+                type="button"
+                class="btn btn-sm fw-bold rounded-pill px-3 py-1"
+                :class="availDraft.weekdays.includes(wd.value) ? 'btn-accent text-dark-mountain' : 'btn-outline-light opacity-75'"
+                @click="toggleAdminWeekday(wd.value)"
+              >
+                {{ wd.label }}
+              </button>
+            </div>
+          </div>
+          <div :class="availDraft.mode === 'open' ? 'col-12 col-lg-5' : 'col-12 col-md-6'">
+            <label for="admin-default-daily-quota" class="form-label small fw-bold text-accent mb-2">
+              Cupo máximo diario por defecto (pax)
+            </label>
+            <input
+              id="admin-default-daily-quota"
+              :value="availDraft.defaultDailyQuota ?? ''"
+              type="number"
+              min="1"
+              max="200"
+              placeholder="Sin límite diario"
+              class="form-control form-control-sm admin-input text-white"
+              @input="(e) => {
+                const v = (e.target as HTMLInputElement).value.trim();
+                availDraft.defaultDailyQuota = v === '' ? null : Math.max(1, Math.floor(Number(v) || 1));
+              }"
+            />
+          </div>
+        </div>
+
+        <!-- Calendario mensual interactivo -->
+        <div class="p-3 p-md-4 rounded-4 border border-light border-opacity-25 mb-3" style="background: rgba(5, 38, 36, 0.72);">
+          <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+            <div class="d-flex align-items-center gap-2">
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-light rounded-circle"
+                style="width: 34px; height: 34px;"
+                :disabled="!canGoPrevAvailMonth"
+                @click="prevAvailMonth"
+                aria-label="Mes anterior"
+              >
+                <i class="bi bi-chevron-left"></i>
+              </button>
+              <h4 class="h6 fw-bold text-white mb-0 text-capitalize px-2">{{ availMonthTitle }}</h4>
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-light rounded-circle"
+                style="width: 34px; height: 34px;"
+                @click="nextAvailMonth"
+                aria-label="Mes siguiente"
+              >
+                <i class="bi bi-chevron-right"></i>
+              </button>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2 small">
+              <span class="d-inline-flex align-items-center gap-1"><span class="avail-legend-dot avail-legend-dot--open"></span>Operativo</span>
+              <span class="d-inline-flex align-items-center gap-1"><span class="avail-legend-dot avail-legend-dot--closed"></span>Bloqueado / Cerrado</span>
+              <span class="d-inline-flex align-items-center gap-1"><span class="avail-legend-dot avail-legend-dot--custom"></span>Cupo específico</span>
+            </div>
+          </div>
+
+          <!-- Cabecera días -->
+          <div class="admin-cal-grid admin-cal-header mb-2">
+            <div>Lun</div><div>Mar</div><div>Mié</div><div>Jue</div><div>Vie</div><div>Sáb</div><div>Dom</div>
+          </div>
+
+          <!-- Celdas -->
+          <div class="admin-cal-grid">
+            <template v-for="cell in availCalendarCells" :key="cell.key">
+              <div v-if="cell.empty" class="admin-cal-empty"></div>
+              <button
+                v-else
+                type="button"
+                class="admin-cal-day"
+                :class="{
+                  'admin-cal-day--past': cell.isPast,
+                  'admin-cal-day--open': !cell.isPast && cell.enabled,
+                  'admin-cal-day--closed': !cell.isPast && !cell.enabled,
+                  'admin-cal-day--selected': cell.isSelected,
+                  'admin-cal-day--custom': cell.hasCustomQuota
+                }"
+                :disabled="cell.isPast"
+                @click="selectAdminCalendarDate(cell.dateStr!)"
+              >
+                <span class="admin-cal-day__num">{{ cell.dayNum }}</span>
+                <span v-if="!cell.isPast && cell.enabled && cell.quota !== null && cell.quota !== undefined" class="admin-cal-day__quota">
+                  {{ cell.bookedPax ? `${cell.bookedPax}/${cell.quota}` : `${cell.quota}p` }}
+                </span>
+                <span v-else-if="!cell.isPast && !cell.enabled" class="admin-cal-day__closed-tag">
+                  Cerr.
+                </span>
+              </button>
+            </template>
+          </div>
+
+          <!-- Inspector del día seleccionado -->
+          <div v-if="selectedCalendarDate" class="mt-3 pt-3 border-top border-light border-opacity-25">
+            <div class="row g-3 align-items-center">
+              <div class="col-12 col-md-5">
+                <div class="small text-accent fw-bold text-uppercase" style="font-size: 0.7rem;">Día seleccionado</div>
+                <div class="fw-bold text-white text-capitalize">{{ formatSelectedCalendarLabel(selectedCalendarDate) }}</div>
+                <div class="small text-white opacity-75">
+                  Reservas confirmadas hoy: <strong class="text-white">{{ availConfirmedBookedMap[selectedCalendarDate] || 0 }} pax</strong>
+                </div>
+              </div>
+              <div class="col-12 col-md-3">
+                <div class="d-flex gap-2">
+                  <button
+                    type="button"
+                    class="btn btn-sm flex-grow-1 fw-bold"
+                    :class="selectedDayStatus?.reason !== 'blocked' && selectedDayStatus?.reason !== 'not_enabled' && selectedDayStatus?.reason !== 'weekday_closed' ? 'btn-success' : 'btn-outline-success'"
+                    @click="setAdminDateEnabled(selectedCalendarDate, true)"
+                  >
+                    Habilitar
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm flex-grow-1 fw-bold"
+                    :class="selectedDayStatus?.reason === 'blocked' || selectedDayStatus?.reason === 'not_enabled' || selectedDayStatus?.reason === 'weekday_closed' ? 'btn-danger' : 'btn-outline-danger'"
+                    @click="setAdminDateEnabled(selectedCalendarDate, false)"
+                  >
+                    Bloquear
+                  </button>
+                </div>
+              </div>
+              <div class="col-12 col-md-4">
+                <label for="admin-day-quota-input" class="form-label small fw-bold text-accent mb-1">Cupo para este día</label>
+                <div class="input-group input-group-sm">
+                  <input
+                    id="admin-day-quota-input"
+                    v-model="selectedDayQuotaInput"
+                    type="number"
+                    min="0"
+                    max="200"
+                    :placeholder="availDraft.defaultDailyQuota ? `Por defecto (${availDraft.defaultDailyQuota})` : 'Sin límite'"
+                    class="form-control admin-input text-white"
+                    @input="applySelectedDayQuota"
+                  />
+                  <button
+                    v-if="selectedDayQuotaInput !== ''"
+                    type="button"
+                    class="btn btn-outline-light"
+                    title="Volver al cupo por defecto"
+                    @click="clearSelectedDayQuota"
+                  >
+                    <i class="bi bi-arrow-counterclockwise"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Acciones rápidas del mes -->
+        <div class="d-flex flex-wrap gap-2 mb-4">
+          <button type="button" class="btn btn-sm btn-outline-light" @click="applyAvailMonthQuickAction('enable-all')">
+            <i class="bi bi-check2-all me-1"></i>Habilitar todo el mes
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-light" @click="applyAvailMonthQuickAction('enable-weekends')">
+            <i class="bi bi-sun me-1"></i>Habilitar fines de semana del mes
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-warning" @click="applyAvailMonthQuickAction('block-all')">
+            <i class="bi bi-slash-circle me-1"></i>Bloquear todo el mes
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-danger ms-auto" @click="applyAvailMonthQuickAction('reset')">
+            <i class="bi bi-arrow-counterclockwise me-1"></i>Restablecer reglas
+          </button>
+        </div>
+
+        <div class="d-flex justify-content-end gap-2 pt-3 border-top border-secondary border-opacity-25">
+          <button type="button" class="btn btn-outline-light px-4" @click="showAvailabilityModal = false">
+            Cancelar
+          </button>
+          <button
+            type="button"
+            class="btn btn-accent px-5 fw-bold text-dark-mountain shadow-sm"
+            :disabled="isSavingAvailability"
+            @click="saveExperienceAvailability"
+          >
+            <span v-if="isSavingAvailability" class="spinner-border spinner-border-sm me-2"></span>
+            <i v-else class="bi bi-check-lg me-1"></i>
+            Guardar Calendario y Cupos
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- MODAL: FICHA DE RESERVA & NÓMINA DE PASAJEROS -->
     <div v-if="showBookingDetailsModal && selectedBookingForDetails" class="modal-backdrop-custom d-flex align-items-center justify-content-center p-3" @click.self="showBookingDetailsModal = false">
       <div class="modal-card p-4 p-md-5 shadow-lg overflow-y-auto text-white" style="width: 100%; max-width: 900px; max-height: 90vh; border-radius: 24px;">
@@ -5520,6 +6182,136 @@ $accent-turquoise: #E7DCC3;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.tour-row-paused {
+  opacity: 0.72;
+  border-left: 4px solid #FBBF24 !important;
+  background-color: rgba(251, 191, 36, 0.06);
+}
+
+.avail-mode-card {
+  background: rgba(5, 38, 36, 0.55);
+  border-color: rgba(231, 220, 195, 0.22) !important;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background-color 0.2s ease;
+
+  &:hover {
+    border-color: rgba(231, 220, 195, 0.5) !important;
+  }
+
+  &:active {
+    transform: scale(0.985);
+  }
+
+  &--active {
+    background: rgba(231, 220, 195, 0.14);
+    border-color: #E7DCC3 !important;
+    box-shadow: 0 0 0 1px rgba(231, 220, 195, 0.35);
+  }
+}
+
+.avail-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  display: inline-block;
+
+  &--open { background: #10B981; }
+  &--closed { background: #EF4444; }
+  &--custom { background: #FBBF24; }
+}
+
+.admin-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.admin-cal-header > div {
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #E7DCC3;
+  text-transform: uppercase;
+}
+
+.admin-cal-empty {
+  min-height: 48px;
+}
+
+.admin-cal-day {
+  min-height: 48px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 4px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: #FFFFFF;
+  background: rgba(255, 255, 255, 0.04);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, background-color 0.18s ease;
+
+  &:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+
+  &__num {
+    font-size: 0.85rem;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+
+  &__quota {
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: #E7DCC3;
+    line-height: 1;
+  }
+
+  &__closed-tag {
+    font-size: 0.62rem;
+    color: rgba(255, 255, 255, 0.65);
+    line-height: 1;
+  }
+
+  &--past {
+    opacity: 0.3;
+    cursor: not-allowed;
+  }
+
+  &--open {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: rgba(16, 185, 129, 0.48);
+
+    &:hover {
+      background: rgba(16, 185, 129, 0.35);
+    }
+  }
+
+  &--closed {
+    background: rgba(239, 68, 68, 0.18);
+    border-color: rgba(239, 68, 68, 0.42);
+
+    .admin-cal-day__num {
+      text-decoration: line-through;
+      opacity: 0.78;
+    }
+
+    &:hover {
+      background: rgba(239, 68, 68, 0.3);
+    }
+  }
+
+  &--custom {
+    box-shadow: inset 0 0 0 1px #FBBF24;
+  }
+
+  &--selected {
+    outline: 2px solid #E7DCC3;
+    outline-offset: 1px;
+  }
 }
 
 .tracking-widest {

@@ -191,14 +191,14 @@ const isExperienceInDestination = (expDestinationId: string, targetDestId: strin
   return false;
 };
 
-// Contador de experiencias por destino
+// Contador de experiencias por destino (solo activas)
 const getExperienceCountByCity = (cityId: string) => {
-  return contentStore.experiences.filter(e => isExperienceInDestination(e.destinationId, cityId)).length;
+  return contentStore.activeExperiences.filter(e => isExperienceInDestination(e.destinationId, cityId)).length;
 };
 
 // Filtrado reactivo completo
 const filteredExperiences = computed(() => {
-  return contentStore.experiences.filter(exp => {
+  return contentStore.activeExperiences.filter(exp => {
     // 1. Filtro de búsqueda por texto libre
     const query = searchQuery.value.trim().toLowerCase();
     const matchesSearch = query ? (

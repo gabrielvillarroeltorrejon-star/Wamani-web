@@ -1,11 +1,12 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
 import { mockExperiences } from '@/entities/experience/api/mockData';
 import {
   ExperienceSchema,
   DiscountCodeSchema,
   TourPackageSchema,
-  type Experience
+  type Experience,
+  type ExperienceAvailability
 } from '@/entities/experience/model/schemas';
 import { supabase, isSupabaseConfigured } from '@/shared/api/supabaseClient';
 import { safeReadStorage, safeWriteStorage } from '@/shared/lib/storageSafe';
@@ -922,7 +923,8 @@ export const useContentStore = defineStore('content', () => {
               notIncluded: (backupExp?.notIncluded && backupExp.notIncluded.length > 0) ? backupExp.notIncluded : (e.not_included || []),
               heroBannerUrl: resolvedHeroBanner,
               guarantees: resolvedGuarantees,
-              status: (e.status as 'active' | 'draft' | 'archived') || 'active'
+              status: (e.status as 'active' | 'paused' | 'draft' | 'archived') || (backupExp?.status as 'active' | 'paused' | 'draft' | 'archived') || 'active',
+              availability: e.availability || backupExp?.availability || undefined
             };
           })
           .filter((e: any) => !isObsoleteTour(e));
@@ -1232,8 +1234,36 @@ export const useContentStore = defineStore('content', () => {
     included: e.included || [],
     not_included: e.notIncluded || [],
     status: e.status || 'active',
+    availability: e.availability ?? null,
     updated_at: new Date().toISOString()
   });
+
+  const upsertExperienceToSupabase = async (exp: Experience) => {
+    if (!isSupabaseConfigured || !supabase) return;
+    try {
+      const payload = mapExpToDb(exp);
+      const { error } = await supabase.from('experiences').upsert(payload, { onConflict: 'id' });
+      if (error) {
+        const msg = String(error.message || '');
+        const code = String((error as any).code || '');
+        if (code === '42703' || code === 'PGRST204' || /availability/i.test(msg)) {
+          const { availability: _omit, ...legacyPayload } = payload;
+          const retryRes = await supabase.from('experiences').upsert(legacyPayload, { onConflict: 'id' });
+          if (retryRes.error) {
+            console.warn('Supabase upsert experience warning:', retryRes.error.message, retryRes.error);
+          }
+        } else {
+          console.warn('Supabase upsert experience warning:', error.message, error);
+        }
+      }
+    } catch (e) {
+      console.warn('Error saving experience to Supabase:', e);
+    }
+  };
+
+  const activeExperiences = computed(() =>
+    experiences.value.filter(e => e.status === 'active')
+  );
 
   // CRUD de Experiencias
   const addExperience = async (exp: Omit<Experience, 'id' | 'slug'>) => {
@@ -1248,22 +1278,11 @@ export const useContentStore = defineStore('content', () => {
       ...exp,
       id: `exp-${Date.now()}`,
       slug: `${cleanTitleSlug}-${nextIdNum}`,
-      status: 'active'
+      status: exp.status || 'active'
     };
     experiences.value.unshift(newExp);
     await persist();
-    
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const { error } = await supabase.from('experiences').upsert(mapExpToDb(newExp), { onConflict: 'id' });
-        if (error) {
-          console.warn('Supabase upsert experience warning:', error.message, error);
-        }
-      } catch (e) {
-        console.warn('Error saving new experience to Supabase:', e);
-      }
-    }
-    
+    await upsertExperienceToSupabase(newExp);
     return newExp;
   };
 
@@ -1272,21 +1291,22 @@ export const useContentStore = defineStore('content', () => {
     if (index !== -1) {
       experiences.value[index] = { ...experiences.value[index], ...updated } as Experience;
       await persist();
-      
-      if (isSupabaseConfigured && supabase) {
-        try {
-          const { error } = await supabase.from('experiences').upsert(mapExpToDb(experiences.value[index]), { onConflict: 'id' });
-          if (error) {
-            console.warn('Supabase update experience warning:', error.message, error);
-          }
-        } catch (e) {
-          console.warn('Error updating experience in Supabase:', e);
-        }
-      }
-      
+      await upsertExperienceToSupabase(experiences.value[index]);
       return true;
     }
     return false;
+  };
+
+  const toggleExperienceStatus = async (id: string): Promise<'active' | 'paused' | null> => {
+    const exp = experiences.value.find(e => e.id === id);
+    if (!exp) return null;
+    const nextStatus: 'active' | 'paused' = exp.status === 'paused' ? 'active' : 'paused';
+    await updateExperience(id, { status: nextStatus });
+    return nextStatus;
+  };
+
+  const updateExperienceAvailability = async (id: string, availability: ExperienceAvailability | undefined) => {
+    return updateExperience(id, { availability });
   };
 
   const deleteExperience = async (id: string) => {
@@ -1557,6 +1577,7 @@ export const useContentStore = defineStore('content', () => {
 
   return {
     experiences,
+    activeExperiences,
     content,
     bookings,
     discountCodes,
@@ -1578,6 +1599,8 @@ export const useContentStore = defineStore('content', () => {
     fetchAdminBookings,
     addExperience,
     updateExperience,
+    toggleExperienceStatus,
+    updateExperienceAvailability,
     deleteExperience,
     saveServiceItem,
     deleteServiceItem,

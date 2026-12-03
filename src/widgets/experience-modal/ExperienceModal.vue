@@ -5,7 +5,15 @@ import { useContentStore } from '@/shared/stores/contentStore';
 import { useCartStore } from '@/shared/stores/cartStore';
 import { formatLanguages } from '@/shared/lib/formatters';
 import { useFocusTrap } from '@/shared/lib/useFocusTrap';
-import type { Experience } from '@/entities/experience/model/schemas';
+import AvailabilityDatePicker from '@/shared/ui/AvailabilityDatePicker.vue';
+import type { Experience, ExperienceAvailability } from '@/entities/experience/model/schemas';
+import {
+  getChileTodayDateStr,
+  addDaysToDateStr,
+  getDateAvailability,
+  getNextAvailableDate,
+  type DateAvailabilityStatus
+} from '@/shared/lib/availability';
 
 const props = defineProps<{
   experience: Experience | null;
@@ -21,11 +29,60 @@ const router = useRouter();
 const contentStore = useContentStore();
 const cartStore = useCartStore();
 
-const todayDate = new Date().toISOString().split('T')[0];
-const defaultNextDay = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+const todayDate = getChileTodayDateStr();
+const defaultNextDay = addDaysToDateStr(todayDate, 1);
 
 const modalDate = ref(props.initialDate || defaultNextDay);
 const modalPax = ref(props.initialPax || 1);
+const modalRemoteAvail = ref<ExperienceAvailability | null>(null);
+const modalBookedByDate = ref<Record<string, number>>({});
+const isLoadingModalAvail = ref(false);
+const modalDateStatus = ref<DateAvailabilityStatus>({
+  available: true,
+  reason: null,
+  quota: null,
+  booked: 0,
+  remaining: null
+});
+
+const effectiveModalAvail = computed(() => modalRemoteAvail.value ?? props.experience?.availability ?? null);
+const isModalTourPaused = computed(() => Boolean(props.experience && props.experience.status !== 'active'));
+const hasAvailableModalDates = computed(() => Boolean(modalDate.value) && modalDateStatus.value.available);
+const effectiveModalMaxPax = computed(() => {
+  const baseMax = Math.max(1, props.experience?.capacity?.max || 20);
+  if (modalDateStatus.value.remaining !== null) {
+    return Math.max(0, Math.min(baseMax, modalDateStatus.value.remaining));
+  }
+  return baseMax;
+});
+
+const syncModalDateToAvail = (avail: ExperienceAvailability | null, bookedMap: Record<string, number>) => {
+  const cur = modalDate.value;
+  if (cur && getDateAvailability(avail, cur, bookedMap[cur] || 0, todayDate).available) return;
+  const next = getNextAvailableDate(avail, bookedMap, cur || defaultNextDay);
+  modalDate.value = next || '';
+};
+
+const fetchModalAvailability = async (slug: string, fallbackAvail?: ExperienceAvailability | null) => {
+  isLoadingModalAvail.value = true;
+  modalRemoteAvail.value = null;
+  modalBookedByDate.value = {};
+  syncModalDateToAvail(fallbackAvail ?? null, {});
+  try {
+    const res = await fetch(`/api/availability?slug=${encodeURIComponent(slug)}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (props.experience?.slug === slug) {
+      modalRemoteAvail.value = data.availability ?? fallbackAvail ?? null;
+      modalBookedByDate.value = data.bookedByDate && typeof data.bookedByDate === 'object' ? data.bookedByDate : {};
+      syncModalDateToAvail(modalRemoteAvail.value, modalBookedByDate.value);
+    }
+  } catch (err) {
+    console.warn('Aviso cargando cupos en modal:', err);
+  } finally {
+    isLoadingModalAvail.value = false;
+  }
+};
 
 // Active thumbnail viewer for gallery
 const activeImage = ref<string>('');
@@ -34,12 +91,19 @@ watch(() => props.experience, (newExp) => {
   if (newExp) {
     activeImage.value = newExp.coverImage?.url || '';
     modalDate.value = props.initialDate || defaultNextDay;
-    modalPax.value = props.initialPax || 1;
+    modalPax.value = props.initialPax || Math.max(1, newExp.capacity?.min || 1);
     document.body.style.overflow = 'hidden';
+    fetchModalAvailability(newExp.slug, newExp.availability);
   } else {
     document.body.style.overflow = '';
   }
 }, { immediate: true });
+
+watch(effectiveModalMaxPax, (maxVal) => {
+  if (maxVal >= 1 && modalPax.value > maxVal) {
+    modalPax.value = maxVal;
+  }
+});
 
 const modalRef = ref<HTMLElement | null>(null);
 const isOpen = computed(() => Boolean(props.experience));
@@ -52,7 +116,7 @@ const closeModal = () => {
 useFocusTrap(modalRef, isOpen, closeModal);
 
 const incrementPax = () => {
-  if (modalPax.value < 20) modalPax.value++;
+  if (modalPax.value < effectiveModalMaxPax.value) modalPax.value++;
 };
 
 const decrementPax = () => {
@@ -101,7 +165,7 @@ const scrollToReservation = () => {
 };
 
 const addToCartAction = () => {
-  if (!props.experience) return;
+  if (!props.experience || isModalTourPaused.value || !hasAvailableModalDates.value || modalPax.value > effectiveModalMaxPax.value) return;
   cartStore.addToCart({
     tourId: props.experience.id,
     tourTitle: props.experience.title,
@@ -118,7 +182,7 @@ const addToCartAction = () => {
 };
 
 const goToWebpay = () => {
-  if (!props.experience) return;
+  if (!props.experience || isModalTourPaused.value || !hasAvailableModalDates.value || modalPax.value > effectiveModalMaxPax.value) return;
   const slug = props.experience.slug;
   const date = modalDate.value;
   const pax = modalPax.value.toString();
@@ -348,17 +412,20 @@ const goToWhatsApp = (expTitle: string) => {
                 <div class="col-md-6 d-flex flex-column gap-3">
                   <!-- Selector de Fecha -->
                   <div class="p-3 rounded-4" style="background-color: #0A4744; border: 1px solid rgba(231, 220, 195, 0.35);">
-                    <label class="form-label small fw-bold text-white mb-2 d-flex align-items-center" style="color: #FFFFFF !important;">
+                    <label for="modal-date-input" class="form-label small fw-bold text-white mb-2 d-flex align-items-center" style="color: #FFFFFF !important;">
                       <i class="bi bi-calendar-event me-2" style="color: #E7DCC3;"></i>Fecha de Excursión
                     </label>
-                    <input 
-                      v-model="modalDate" 
-                      type="date" 
-                      :min="todayDate" 
-                      class="form-control text-white fw-bold" 
-                      style="background-color: #073330; border-color: rgba(231, 220, 195, 0.4); color: #FFFFFF !important;"
-                      required
-                    >
+                    <AvailabilityDatePicker
+                      input-id="modal-date-input"
+                      v-model="modalDate"
+                      :availability="effectiveModalAvail"
+                      :booked-by-date="modalBookedByDate"
+                      :loading="isLoadingModalAvail"
+                      @date-info="modalDateStatus = $event"
+                    />
+                    <div v-if="!hasAvailableModalDates && !isLoadingModalAvail" class="alert alert-warning py-2 px-3 small mt-2 mb-0 rounded-3 fw-semibold">
+                      <i class="bi bi-info-circle-fill me-1"></i>Sin fechas disponibles en calendario. Consúltanos por WhatsApp.
+                    </div>
                   </div>
 
                   <!-- Selector de Pasajeros (+ / -) -->
@@ -386,6 +453,7 @@ const goToWhatsApp = (expTitle: string) => {
                         type="button" 
                         class="btn btn-outline-light rounded-circle fw-bold d-flex align-items-center justify-content-center shadow-sm" 
                         style="width: 44px; height: 44px;"
+                        :disabled="modalPax >= effectiveModalMaxPax"
                         @click="incrementPax"
                         aria-label="Aumentar pasajeros"
                       >
@@ -431,12 +499,21 @@ const goToWhatsApp = (expTitle: string) => {
               <div class="d-flex flex-column gap-3">
                 <div class="row g-2">
                   <div class="col-12 col-sm-6">
-                    <button class="btn btn-outline-accent w-100 py-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm bg-transparent" @click="addToCartAction">
+                    <button
+                      class="btn btn-outline-accent w-100 py-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm bg-transparent"
+                      :disabled="isModalTourPaused || !hasAvailableModalDates || isLoadingModalAvail || effectiveModalMaxPax < 1"
+                      @click="addToCartAction"
+                    >
                       <i class="bi bi-cart-plus-fill fs-5"></i> Agregar al Carrito
                     </button>
                   </div>
                   <div class="col-12 col-sm-6">
-                    <button type="button" class="btn btn-cyan-gradient w-100 py-2 px-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow rounded-pill" @click="goToWebpay">
+                    <button
+                      type="button"
+                      class="btn btn-cyan-gradient w-100 py-2 px-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow rounded-pill"
+                      :disabled="isModalTourPaused || !hasAvailableModalDates || isLoadingModalAvail || effectiveModalMaxPax < 1"
+                      @click="goToWebpay"
+                    >
                       <span class="text-white">Pagar con</span>
                       <img src="/webpay-logo-transparent.png" alt="Webpay.cl Transbank" style="height: 28px; width: auto; object-fit: contain;" />
                     </button>

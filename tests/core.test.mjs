@@ -4,7 +4,15 @@ import fs from 'node:fs';
 import { cleanRut, formatRut, validateRut } from '../src/shared/lib/rutUtils.ts';
 import { sanitizeCsvCell, buildCrmCsvContent } from '../src/features/admin/exportCrmCsv.ts';
 import { escapeHtml, sanitizeSubject, validateReturnUrl } from '../api/_lib/security.js';
-import { calculateOrderPricing, calculateCustomQuotePricing } from '../api/_lib/pricing.js';
+import { calculateOrderPricing, calculateCustomQuotePricing, validateExperienceDateAndQuota } from '../api/_lib/pricing.js';
+import {
+  addDaysToDateStr,
+  aggregateBookedPaxByDate,
+  getChileTodayDateStr,
+  getDateAvailability,
+  getDayOfWeek,
+  getNextAvailableDate
+} from '../api/_lib/availability.js';
 import { formatConvertedFromCLP } from '../src/shared/lib/currency.ts';
 
 test('rutUtils valida RUTs de 7 y 8 dígitos y rechaza inválidos', () => {
@@ -155,4 +163,136 @@ test('calculateCustomQuotePricing mantiene la cotizacion cerrada en solo lectura
   assert.throws(() => calculateCustomQuotePricing({ ...sampleQuote, status: 'cancelled' }));
   assert.throws(() => calculateCustomQuotePricing({ ...sampleQuote, valid_until: pastDate }));
   assert.throws(() => calculateCustomQuotePricing({ ...sampleQuote, items: [] }));
+});
+
+test('availability.js evalúa modos open/allowlist, bloqueos, cupos diarios, siguiente fecha y agregación de carrito', () => {
+  const today = getChileTodayDateStr();
+  const d1 = addDaysToDateStr(today, 2);
+  const d2 = addDaysToDateStr(today, 3);
+  const d3 = addDaysToDateStr(today, 4);
+  const d4 = addDaysToDateStr(today, 5);
+  const past = addDaysToDateStr(today, -1);
+
+  // Modo open con lunes/días bloqueados y cupos diarios
+  const dowD2 = getDayOfWeek(d2);
+  const allWeekdaysExceptD2 = [0, 1, 2, 3, 4, 5, 6].filter(d => d !== dowD2);
+  const openAvail = {
+    mode: 'open',
+    weekdays: allWeekdaysExceptD2,
+    blockedDates: [d1],
+    enabledDates: [],
+    defaultDailyQuota: 10,
+    dailyQuotas: {
+      [d3]: 4,
+      [d4]: 0
+    }
+  };
+
+  assert.equal(getDateAvailability(openAvail, past, 0, today).reason, 'past');
+  assert.equal(getDateAvailability(openAvail, d1, 0, today).reason, 'blocked');
+  assert.equal(getDateAvailability(openAvail, d2, 0, today).reason, 'weekday_closed');
+
+  const d3Status = getDateAvailability(openAvail, d3, 3, today);
+  assert.equal(d3Status.available, true);
+  assert.equal(d3Status.quota, 4);
+  assert.equal(d3Status.remaining, 1);
+
+  const d3Full = getDateAvailability(openAvail, d3, 4, today);
+  assert.equal(d3Full.available, false);
+  assert.equal(d3Full.reason, 'sold_out');
+
+  assert.equal(getDateAvailability(openAvail, d4, 0, today).reason, 'sold_out');
+
+  // getNextAvailableDate debe saltar d1 (bloqueado), d2 (cerrado) y d3 (agotado)
+  const bookedMap = { [d3]: 4 };
+  const nextAvail = getNextAvailableDate(openAvail, bookedMap, d1, 30);
+  assert.notEqual(nextAvail, d1);
+  assert.notEqual(nextAvail, d2);
+  assert.notEqual(nextAvail, d3);
+  assert.notEqual(nextAvail, d4);
+  assert.ok(nextAvail !== null);
+
+  // Modo allowlist: solo habilita d2 con cupo 6
+  const allowAvail = {
+    mode: 'allowlist',
+    enabledDates: [d2],
+    defaultDailyQuota: 6
+  };
+  assert.equal(getDateAvailability(allowAvail, d1, 0, today).available, false);
+  assert.equal(getDateAvailability(allowAvail, d1, 0, today).reason, 'not_enabled');
+  const d2Allow = getDateAvailability(allowAvail, d2, 2, today);
+  assert.equal(d2Allow.available, true);
+  assert.equal(d2Allow.remaining, 4);
+
+  // Agregación de reservas directas y multitour de carrito
+  const bookedAgg = aggregateBookedPaxByDate(
+    [
+      { status: 'confirmed', experience_slug: 'andes-panoramico', booking_date: d1, pax: 3 },
+      { status: 'pending', experience_slug: 'andes-panoramico', booking_date: d1, pax: 5 },
+      {
+        status: 'confirmed',
+        experience_slug: 'cart',
+        experience_title: 'Itinerario Wamani Multitour (2 tours)',
+        booking_date: d1,
+        pax: 2,
+        notes: `• Andes Panorámico — ${d2} (08:00) × 2 pax [tour:andes-panoramico|${d2}|2]\n• Otro Tour — ${d3} (14:00) × 2 pax`
+      }
+    ],
+    { id: 'exp-1', slug: 'andes-panoramico', title: 'Andes Panorámico' }
+  );
+  assert.equal(bookedAgg[d1], 3);
+  assert.equal(bookedAgg[d2], 2);
+});
+
+test('validateExperienceDateAndQuota rechaza tours pausados, días bloqueados y cupos excedidos', async () => {
+  const today = getChileTodayDateStr();
+  const d1 = addDaysToDateStr(today, 2);
+  const d2 = addDaysToDateStr(today, 3);
+
+  await assert.rejects(
+    () => validateExperienceDateAndQuota(
+      { id: 'exp-p', slug: 'tour-pausado', title: 'Tour Pausado', status: 'paused', availability: null },
+      d1,
+      2
+    ),
+    /pausada|temporada/i
+  );
+
+  const avail = {
+    mode: 'open',
+    blockedDates: [d1],
+    defaultDailyQuota: 5
+  };
+
+  await assert.rejects(
+    () => validateExperienceDateAndQuota(
+      { id: 'exp-1', slug: 'andes-panoramico', title: 'Andes Panorámico', status: 'active', availability: avail },
+      d1,
+      2,
+      null,
+      {}
+    ),
+    /no está disponible/i
+  );
+
+  await assert.rejects(
+    () => validateExperienceDateAndQuota(
+      { id: 'exp-1', slug: 'andes-panoramico', title: 'Andes Panorámico', status: 'active', availability: avail },
+      d2,
+      4,
+      null,
+      { [d2]: 3 }
+    ),
+    /Solo quedan 2 cupo/i
+  );
+
+  const valid = await validateExperienceDateAndQuota(
+    { id: 'exp-1', slug: 'andes-panoramico', title: 'Andes Panorámico', status: 'active', availability: avail },
+    d2,
+    2,
+    null,
+    { [d2]: 3 }
+  );
+  assert.equal(valid.available, true);
+  assert.equal(valid.remaining, 2);
 });

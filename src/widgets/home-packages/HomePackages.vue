@@ -10,7 +10,14 @@ const router = useRouter();
 
 // Paquetes activos
 const activePackages = computed(() => {
-  return contentStore.tourPackages.filter(p => p.isActive);
+  return contentStore.tourPackages.filter(p => {
+    if (!p.isActive) return false;
+    const hasPausedTour = (p.includedTourIds || []).some(id => {
+      const tour = contentStore.experiences.find(e => e.id === id || e.slug === id);
+      return Boolean(tour && tour.status !== 'active');
+    });
+    return !hasPausedTour;
+  });
 });
 
 const totalPackages = computed(() => activePackages.value.length);

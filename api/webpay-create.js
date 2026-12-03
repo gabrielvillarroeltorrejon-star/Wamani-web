@@ -72,7 +72,8 @@ export default async function handler(req, res) {
       pax,
       cartItems,
       couponCode,
-      quoteCode
+      quoteCode,
+      bookingDate
     });
 
     const tbk = getTransbankCredentials();
@@ -113,8 +114,12 @@ export default async function handler(req, res) {
         ? pricing.validatedItems.map((it) => it.scheduleDate).filter(Boolean).sort()
         : [];
       const resolvedBookingDate = quoteDates[0] || String(bookingDate || new Date(Date.now() + 86400000).toISOString().split('T')[0]);
-      const itineraryLines = mode === 'quote' && pricing.validatedItems.length > 0
-        ? pricing.validatedItems.map((it) => `• ${it.tourTitle} — ${it.scheduleDate || resolvedBookingDate} (${it.scheduleTime || 'AM'}) × ${it.quantity} pax`).join('\n')
+      const itineraryLines = (mode === 'quote' || mode === 'cart') && pricing.validatedItems.length > 0
+        ? pricing.validatedItems.map((it) => {
+            const d = it.scheduleDate || resolvedBookingDate;
+            const slugTag = it.tourSlug ? ` [tour:${it.tourSlug}|${d}|${it.quantity}]` : '';
+            return `• ${it.tourTitle} — ${d} (${it.scheduleTime || 'AM'}) × ${it.quantity} pax${slugTag}`;
+          }).join('\n')
         : '';
       const combinedNotes = [itineraryLines, c.notes ? String(c.notes).trim() : '']
         .filter(Boolean)
@@ -166,7 +171,7 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error('Error al crear transacción Webpay:', error);
     const msg = String(error.message || '');
-    const isClientError = /no encontrad|inválid|expirad|pagada|anulada|seleccionar|disponible/i.test(msg);
+    const isClientError = /no encontrad|inválid|expirad|pagada|anulada|seleccionar|disponible|pausad|temporada|cupo|agotad|bloquead|fecha/i.test(msg);
     return res.status(isClientError ? 400 : 500).json({
       error: isClientError ? msg : 'No se pudo iniciar la transacción con Transbank Webpay Plus'
     });

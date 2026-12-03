@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useContentStore, type Booking, type Passenger } from '@/shared/stores/contentStore';
 import { useCartStore } from '@/shared/stores/cartStore';
 import { formatRut, validateRut } from '@/shared/lib/rutUtils';
+import { getDateAvailability } from '@/shared/lib/availability';
 
 const route = useRoute();
 const router = useRouter();
@@ -32,10 +33,17 @@ const experience = computed(() => {
   return contentStore.experiences.find(e => e.slug === expSlug.value || e.id === expSlug.value) || null;
 });
 
+const isPausedCheckoutItem = computed(() => {
+  if (checkoutMode.value === 'direct' && experience.value) {
+    return experience.value.status !== 'active';
+  }
+  return false;
+});
+
 const isInvalidCheckoutItem = computed(() => {
   if (checkoutMode.value === 'cart') return cartStore.items.length === 0;
   if (checkoutMode.value === 'package') return !selectedPackage.value;
-  return !experience.value;
+  return !experience.value || experience.value.status !== 'active';
 });
 
 // Número efectivo de viajeros únicos según modo de compra
@@ -732,6 +740,11 @@ const handleInitiatePayment = async () => {
         })
       });
       const data = await res.json();
+      if (!res.ok) {
+        isProcessing.value = false;
+        showCheckoutError(data?.error || 'No se pudo iniciar la transacción con Transbank Webpay Plus.');
+        return;
+      }
       if (data.token && data.url) {
         redirectedToRealWebpay = true;
         savePendingCheckoutToSession(data.buyOrder || buyOrder, data.token);
@@ -756,6 +769,41 @@ const handleInitiatePayment = async () => {
       showCheckoutError('No se pudo conectar con Transbank Webpay en este momento. Por favor, intenta nuevamente o selecciona Transferencia Bancaria.');
     }
   } else {
+    // Validar disponibilidad y cupos antes de registrar transferencia bancaria
+    if (checkoutMode.value === 'direct' && experience.value) {
+      if (experience.value.status !== 'active') {
+        showCheckoutError('Esta experiencia se encuentra pausada o fuera de temporada.');
+        return;
+      }
+      try {
+        const avRes = await fetch(`/api/availability?slug=${encodeURIComponent(experience.value.slug)}`);
+        if (avRes.ok) {
+          const avData = await avRes.json();
+          const booked = Number(avData?.bookedByDate?.[travelDate.value]) || 0;
+          const check = getDateAvailability(avData?.availability ?? experience.value.availability, travelDate.value, booked);
+          if (!check.available) {
+            showCheckoutError(
+              check.reason === 'sold_out'
+                ? `No quedan cupos disponibles para el día ${travelDate.value}.`
+                : `La fecha ${travelDate.value} no está habilitada para este tour.`
+            );
+            return;
+          }
+          if (check.remaining !== null && effectivePaxCount.value > check.remaining) {
+            showCheckoutError(`Solo quedan ${check.remaining} cupo(s) disponibles para el día ${travelDate.value}.`);
+            return;
+          }
+        }
+      } catch {
+        // Fallback offline usando la regla local del store
+        const localCheck = getDateAvailability(experience.value.availability, travelDate.value, 0);
+        if (!localCheck.available) {
+          showCheckoutError(`La fecha ${travelDate.value} no está disponible para este tour.`);
+          return;
+        }
+      }
+    }
+
     // Flujo de Transferencia Bancaria Directa
     const newBooking = await contentStore.addBooking({
       customerName: `${name.value} ${lastname.value}`,
@@ -1056,7 +1104,7 @@ const printVoucher = () => {
         </div>
       </div>
 
-      <!-- ESTADO INVÁLIDO / SIN ÍTEMS --><div v-else-if="isInvalidCheckoutItem" class="row justify-content-center py-5"><div class="col-12 col-md-7 text-center"><div class="p-5 rounded-4 shadow-lg text-white" style="background-color: #0D5B57; border: 1px solid rgba(231, 220, 195, 0.35);"><i class="bi bi-bag-x fs-1 text-accent d-block mb-3"></i><h1 class="h3 fw-bold mb-2">No hay experiencias seleccionadas</h1><p class="text-white opacity-75 mb-4">Selecciona un tour, paquete o agrega experiencias a tu carrito para continuar con la reserva.</p><router-link to="/experiencias" class="btn btn-accent px-4 py-3 fw-bold rounded-pill">Explorar Experiencias</router-link></div></div></div><!-- FORMULARIO PRINCIPAL DE CHECKOUT -->
+      <!-- ESTADO INVÁLIDO / SIN ÍTEMS --><div v-else-if="isInvalidCheckoutItem" class="row justify-content-center py-5"><div class="col-12 col-md-7 text-center"><div class="p-5 rounded-4 shadow-lg text-white" style="background-color: #0D5B57; border: 1px solid rgba(231, 220, 195, 0.35);"><i class="bi fs-1 text-accent d-block mb-3" :class="isPausedCheckoutItem ? 'bi-pause-circle-fill' : 'bi-bag-x'"></i><h1 class="h3 fw-bold mb-2">{{ isPausedCheckoutItem ? 'Experiencia fuera de temporada' : 'No hay experiencias seleccionadas' }}</h1><p class="text-white opacity-75 mb-4">{{ isPausedCheckoutItem ? 'Este tour fue pausado temporalmente y no admite nuevas reservas en línea. Explora otras salidas disponibles.' : 'Selecciona un tour, paquete o agrega experiencias a tu carrito para continuar con la reserva.' }}</p><router-link to="/experiencias" class="btn btn-accent px-4 py-3 fw-bold rounded-pill">Explorar Experiencias</router-link></div></div></div><!-- FORMULARIO PRINCIPAL DE CHECKOUT -->
       <div v-else class="row g-4">
         
         <!-- ENCABEZADO -->

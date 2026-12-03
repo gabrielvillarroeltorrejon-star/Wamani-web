@@ -12,7 +12,7 @@ import { useContentStore } from '@/shared/stores/contentStore';
 
 const contentStore = useContentStore();
 
-const featuredExperiences = computed(() => contentStore.experiences.slice(0, 9));
+const featuredExperiences = computed(() => contentStore.activeExperiences.slice(0, 9));
 const reviewsSectionRef = ref<HTMLElement | null>(null);
 const useFallbackReviews = ref(false);
 

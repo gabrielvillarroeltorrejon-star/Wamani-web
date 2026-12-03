@@ -65,7 +65,7 @@ const destinations: DestinationSpot[] = [
 ];
 
 const getExperienceCount = (destId: string) => {
-  return contentStore.experiences.filter(e => {
+  return contentStore.activeExperiences.filter(e => {
     if (e.destinationId === destId) return true;
     if (destId === 'dest-vinas') {
       return ['dest-concha-y-toro', 'dest-casablanca', 'dest-santa-rita', 'dest-undurraga', 'dest-alyan'].includes(e.destinationId);
@@ -80,7 +80,7 @@ const getExperienceCount = (destId: string) => {
   }).length;
 };
 
-const totalExperiences = computed(() => contentStore.experiences.length);
+const totalExperiences = computed(() => contentStore.activeExperiences.length);
 
 const goToAllExperiences = () => {
   router.push('/experiencias');

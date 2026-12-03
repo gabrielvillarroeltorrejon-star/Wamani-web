@@ -5,14 +5,23 @@ import { useContentStore } from '@/shared/stores/contentStore';
 import { useCartStore } from '@/shared/stores/cartStore';
 import { formatDestinationName, formatDifficulty, formatCLP, formatLanguages } from '@/shared/lib/formatters';
 import { formatConvertedFromCLP } from '@/shared/lib/currency';
+import AvailabilityDatePicker from '@/shared/ui/AvailabilityDatePicker.vue';
+import type { ExperienceAvailability } from '@/entities/experience/model/schemas';
+import {
+  getChileTodayDateStr,
+  addDaysToDateStr,
+  getDateAvailability,
+  getNextAvailableDate,
+  type DateAvailabilityStatus
+} from '@/shared/lib/availability';
 
 const route = useRoute();
 const router = useRouter();
 const contentStore = useContentStore();
 const cartStore = useCartStore();
 
-const todayDate = new Date().toISOString().split('T')[0];
-const defaultNextDay = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+const todayDate = getChileTodayDateStr();
+const defaultNextDay = addDaysToDateStr(todayDate, 1);
 
 const queryDate = typeof route.query.date === 'string' && route.query.date >= todayDate ? route.query.date : '';
 const selectedDate = ref(queryDate || defaultNextDay);
@@ -23,20 +32,80 @@ const experience = computed(() => {
   return contentStore.experiences.find(e => e.slug === slug || e.id === slug) || null;
 });
 
-const minPax = computed(() => Math.max(1, experience.value?.capacity?.min || 1));
-const maxPax = computed(() => Math.max(minPax.value, experience.value?.capacity?.max || 20));
+const remoteAvailability = ref<ExperienceAvailability | null>(null);
+const bookedByDate = ref<Record<string, number>>({});
+const isLoadingAvailability = ref(false);
+const selectedDateStatus = ref<DateAvailabilityStatus>({
+  available: true,
+  reason: null,
+  quota: null,
+  booked: 0,
+  remaining: null
+});
 
-const clampPax = (val: number) => Math.min(maxPax.value, Math.max(minPax.value, Math.round(val || minPax.value)));
+const effectiveAvailability = computed(() => remoteAvailability.value ?? experience.value?.availability ?? null);
+const isTourPaused = computed(() => Boolean(experience.value && experience.value.status !== 'active'));
+const hasAvailableDates = computed(() => Boolean(selectedDate.value) && selectedDateStatus.value.available);
+
+const minPax = computed(() => Math.max(1, experience.value?.capacity?.min || 1));
+const maxPax = computed(() => {
+  const baseMax = Math.max(minPax.value, experience.value?.capacity?.max || 20);
+  if (selectedDateStatus.value.remaining !== null) {
+    return Math.max(0, Math.min(baseMax, selectedDateStatus.value.remaining));
+  }
+  return baseMax;
+});
+
+const clampPax = (val: number) => {
+  if (maxPax.value < minPax.value) return minPax.value;
+  return Math.min(maxPax.value, Math.max(minPax.value, Math.round(val || minPax.value)));
+};
 const queryPaxNum = Number(route.query.pax);
 const paxCount = ref(Number.isFinite(queryPaxNum) && queryPaxNum > 0 ? clampPax(queryPaxNum) : minPax.value);
 
-watch(experience, (newExp) => {
+const syncSelectedDateToAvailability = (avail: ExperienceAvailability | null, bookedMap: Record<string, number>) => {
+  const current = selectedDate.value;
+  if (current) {
+    const check = getDateAvailability(avail, current, bookedMap[current] || 0, todayDate);
+    if (check.available) return;
+  }
+  const next = getNextAvailableDate(avail, bookedMap, current || defaultNextDay);
+  selectedDate.value = next || '';
+};
+
+const loadTourAvailability = async (slug: string, fallbackAvail?: ExperienceAvailability | null) => {
+  isLoadingAvailability.value = true;
+  remoteAvailability.value = null;
+  bookedByDate.value = {};
+  syncSelectedDateToAvailability(fallbackAvail ?? null, {});
+  try {
+    const res = await fetch(`/api/availability?slug=${encodeURIComponent(slug)}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (experience.value?.slug === slug) {
+      remoteAvailability.value = data.availability ?? fallbackAvail ?? null;
+      bookedByDate.value = data.bookedByDate && typeof data.bookedByDate === 'object' ? data.bookedByDate : {};
+      syncSelectedDateToAvailability(remoteAvailability.value, bookedByDate.value);
+    }
+  } catch (err) {
+    console.warn('Aviso al consultar disponibilidad en vivo:', err);
+  } finally {
+    isLoadingAvailability.value = false;
+  }
+};
+
+watch(experience, (newExp, oldExp) => {
   if (newExp) {
     paxCount.value = clampPax(paxCount.value);
+    if (!oldExp || newExp.slug !== oldExp.slug) {
+      loadTourAvailability(newExp.slug, newExp.availability);
+    } else {
+      syncSelectedDateToAvailability(effectiveAvailability.value, bookedByDate.value);
+    }
   }
 }, { immediate: true });
 
-watch(paxCount, (val) => {
+watch([paxCount, maxPax], ([val]) => {
   const clamped = clampPax(val);
   if (clamped !== val) paxCount.value = clamped;
 });
@@ -76,7 +145,7 @@ function updateTourSeoAndSchema() {
 
   document.title = title;
   setHeadMeta('name', 'description', description);
-  setHeadMeta('name', 'robots', 'index, follow');
+  setHeadMeta('name', 'robots', exp.status !== 'active' ? 'noindex, follow' : 'index, follow');
   setHeadMeta('property', 'og:title', title);
   setHeadMeta('property', 'og:description', description);
   setHeadMeta('property', 'og:image', absoluteImage);
@@ -104,7 +173,7 @@ function updateTourSeoAndSchema() {
           '@type': 'Offer',
           price: exp.pricing.basePrice,
           priceCurrency: 'CLP',
-          availability: 'https://schema.org/InStock',
+          availability: exp.status !== 'active' ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
           url: canonicalUrl
         }
       },
@@ -249,7 +318,7 @@ const formattedUSD = computed(() => formatConvertedFromCLP(totalPriceCLP.value, 
 const formattedBRL = computed(() => formatConvertedFromCLP(totalPriceCLP.value, 'BRL'));
 
 const handleAddToCart = () => {
-  if (!experience.value) return;
+  if (!experience.value || isTourPaused.value || !hasAvailableDates.value || paxCount.value > maxPax.value) return;
   
   cartStore.addToCart({
     tourId: experience.value.id,
@@ -268,7 +337,7 @@ const handleAddToCart = () => {
 };
 
 const handleGoToWebpay = () => {
-  if (!experience.value) return;
+  if (!experience.value || isTourPaused.value || !hasAvailableDates.value || paxCount.value > maxPax.value) return;
   router.push({
     path: '/checkout',
     query: {
@@ -290,20 +359,20 @@ const handleBookWhatsApp = () => {
     customerEmail: 'contacto@whatsapp.com',
     customerPhone: '+' + (contentStore.content.contact.whatsappNumber || '56985673376'),
     experienceTitle: experience.value.title,
-    bookingDate: selectedDate.value,
+    bookingDate: selectedDate.value || 'Por confirmar',
     pax: paxCount.value,
     totalPrice: totalPriceCLP.value,
     status: 'pending',
     source: 'whatsapp',
     paymentMethod: 'whatsapp',
     buyOrder: `WAP-${Date.now().toString().slice(-6)}`,
-    notes: `Lead iniciado desde detalle de tour para ${paxCount.value} pax (${selectedDate.value})`,
+    notes: `Lead iniciado desde detalle de tour para ${paxCount.value} pax (${selectedDate.value || 'Por confirmar'})`,
     passengers: []
   });
 
   const msg = encodeURIComponent(
     `Hola Wamani Experience, deseo reservar el tour: *${experience.value.title}*\n` +
-    `📅 Fecha de excursión: *${selectedDate.value}*\n` +
+    `📅 Fecha de excursión: *${selectedDate.value || 'Por confirmar según disponibilidad'}*\n` +
     `👥 Pasajeros: *${paxCount.value} ${paxCount.value === 1 ? 'persona' : 'personas'}*\n` +
     `🌐 Idiomas de guiado: *${formatLanguages(experience.value.languages)}*\n` +
     `💰 Monto Total: *${formatCLP(totalPriceCLP.value)}*\n\n` +
@@ -562,6 +631,26 @@ const handleBookWhatsApp = () => {
           <div class="sticky-top" style="top: 108px; z-index: 10;">
             <div class="booking-sidebar p-4 p-md-5 rounded-4 premium-green-card">
               
+              <!-- Estado Pausado / Fuera de Temporada -->
+              <div v-if="isTourPaused" class="text-center py-2">
+                <span class="badge fw-bold px-3 py-2 mb-3 text-uppercase rounded-pill bg-warning text-dark" style="font-size: 0.72rem; letter-spacing: 0.08em;">
+                  <i class="bi bi-pause-circle-fill me-1"></i>Fuera de Temporada
+                </span>
+                <h3 class="h4 fw-bold text-beige mb-3 display-6">Experiencia Pausada Temporalmente</h3>
+                <p class="small text-beige-content mb-4 lh-base">
+                  Este tour se encuentra fuera de temporada o con salidas pausadas por el momento. Explora nuestras experiencias disponibles o consúltanos por próximas fechas.
+                </p>
+                <div class="d-flex flex-column gap-3">
+                  <router-link to="/experiencias" class="btn btn-beige-solid w-100 py-3 px-4 fw-bold rounded-pill text-decoration-none">
+                    Ver Experiencias Disponibles
+                  </router-link>
+                  <button type="button" class="btn btn-whatsapp-custom w-100 py-3 fw-bold rounded-pill d-flex align-items-center justify-content-center gap-2" @click="handleBookWhatsApp">
+                    <i class="bi bi-whatsapp fs-5" aria-hidden="true"></i> Consultar Próxima Temporada
+                  </button>
+                </div>
+              </div>
+
+              <template v-else>
               <span class="badge fw-bold px-3 py-1 mb-3 text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.1em; background-color: #E7DCC3 !important; color: #0D5B57 !important;">
                 Cotización en Vivo
               </span>
@@ -574,19 +663,23 @@ const handleBookWhatsApp = () => {
                   <label for="detail-date-input" class="form-label small fw-bold text-beige mb-2 d-flex align-items-center">
                     <i class="bi bi-calendar-event me-2 text-beige" aria-hidden="true"></i>Fecha de Excursión
                   </label>
-                  <input 
-                    id="detail-date-input"
-                    v-model="selectedDate" 
-                    type="date" 
-                    :min="todayDate" 
-                    class="form-control text-white fw-medium premium-green-input"
-                  >
+                  <AvailabilityDatePicker
+                    input-id="detail-date-input"
+                    v-model="selectedDate"
+                    :availability="effectiveAvailability"
+                    :booked-by-date="bookedByDate"
+                    :loading="isLoadingAvailability"
+                    @date-info="selectedDateStatus = $event"
+                  />
+                  <div v-if="!hasAvailableDates && !isLoadingAvailability" class="alert alert-warning py-2 px-3 small mt-2 mb-0 rounded-3 fw-semibold">
+                    <i class="bi bi-info-circle-fill me-1"></i>No hay fechas disponibles por calendario. Escríbenos por WhatsApp para coordinar una salida.
+                  </div>
                 </div>
 
                 <!-- Pasajeros con selector (+ / -) -->
                 <div>
                   <label for="detail-pax-input" class="form-label small fw-bold text-beige mb-2 d-flex justify-content-between align-items-center">
-                    <span><i class="bi bi-people-fill me-2 text-beige" aria-hidden="true"></i>Pasajeros ({{ minPax }}–{{ maxPax }})</span>
+                    <span><i class="bi bi-people-fill me-2 text-beige" aria-hidden="true"></i>Pasajeros ({{ minPax }}–{{ Math.max(minPax, maxPax) }})</span>
                     <span class="badge fw-bold" style="background-color: #E7DCC3 !important; color: #0D5B57 !important;">{{ paxCount }} {{ paxCount === 1 ? 'persona' : 'personas' }}</span>
                   </label>
                   <div class="d-flex align-items-center gap-3">
@@ -674,11 +767,21 @@ const handleBookWhatsApp = () => {
 
               <!-- Acciones de Pago -->
               <div class="d-flex flex-column gap-3">
-                <button type="button" class="btn btn-beige-solid w-100 py-3 px-4 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm rounded-pill transition-all kowalski-btn" @click="handleGoToWebpay">
+                <button
+                  type="button"
+                  class="btn btn-beige-solid w-100 py-3 px-4 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm rounded-pill transition-all kowalski-btn"
+                  :disabled="!hasAvailableDates || isLoadingAvailability || maxPax < minPax"
+                  @click="handleGoToWebpay"
+                >
                   <span class="fw-bold fs-6">Pagar con</span>
                   <img src="/webpay-logo-transparent.png" alt="Webpay.cl Transbank" width="90" height="30" style="height: 30px; width: auto; object-fit: contain;" />
                 </button>
-                <button type="button" class="btn btn-outline-beige w-100 py-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm rounded-pill transition-all kowalski-btn" @click="handleAddToCart">
+                <button
+                  type="button"
+                  class="btn btn-outline-beige w-100 py-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm rounded-pill transition-all kowalski-btn"
+                  :disabled="!hasAvailableDates || isLoadingAvailability || maxPax < minPax"
+                  @click="handleAddToCart"
+                >
                   <i class="bi bi-cart-plus-fill fs-5" aria-hidden="true"></i> Añadir al Carrito
                 </button>
                 <button type="button" class="btn btn-whatsapp-custom w-100 py-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm rounded-pill transition-all kowalski-btn" @click="handleBookWhatsApp">
@@ -703,6 +806,7 @@ const handleBookWhatsApp = () => {
                   </li>
                 </ul>
               </div>
+              </template>
 
             </div>
           </div>
@@ -712,7 +816,7 @@ const handleBookWhatsApp = () => {
     </div>
 
     <!-- Barra fija de reserva para móviles -->
-    <div class="d-lg-none fixed-bottom p-3 border-top border-light border-opacity-25 shadow-lg" style="background-color: #0D5B57 !important; z-index: 1035;">
+    <div v-if="!isTourPaused" class="d-lg-none fixed-bottom p-3 border-top border-light border-opacity-25 shadow-lg" style="background-color: #0D5B57 !important; z-index: 1035;">
       <div class="d-flex align-items-center justify-content-between gap-2">
         <div>
           <span class="small text-beige opacity-75 d-block" style="font-size: 0.72rem; color: #E7DCC3 !important;">Desde</span>

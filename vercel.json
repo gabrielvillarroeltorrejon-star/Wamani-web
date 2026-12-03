@@ -24,6 +24,10 @@
       "destination": "/api/quotes"
     },
     {
+      "source": "/api/availability",
+      "destination": "/api/availability"
+    },
+    {
       "source": "/api/health",
       "destination": "/api/health"
     },

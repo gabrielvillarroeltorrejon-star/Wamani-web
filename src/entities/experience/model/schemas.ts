@@ -23,10 +23,21 @@ export const ReviewSchema = z.object({
   date: z.string()
 });
 
+export const ExperienceAvailabilitySchema = z.object({
+  mode: z.enum(['open', 'allowlist']).default('open'),
+  weekdays: z.array(z.number().int().min(0).max(6)).optional(),
+  enabledDates: z.array(z.string()).optional(),
+  blockedDates: z.array(z.string()).optional(),
+  defaultDailyQuota: z.number().int().min(1).nullable().optional(),
+  dailyQuotas: z.record(z.string(), z.number().int().min(0)).optional()
+});
+
+export type ExperienceAvailability = z.infer<typeof ExperienceAvailabilitySchema>;
+
 export const ExperienceSchema = z.object({
   id: z.string(),
   slug: z.string(),
-  status: z.enum(['active', 'draft', 'archived']),
+  status: z.enum(['active', 'paused', 'draft', 'archived']),
   title: z.string(),
   subtitle: z.string(),
   summary: z.string(),
@@ -88,7 +99,8 @@ export const ExperienceSchema = z.object({
     metaDescription: z.string()
   }).optional(),
   schedule: z.string().optional(),
-  restrictions: z.array(z.string()).optional()
+  restrictions: z.array(z.string()).optional(),
+  availability: ExperienceAvailabilitySchema.optional()
 });
 
 export const DiscountCodeSchema = z.object({

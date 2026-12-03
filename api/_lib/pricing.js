@@ -1,6 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getSupabaseAdmin, getSupabasePublic } from './supabaseAdmin.js';
+import {
+  aggregateBookedPaxByDate,
+  getChileTodayDateStr,
+  getDateAvailability,
+  getEffectiveQuotaForDate
+} from './availability.js';
 
 let fallbackCatalogCache = null;
 
@@ -40,7 +46,7 @@ const DEFAULT_PACKAGES = [
   { id: 'pkg-3', title: 'Costa & Tradición: Valparaíso + Viña Undurraga', bundlePrice: 82000, active: true }
 ];
 
-async function fetchCatalogSources() {
+export async function fetchCatalogSources() {
   const client = getSupabaseAdmin() || getSupabasePublic();
   let experiences = [];
   let packages = [];
@@ -48,23 +54,44 @@ async function fetchCatalogSources() {
 
   if (client) {
     try {
-      const [expRes, catContentRes, pkgRes, discRes] = await Promise.all([
-        client.from('experiences').select('id, slug, title, base_price, meeting_point, status'),
+      let expRes = await client.from('experiences').select('id, slug, title, base_price, meeting_point, status, availability');
+      if (expRes.error) {
+        const msg = String(expRes.error.message || '');
+        const code = String(expRes.error.code || '');
+        if (code === '42703' || code === 'PGRST204' || /availability/i.test(msg)) {
+          expRes = await client.from('experiences').select('id, slug, title, base_price, meeting_point, status');
+        }
+      }
+
+      const [catContentRes, pkgRes, discRes] = await Promise.all([
         client.from('site_content').select('data').eq('key', 'experiences_catalog').maybeSingle(),
         client.from('site_content').select('data').eq('key', 'tour_packages').maybeSingle(),
         client.from('site_content').select('data').eq('key', 'discount_codes').maybeSingle()
       ]);
 
+      const backupMap = new Map();
+      if (!catContentRes.error && Array.isArray(catContentRes.data?.data)) {
+        for (const item of catContentRes.data.data) {
+          if (item && (item.id || item.slug)) {
+            if (item.id) backupMap.set(item.id, item);
+            if (item.slug) backupMap.set(item.slug, item);
+          }
+        }
+      }
+
       if (!expRes.error && Array.isArray(expRes.data) && expRes.data.length > 0) {
-        experiences = expRes.data
-          .filter(e => !e.status || e.status === 'active')
-          .map(e => ({
+        experiences = expRes.data.map(e => {
+          const backup = backupMap.get(e.id) || backupMap.get(e.slug);
+          return {
             id: e.id,
             slug: e.slug,
             title: e.title,
             basePrice: Number(e.base_price),
-            meetingPoint: e.meeting_point || 'Santiago / Zona Central, Chile'
-          }));
+            meetingPoint: e.meeting_point || backup?.meetingPoint || 'Santiago / Zona Central, Chile',
+            status: e.status || backup?.status || 'active',
+            availability: e.availability ?? backup?.availability ?? null
+          };
+        });
       }
 
       if (experiences.length === 0 && !catContentRes.error && Array.isArray(catContentRes.data?.data)) {
@@ -73,7 +100,9 @@ async function fetchCatalogSources() {
           slug: e.slug,
           title: e.title,
           basePrice: Number(e.pricing?.basePrice || e.base_price || 0),
-          meetingPoint: e.meetingPoint || 'Santiago / Zona Central, Chile'
+          meetingPoint: e.meetingPoint || 'Santiago / Zona Central, Chile',
+          status: e.status || 'active',
+          availability: e.availability ?? null
         }));
       }
 
@@ -89,13 +118,75 @@ async function fetchCatalogSources() {
   }
 
   if (experiences.length === 0) {
-    experiences = loadFallbackCatalog();
+    experiences = loadFallbackCatalog().map(e => ({
+      ...e,
+      status: 'active',
+      availability: null
+    }));
   }
   if (packages.length === 0) {
     packages = DEFAULT_PACKAGES;
   }
 
   return { experiences, packages, discounts };
+}
+
+export async function validateExperienceDateAndQuota(exp, bookingDate, requestedPax, dbClient = null, cachedBookedByDate = null) {
+  if (!exp) {
+    throw new Error('Experiencia no encontrada.');
+  }
+  if (exp.status && exp.status !== 'active') {
+    throw new Error(`La experiencia "${exp.title}" se encuentra pausada o fuera de temporada.`);
+  }
+
+  const cleanDate = bookingDate ? String(bookingDate).trim() : '';
+  if (!cleanDate) {
+    return { available: true, remaining: null };
+  }
+
+  const preCheck = getDateAvailability(exp.availability, cleanDate, 0);
+  if (!preCheck.available) {
+    if (preCheck.reason === 'past') {
+      throw new Error(`La fecha seleccionada (${cleanDate}) ya pasó.`);
+    }
+    throw new Error(`La fecha ${cleanDate} no está disponible en el calendario operativo de "${exp.title}".`);
+  }
+
+  const quota = getEffectiveQuotaForDate(exp.availability, cleanDate);
+  if (quota === null) {
+    return preCheck;
+  }
+
+  let bookedPax = 0;
+  if (cachedBookedByDate && typeof cachedBookedByDate === 'object') {
+    bookedPax = Number(cachedBookedByDate[cleanDate]) || 0;
+  } else if (dbClient) {
+    try {
+      const todayCL = getChileTodayDateStr();
+      const { data: bookingRows, error } = await dbClient
+        .from('bookings')
+        .select('experience_slug, experience_title, booking_date, pax, notes, status')
+        .eq('status', 'confirmed')
+        .gte('booking_date', todayCL)
+        .in('experience_slug', [exp.slug, exp.id, 'cart']);
+
+      if (!error && Array.isArray(bookingRows)) {
+        const map = aggregateBookedPaxByDate(bookingRows, exp);
+        bookedPax = map[cleanDate] || 0;
+      }
+    } catch (err) {
+      console.warn('Aviso validando cupo diario en bookings:', err?.message || err);
+    }
+  }
+
+  const finalCheck = getDateAvailability(exp.availability, cleanDate, bookedPax);
+  if (!finalCheck.available || (finalCheck.remaining !== null && finalCheck.remaining <= 0)) {
+    throw new Error(`No quedan cupos disponibles para "${exp.title}" el día ${cleanDate}.`);
+  }
+  if (finalCheck.remaining !== null && requestedPax > finalCheck.remaining) {
+    throw new Error(`Solo quedan ${finalCheck.remaining} cupo(s) disponibles para "${exp.title}" el día ${cleanDate}.`);
+  }
+  return finalCheck;
 }
 
 export function calculateCustomQuotePricing(quoteRow) {
@@ -181,7 +272,7 @@ export function calculateCustomQuotePricing(quoteRow) {
 }
 
 export async function calculateOrderPricing(payload) {
-  const { mode, experienceSlug, packageId, pax, cartItems, couponCode, quoteCode } = payload || {};
+  const { mode, experienceSlug, packageId, pax, cartItems, couponCode, quoteCode, bookingDate } = payload || {};
 
   if (mode === 'quote' && quoteCode) {
     const client = getSupabaseAdmin() || getSupabasePublic();
@@ -202,6 +293,7 @@ export async function calculateOrderPricing(payload) {
     return calculateCustomQuotePricing(quoteRow);
   }
 
+  const dbClient = getSupabaseAdmin() || getSupabasePublic();
   const { experiences, packages, discounts } = await fetchCatalogSources();
 
   const findExp = (key) => experiences.find(e => e.slug === key || e.id === key);
@@ -226,6 +318,10 @@ export async function calculateOrderPricing(payload) {
         throw new Error(`Producto no encontrado o inactivo en catálogo: ${String(item.tourId || '')}`);
       }
 
+      if (exp) {
+        await validateExperienceDateAndQuota(exp, item.scheduleDate || bookingDate || '', itemQty, dbClient);
+      }
+
       const unitPrice = pkg ? Number(pkg.bundlePrice) : Number(exp.basePrice);
       if (!Number.isFinite(unitPrice) || unitPrice < 100) {
         throw new Error(`Tarifa inválida para producto: ${String(item.tourId)}`);
@@ -235,6 +331,7 @@ export async function calculateOrderPricing(payload) {
       totalPax = Math.max(totalPax, itemQty);
       validatedItems.push({
         tourId: pkg ? pkg.id : exp.id,
+        tourSlug: pkg ? pkg.id : exp.slug,
         tourTitle: pkg ? pkg.title : exp.title,
         quantity: itemQty,
         unitPrice,
@@ -257,6 +354,14 @@ export async function calculateOrderPricing(payload) {
     if (!pkg) {
       throw new Error('Paquete turístico no encontrado o inactivo.');
     }
+    if (Array.isArray(pkg.includedTourIds)) {
+      for (const tid of pkg.includedTourIds) {
+        const includedExp = findExp(tid);
+        if (includedExp && includedExp.status && includedExp.status !== 'active') {
+          throw new Error(`El paquete incluye una experiencia pausada o fuera de temporada (${includedExp.title}).`);
+        }
+      }
+    }
     const cleanPax = Math.max(1, Math.min(50, Math.floor(Number(pax) || 1)));
     const unitPrice = Number(pkg.bundlePrice);
     if (!Number.isFinite(unitPrice) || unitPrice < 100) {
@@ -273,6 +378,7 @@ export async function calculateOrderPricing(payload) {
       throw new Error('Experiencia no encontrada o inactiva.');
     }
     const cleanPax = Math.max(1, Math.min(50, Math.floor(Number(pax) || 1)));
+    await validateExperienceDateAndQuota(exp, bookingDate || '', cleanPax, dbClient);
     const unitPrice = Number(exp.basePrice);
     if (!Number.isFinite(unitPrice) || unitPrice < 100) {
       throw new Error('Tarifa de experiencia inválida.');

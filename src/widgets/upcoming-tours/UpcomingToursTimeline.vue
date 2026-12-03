@@ -5,7 +5,7 @@ import { useContentStore } from '@/shared/stores/contentStore';
 const contentStore = useContentStore();
 
 const tours = computed(() => {
-  return contentStore.experiences.slice(0, 5).map((exp, index) => {
+  return contentStore.activeExperiences.slice(0, 5).map((exp, index) => {
     // Generar fecha simulada dinámica
     const date = new Date();
     date.setDate(date.getDate() + (index + 1) * 3);
