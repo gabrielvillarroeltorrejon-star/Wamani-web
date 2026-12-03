@@ -108,6 +108,74 @@ const setGoogTransCookie = (langCode: string) => {
   }
 }
 
+let scrollTopTimers: ReturnType<typeof setTimeout>[] = []
+let cancelScrollPin: (() => void) | null = null
+
+const clearScrollTopGuard = () => {
+  scrollTopTimers.forEach((t) => clearTimeout(t))
+  scrollTopTimers = []
+  if (cancelScrollPin) {
+    cancelScrollPin()
+    cancelScrollPin = null
+  }
+}
+
+const scrollToTopNow = () => {
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior })
+  document.documentElement.scrollTop = 0
+  document.body.scrollTop = 0
+  handleScroll()
+}
+
+const pinScrollToTop = () => {
+  clearScrollTopGuard()
+  scrollToTopNow()
+
+  const onUserScroll = () => {
+    clearScrollTopGuard()
+  }
+  const onKeyScroll = (e: KeyboardEvent) => {
+    if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Space', ' ', 'End', 'Home'].includes(e.key)) {
+      clearScrollTopGuard()
+    }
+  }
+
+  window.addEventListener('wheel', onUserScroll, { passive: true, once: true })
+  window.addEventListener('touchstart', onUserScroll, { passive: true, once: true })
+  window.addEventListener('keydown', onKeyScroll, { passive: true })
+
+  cancelScrollPin = () => {
+    window.removeEventListener('wheel', onUserScroll)
+    window.removeEventListener('touchstart', onUserScroll)
+    window.removeEventListener('keydown', onKeyScroll)
+  }
+
+  const rafId = requestAnimationFrame(() => scrollToTopNow())
+  scrollTopTimers.push(
+    setTimeout(() => { cancelAnimationFrame(rafId); scrollToTopNow() }, 150),
+    setTimeout(() => scrollToTopNow(), 450),
+    setTimeout(() => scrollToTopNow(), 900),
+    setTimeout(() => {
+      scrollToTopNow()
+      clearScrollTopGuard()
+    }, 1500)
+  )
+}
+
+const reloadAtTop = () => {
+  try {
+    sessionStorage.setItem('wamani_scroll_top', '1')
+  } catch {}
+  if ('scrollRestoration' in window.history) {
+    window.history.scrollRestoration = 'manual'
+  }
+  if (window.location.hash) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  }
+  scrollToTopNow()
+  window.location.reload()
+}
+
 const applyLanguageSelection = (langCode: string) => {
   const select = document.querySelector('.goog-te-combo') as HTMLSelectElement | null
   if (select && Array.from(select.options).some((opt) => opt.value === langCode)) {
@@ -127,15 +195,24 @@ const changeLanguage = (langCode: string) => {
     langRetryTimer = null
   }
 
+  if (window.location.hash) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  }
+
   currentLang.value = langCode
   setGoogTransCookie(langCode)
 
   if (langCode === 'es') {
-    window.location.reload()
+    reloadAtTop()
     return
   }
 
-  if (applyLanguageSelection(langCode)) return
+  pinScrollToTop()
+
+  if (applyLanguageSelection(langCode)) {
+    pinScrollToTop()
+    return
+  }
 
   ensureGoogleTranslateLoaded()
 
@@ -147,12 +224,13 @@ const changeLanguage = (langCode: string) => {
         clearInterval(langRetryTimer)
         langRetryTimer = null
       }
+      pinScrollToTop()
     } else if (attempts >= 24) {
       if (langRetryTimer) {
         clearInterval(langRetryTimer)
         langRetryTimer = null
       }
-      window.location.reload()
+      reloadAtTop()
     }
   }, 250)
 }
@@ -172,6 +250,26 @@ onMounted(() => {
   document.addEventListener('click', handleDocumentClick)
   handleScroll()
 
+  let shouldResetScrollTop = false
+  try {
+    if (sessionStorage.getItem('wamani_scroll_top') === '1') {
+      sessionStorage.removeItem('wamani_scroll_top')
+      shouldResetScrollTop = true
+    }
+  } catch {}
+
+  if (shouldResetScrollTop) {
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual'
+    }
+    pinScrollToTop()
+    setTimeout(() => {
+      if ('scrollRestoration' in window.history) {
+        window.history.scrollRestoration = 'auto'
+      }
+    }, 1600)
+  }
+
   // Solo cargar traductor automáticamente si el visitante ya tiene preferencia guardada distinta a español
   const match = document.cookie.match(/(?:^|;\s*)googtrans=\/es\/([^;]+)/)
   if (match?.[1] && match[1] !== 'es') {
@@ -183,6 +281,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('scroll', handleScroll)
   document.removeEventListener('click', handleDocumentClick)
+  clearScrollTopGuard()
   if (langRetryTimer) {
     clearInterval(langRetryTimer)
     langRetryTimer = null
@@ -778,6 +877,10 @@ main {
 </style>
 
 <style lang="scss">
+html,
+body {
+  overflow-anchor: none;
+}
 body {
   top: 0 !important;
 }
