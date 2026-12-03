@@ -1400,10 +1400,12 @@ export interface SavedCustomQuote {
   clientName: string;
   clientEmail: string;
   clientPhone: string;
+  clientRut?: string;
   destination: string;
   defaultPax: number;
   discountAmount: number;
   taxMode: string;
+  notes?: string;
   validUntil: string;
   items: QuoteItem[];
   buyOrder: string | null;
@@ -1673,6 +1675,7 @@ const isPublishingQuote = ref(false);
 const generatedQuoteLink = ref('');
 const generatedQuoteCode = ref('');
 const quoteLinkError = ref('');
+const editingQuoteSource = ref<{ id: string; code: string; status: string } | null>(null);
 
 const getAdminAuthHeaders = async (): Promise<Record<string, string>> => {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -1729,6 +1732,7 @@ const publishInteractiveQuoteLink = async () => {
         taxMode: quoteForm.value.taxMode,
         notes: quoteForm.value.notes,
         validUntil: quoteForm.value.validUntil,
+        replacesQuoteId: editingQuoteSource.value?.status === 'pending' ? editingQuoteSource.value.id : undefined,
         items: quoteForm.value.items.map((it) => ({
           id: it.id,
           title: it.title,
@@ -1749,6 +1753,8 @@ const publishInteractiveQuoteLink = async () => {
     const origin = window.location.hostname === 'localhost'
       ? window.location.origin
       : 'https://www.wamani.cl';
+    const wasEditingCode = editingQuoteSource.value?.code;
+    editingQuoteSource.value = null;
     generatedQuoteCode.value = data.quote.code;
     generatedQuoteLink.value = `${origin}/cotizar/${data.quote.code}`;
     if (data.warning) {
@@ -1757,7 +1763,11 @@ const publishInteractiveQuoteLink = async () => {
 
     try {
       await navigator.clipboard.writeText(generatedQuoteLink.value);
-      triggerToast(`¡Link ${data.quote.code} generado y copiado al portapapeles!`);
+      triggerToast(
+        wasEditingCode
+          ? `¡Nuevo link ${data.quote.code} generado (reemplaza a ${wasEditingCode}) y copiado!`
+          : `¡Link ${data.quote.code} generado y copiado al portapapeles!`
+      );
     } catch {
       triggerToast(`¡Link ${data.quote.code} generado!`);
     }
@@ -1768,6 +1778,48 @@ const publishInteractiveQuoteLink = async () => {
   } finally {
     isPublishingQuote.value = false;
   }
+};
+
+const editSavedQuote = (sq: SavedCustomQuote) => {
+  quoteLinkError.value = '';
+  generatedQuoteLink.value = '';
+  generatedQuoteCode.value = '';
+  editingQuoteSource.value = { id: sq.id, code: sq.code, status: sq.status };
+
+  const fallbackDate = sq.items?.[0]?.defaultDate || defaultQuoteActivityDate;
+  quoteForm.value = {
+    ...quoteForm.value,
+    clientName: sq.clientName || '',
+    clientRut: sq.clientRut || '',
+    clientEmail: sq.clientEmail || '',
+    clientPhone: sq.clientPhone || '',
+    destination: sq.destination || 'Santiago / Chile Central',
+    activityDate: fallbackDate,
+    paxTotal: Math.max(1, Number(sq.defaultPax) || 1),
+    taxMode: (['iva_incluido', 'factura', 'exento', 'neto_mas_iva'].includes(sq.taxMode) ? sq.taxMode : 'iva_incluido') as 'iva_incluido' | 'factura' | 'exento' | 'neto_mas_iva',
+    discountAmount: Math.max(0, Number(sq.discountAmount) || 0),
+    notes: sq.notes ?? quoteForm.value.notes,
+    validUntil: sq.validUntil || new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0],
+    items: (Array.isArray(sq.items) ? sq.items : []).map((it, idx) => ({
+      id: it.id || `it-${Date.now()}-${idx}`,
+      title: it.title || '',
+      description: it.description || '',
+      quantity: Math.max(1, Number(it.quantity) || Number(sq.defaultPax) || 1),
+      unitPrice: Math.round(Number(it.unitPrice) || 0),
+      defaultDate: it.defaultDate || fallbackDate,
+      defaultTimeSlot: it.defaultTimeSlot || 'AM'
+    }))
+  };
+
+  setTimeout(() => {
+    const el = document.getElementById('quote-generator-top');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 60);
+  triggerToast(`Cotización ${sq.code} cargada para editar. Ajusta los datos y genera el nuevo link.`);
+};
+
+const cancelEditingQuote = () => {
+  editingQuoteSource.value = null;
 };
 
 const copyQuoteLink = async (url: string) => {
@@ -1811,11 +1863,11 @@ const deleteSavedQuote = async (id: string) => {
 };
 
 const formatQuoteStatus = (status: string) => {
-  const map: Record<string, { label: string; badgeClass: string }> = {
-    pending: { label: 'Pendiente de Pago', badgeClass: 'bg-warning text-dark' },
-    paid: { label: 'Pagada y Reservada', badgeClass: 'bg-success text-white' },
-    expired: { label: 'Vencida', badgeClass: 'bg-secondary text-white' },
-    cancelled: { label: 'Anulada', badgeClass: 'bg-danger text-white' }
+  const map: Record<string, { label: string; style: string }> = {
+    pending: { label: 'Pendiente de Pago', style: 'background-color: #F5C451; color: #082826;' },
+    paid: { label: 'Pagada y Reservada', style: 'background-color: #198754; color: #FFFFFF;' },
+    expired: { label: 'Vencida', style: 'background-color: #6C757D; color: #FFFFFF;' },
+    cancelled: { label: 'Anulada / Reemplazada', style: 'background-color: #DC3545; color: #FFFFFF;' }
   };
   return map[status] || map.pending;
 };
@@ -3301,7 +3353,7 @@ const saveEditGalleryForm = () => {
     </div>
 
     <!-- TAB PANEL 12: COTIZADOR OFICIAL DE SERVICIOS -->
-    <div v-if="activeTab === 'quote-generator'" class="tab-pane-content">
+    <div v-if="activeTab === 'quote-generator'" id="quote-generator-top" class="tab-pane-content">
       <div class="admin-module-card p-4 rounded-4 shadow-sm mb-4">
         <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4 border-bottom border-secondary border-opacity-25 pb-3">
           <div>
@@ -3320,7 +3372,7 @@ const saveEditGalleryForm = () => {
             >
               <span v-if="isPublishingQuote" class="spinner-border spinner-border-sm"></span>
               <i v-else class="bi bi-link-45deg fs-5"></i>
-              <span>{{ isPublishingQuote ? 'Creando Link...' : 'Generar Link de Pago (Meta)' }}</span>
+              <span>{{ isPublishingQuote ? 'Creando Link...' : (editingQuoteSource ? 'Guardar y Generar Nuevo Link' : 'Generar Link de Pago (Meta)') }}</span>
             </button>
             <button 
               class="btn btn-accent fw-bold text-dark-mountain d-flex align-items-center gap-2 shadow-sm" 
@@ -3346,6 +3398,25 @@ const saveEditGalleryForm = () => {
               <i class="bi bi-envelope-fill"></i> Por Correo
             </button>
           </div>
+        </div>
+
+        <!-- BANNER MODO EDICIÓN DE COTIZACIÓN -->
+        <div
+          v-if="editingQuoteSource"
+          class="p-3 rounded-4 mb-4 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2"
+          style="background: rgba(245, 196, 81, 0.14); border: 1px solid rgba(245, 196, 81, 0.55);"
+        >
+          <div class="small text-white">
+            <span class="badge fw-bold font-monospace me-2" style="background-color: #F5C451; color: #082826;">
+              EDITANDO {{ editingQuoteSource.code }}
+            </span>
+            <span>
+              Al presionar <strong>"Guardar y Generar Nuevo Link"</strong> se creará un enlace actualizado{{ editingQuoteSource.status === 'pending' ? ' y el link anterior quedará anulado' : '' }}.
+            </span>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-light flex-shrink-0" @click="cancelEditingQuote">
+            <i class="bi bi-x-lg me-1"></i>Cancelar edición
+          </button>
         </div>
 
         <!-- BANNER LINK GENERADO PARA META / WHATSAPP -->
@@ -3861,13 +3932,21 @@ const saveEditGalleryForm = () => {
                   </td>
                   <td class="font-monospace">{{ sq.defaultPax }} pax</td>
                   <td>
-                    <span class="badge" :class="formatQuoteStatus(sq.status).badgeClass">
+                    <span class="badge fw-semibold" :style="formatQuoteStatus(sq.status).style">
                       {{ formatQuoteStatus(sq.status).label }}
                     </span>
                     <div v-if="sq.buyOrder" class="font-monospace text-accent mt-1" style="font-size: 0.7rem;">{{ sq.buyOrder }}</div>
                   </td>
                   <td class="text-end">
                     <div class="d-inline-flex gap-1">
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-outline-light"
+                        title="Editar cotización y generar nuevo link"
+                        @click="editSavedQuote(sq)"
+                      >
+                        <i class="bi bi-pencil-square"></i>
+                      </button>
                       <button
                         type="button"
                         class="btn btn-sm btn-outline-accent"

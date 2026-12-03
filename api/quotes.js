@@ -202,6 +202,19 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: `No se pudo guardar la cotización (${error.code || 'DB'}): ${error.message}` });
     }
 
+    const replacesQuoteId = typeof body.replacesQuoteId === 'string' ? body.replacesQuoteId.trim() : '';
+    if (replacesQuoteId) {
+      try {
+        await dbClient
+          .from('custom_quotes')
+          .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+          .eq('id', replacesQuoteId)
+          .eq('status', 'pending');
+      } catch (cancelErr) {
+        console.warn('Aviso al anular cotización anterior reemplazada:', cancelErr?.message);
+      }
+    }
+
     const keyStatus = getServiceRoleStatus();
     return res.status(201).json({
       quote: mapQuoteRow(inserted),
