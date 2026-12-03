@@ -1,15 +1,22 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, onUnmounted } from 'vue';
 
 const isVisible = ref(false);
+let bannerTimer: ReturnType<typeof setTimeout> | null = null;
 
 onMounted(() => {
   const consent = localStorage.getItem('wamani_cookie_consent');
   if (!consent) {
-    // Mostrar después de un breve instante para una mejor UX
-    setTimeout(() => {
+    bannerTimer = setTimeout(() => {
       isVisible.value = true;
     }, 1200);
+  }
+});
+
+onUnmounted(() => {
+  if (bannerTimer) {
+    clearTimeout(bannerTimer);
+    bannerTimer = null;
   }
 });
 
@@ -28,7 +35,7 @@ const acceptEssential = () => {
   <Transition name="fade-slide">
     <aside 
       v-if="isVisible" 
-      class="cookie-banner position-fixed bottom-0 start-0 w-100 z-3 p-3 p-md-4"
+      class="cookie-banner position-fixed bottom-0 start-0 w-100 p-3 p-md-4"
       role="region"
       aria-label="Aviso de Cookies y Privacidad"
     >
@@ -78,13 +85,11 @@ const acceptEssential = () => {
 </template>
 
 <style scoped>
-.z-3 {
-  z-index: 1050;
-}
 .text-accent {
   color: #E7DCC3 !important;
 }
 .cookie-banner {
+  z-index: 1060 !important;
   pointer-events: none;
 }
 .cookie-card {

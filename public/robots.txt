@@ -2,5 +2,6 @@ User-agent: *
 Allow: /
 Disallow: /admin
 Disallow: /api/
+Disallow: /checkout
 
 Sitemap: https://wamani.cl/sitemap.xml

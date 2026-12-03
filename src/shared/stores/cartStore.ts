@@ -75,6 +75,14 @@ export const useCartStore = defineStore('cart', {
     toggleCart() {
       this.isCartOpen = !this.isCartOpen;
     },
+
+    openCart() {
+      this.isCartOpen = true;
+    },
+
+    closeCart() {
+      this.isCartOpen = false;
+    },
     
     addToCart(item: Omit<CartItem, 'id'>) {
       // Check if exact same tour & schedule already exists
@@ -106,6 +114,16 @@ export const useCartStore = defineStore('cart', {
     
     removeFromCart(itemId: string) {
       this.items = this.items.filter(item => item.id !== itemId);
+    },
+
+    updateItemQuantity(itemId: string, delta: number) {
+      const item = this.items.find(i => i.id === itemId);
+      if (!item || item.tickets.length === 0) return;
+      const first = item.tickets[0];
+      const next = first.quantity + delta;
+      if (next >= 1 && next <= 20) {
+        first.quantity = next;
+      }
     },
     
     clearCart() {

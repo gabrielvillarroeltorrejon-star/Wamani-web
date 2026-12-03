@@ -4,15 +4,15 @@
 
 // 1. Colores Oficiales del Manual de Marca Wamani Experience
 $verde-wamani:       #147E79; // Color principal: naturaleza, profundidad y confianza
-$blanco-andino:      #FFFFFF; // Contraste, limpieza y pureza
+$blanco-andino:      #FAFAFA; // Off-white sofisticado (taste.md)
 $gris-piedra:        #4C4C4C; // Textos secundarios
 $beige-tierra:       #E7DCC3; // Aplicaciones naturales, fondos cálidos
 
 // Variantes y matices armónicos de marca
 $verde-wamani-dark:  #0D5B57; // Tono profundo para footers y fondos de alta jerarquía
-$verde-wamani-light: #1A9A94; // Tono iluminado para hovers interactivos
+$verde-wamani-light: #116A66; // Tono accesible WCAG AA para hovers interactivos
 $beige-tierra-light: #F7F4EC; // Fondo cálido suave para contraste de lectura
-$gris-piedra-dark:   #232323; // Texto oscuro de máxima legibilidad
+$gris-piedra-dark:   #1C1C1E; // Texto oscuro de máxima legibilidad
 $gris-piedra-light:  #707070; // Texto secundario suave
 
 // Alias retrocompatibles de arquitectura
@@ -40,6 +40,7 @@ $theme-colors: (
   "text-dark":       $gris-piedra-dark,
   "gris-piedra":     $gris-piedra,
   "beige-tierra":    $beige-tierra,
+  "sand":            $beige-tierra,
   "verde-wamani":    $verde-wamani
 );
 
@@ -50,7 +51,7 @@ $font-family-serif:      'Playfair Display', Georgia, serif;
 $font-family-brush:      'Caveat', cursive;
 
 $headings-font-family:   $font-family-sans-serif;
-$headings-font-weight:   800;
+$headings-font-weight:   700;
 $headings-color:         $blanco-andino;
 $line-height-base:       1.6;
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useContentStore, type Passenger } from '@/shared/stores/contentStore';
+import { useContentStore, type Booking, type Passenger } from '@/shared/stores/contentStore';
 import { useCartStore } from '@/shared/stores/cartStore';
 import { formatRut, validateRut } from '@/shared/lib/rutUtils';
 
@@ -10,35 +10,37 @@ const router = useRouter();
 const contentStore = useContentStore();
 const cartStore = useCartStore();
 
-// Parámetros de Reserva desde la URL
+// Parámetros de Reserva desde la URL y modo explícito de checkout
 const expSlug = computed(() => (route.query.slug as string) || '');
 const paxCount = computed(() => Math.max(1, Number(route.query.pax) || 1));
 const travelDate = computed(() => (route.query.date as string) || new Date(Date.now() + 86400000).toISOString().split('T')[0]);
 const initialMethod = computed(() => (route.query.method as string) || 'webpay');
-
-// Modo Prueba Verídica Transbank ($50 CLP) vía ?test50=1 o código TBK50
-const promoCodeInput = ref((route.query.test50 === '1' || route.query.monto === '50') ? 'TBK50' : '');
-const isTest50Active = ref(route.query.test50 === '1' || route.query.monto === '50');
-
-const applyTestPromo = () => {
-  const clean = promoCodeInput.value.trim().toUpperCase();
-  if (clean === 'TBK50' || clean === 'PRUEBA50' || clean === 'WAMANI50') {
-    isTest50Active.value = true;
-  } else {
-    isTest50Active.value = false;
-    if (clean) {
-      alert('Código no reconocido. Para pruebas reales de Transbank por $50 CLP usa el código: TBK50');
-    }
-  }
-};
-
-const experience = computed(() => {
-  return contentStore.experiences.find(e => e.slug === expSlug.value) || contentStore.experiences[0];
+const checkoutMode = computed<'cart' | 'package' | 'direct'>(() => {
+  if (route.query.mode === 'cart') return 'cart';
+  if (route.query.mode === 'package' || route.query.isPackage === 'true' || expSlug.value.startsWith('pkg-')) return 'package';
+  if (expSlug.value) return 'direct';
+  return cartStore.items.length > 0 ? 'cart' : 'direct';
 });
 
-// Número efectivo de pasajeros según carrito o compra directa
+const selectedPackage = computed(() => {
+  if (checkoutMode.value !== 'package') return null;
+  return contentStore.tourPackages.find(p => p.id === expSlug.value) || null;
+});
+
+const experience = computed(() => {
+  if (checkoutMode.value !== 'direct') return null;
+  return contentStore.experiences.find(e => e.slug === expSlug.value || e.id === expSlug.value) || null;
+});
+
+const isInvalidCheckoutItem = computed(() => {
+  if (checkoutMode.value === 'cart') return cartStore.items.length === 0;
+  if (checkoutMode.value === 'package') return !selectedPackage.value;
+  return !experience.value;
+});
+
+// Número efectivo de pasajeros según modo de compra
 const effectivePaxCount = computed(() => {
-  if (cartStore.items.length > 0) {
+  if (checkoutMode.value === 'cart' && cartStore.items.length > 0) {
     return Math.max(1, cartStore.totalItems);
   }
   return paxCount.value;
@@ -46,28 +48,29 @@ const effectivePaxCount = computed(() => {
 
 // Título de la experiencia o paquete adquirido
 const resolvedExperienceTitle = computed(() => {
-  if (cartStore.items.length > 0) {
+  if (checkoutMode.value === 'cart' && cartStore.items.length > 0) {
     if (cartStore.items.length === 1) {
       return cartStore.items[0].tourTitle;
     }
     return `Itinerario Wamani Multitour (${cartStore.items.length} tours)`;
   }
+  if (checkoutMode.value === 'package') {
+    return selectedPackage.value?.title || 'Paquete Turístico Wamani';
+  }
   return experience.value?.title || 'Expedición Wamani';
 });
 
 const baseTotalPrice = computed(() => {
-  if (cartStore.items.length > 0) {
+  if (checkoutMode.value === 'cart' && cartStore.items.length > 0) {
     return cartStore.totalToPay;
   }
-  return (experience.value?.pricing.basePrice || 50000) * paxCount.value;
+  if (checkoutMode.value === 'package') {
+    return (selectedPackage.value?.bundlePrice || 0) * paxCount.value;
+  }
+  return (experience.value?.pricing.basePrice || 0) * paxCount.value;
 });
 
-const totalPrice = computed(() => {
-  if (isTest50Active.value) {
-    return 50;
-  }
-  return baseTotalPrice.value;
-});
+const totalPrice = computed(() => baseTotalPrice.value);
 
 const formatPrice = (val: number) => {
   return new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(val);
@@ -118,7 +121,7 @@ const syncAccompanyingPassengers = () => {
   while (accompanyingPassengers.value.length < needed) {
     accompanyingPassengers.value.push({
       fullName: '',
-      documentType: 'rut',
+      documentType: docType.value,
       documentNumber: '',
       age: '',
       phone: '',
@@ -131,6 +134,14 @@ const syncAccompanyingPassengers = () => {
     accompanyingPassengers.value.splice(needed);
   }
 };
+
+watch(docType, (newType) => {
+  accompanyingPassengers.value.forEach((comp) => {
+    if (!comp.documentNumber.trim()) {
+      comp.documentType = newType;
+    }
+  });
+});
 
 watch(effectivePaxCount, () => {
   syncAccompanyingPassengers();
@@ -168,11 +179,21 @@ const openLegalModal = (tab: 'terms' | 'cancellation' | 'privacy') => {
 
 // Stepper Progresivo en 2 Pasos
 const currentStep = ref<1 | 2>(1);
+const checkoutFormError = ref('');
+
+const showCheckoutError = (msg: string) => {
+  checkoutFormError.value = msg;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+const clearCheckoutError = () => {
+  checkoutFormError.value = '';
+};
 
 // Estado de Pasarela y Proceso de Pago
 const paymentMethod = ref<'webpay' | 'transfer'>(initialMethod.value === 'transfer' ? 'transfer' : 'webpay');
 const isProcessing = ref(false);
-const completedBooking = ref<any | null>(null);
+const completedBooking = ref<Booking | null>(null);
 const purchaseCompleted = ref(false);
 
 // Estado de Rechazo / Anulación Transbank + Token de Evidencia
@@ -212,7 +233,7 @@ const retryAfterRejection = () => {
       ...(travelDate.value ? { date: travelDate.value } : {}),
       pax: String(effectivePaxCount.value),
       method: 'webpay',
-      ...(isTest50Active.value ? { test50: '1' } : {})
+      mode: checkoutMode.value
     }
   });
 };
@@ -267,8 +288,80 @@ const buildPassengersManifest = (): Passenger[] => {
   return manifest;
 };
 
-// Persistencia temporal en sessionStorage antes de redirigir a Transbank
+// Persistencia temporal en sessionStorage antes de redirigir a Transbank y autoguardado de borrador
 const WEBPAY_STORAGE_KEY = 'wamani_pending_webpay_tx';
+const CHECKOUT_DRAFT_KEY = 'wamani_checkout_draft';
+
+const saveCheckoutDraft = () => {
+  try {
+    if (purchaseCompleted.value || isProcessing.value) return;
+    sessionStorage.setItem(CHECKOUT_DRAFT_KEY, JSON.stringify({
+      name: name.value,
+      lastname: lastname.value,
+      titularAge: titularAge.value,
+      docType: docType.value,
+      rut: rut.value,
+      passport: passport.value,
+      email: email.value,
+      phone: phone.value,
+      notes: notes.value,
+      emergencyName: emergencyName.value,
+      emergencyPhone: emergencyPhone.value,
+      medicalConditions: medicalConditions.value,
+      invoiceType: invoiceType.value,
+      billingBusinessName: billingBusinessName.value,
+      billingRut: billingRut.value,
+      billingActivity: billingActivity.value,
+      billingAddress: billingAddress.value,
+      accompanyingPassengers: accompanyingPassengers.value
+    }));
+  } catch {
+    // Ignore storage quota errors on draft
+  }
+};
+
+const restoreCheckoutDraft = () => {
+  try {
+    const raw = sessionStorage.getItem(CHECKOUT_DRAFT_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved.name) name.value = saved.name;
+    if (saved.lastname) lastname.value = saved.lastname;
+    if (saved.titularAge !== undefined) titularAge.value = saved.titularAge;
+    if (saved.docType) docType.value = saved.docType;
+    if (saved.rut) rut.value = saved.rut;
+    if (saved.passport) passport.value = saved.passport;
+    if (saved.email) email.value = saved.email;
+    if (saved.phone) phone.value = saved.phone;
+    if (saved.notes) notes.value = saved.notes;
+    if (saved.emergencyName) emergencyName.value = saved.emergencyName;
+    if (saved.emergencyPhone) emergencyPhone.value = saved.emergencyPhone;
+    if (saved.medicalConditions) medicalConditions.value = saved.medicalConditions;
+    if (saved.invoiceType) invoiceType.value = saved.invoiceType;
+    if (saved.billingBusinessName) billingBusinessName.value = saved.billingBusinessName;
+    if (saved.billingRut) billingRut.value = saved.billingRut;
+    if (saved.billingActivity) billingActivity.value = saved.billingActivity;
+    if (saved.billingAddress) billingAddress.value = saved.billingAddress;
+    if (Array.isArray(saved.accompanyingPassengers) && saved.accompanyingPassengers.length > 0) {
+      accompanyingPassengers.value.forEach((comp, idx) => {
+        if (saved.accompanyingPassengers[idx]) {
+          Object.assign(comp, saved.accompanyingPassengers[idx]);
+        }
+      });
+    }
+  } catch {
+    // Ignore malformed draft
+  }
+};
+
+watch(
+  [name, lastname, titularAge, docType, rut, passport, email, phone, notes, emergencyName, emergencyPhone, medicalConditions, invoiceType, billingBusinessName, billingRut, billingActivity, billingAddress, accompanyingPassengers],
+  () => {
+    saveCheckoutDraft();
+    if (checkoutFormError.value) checkoutFormError.value = '';
+  },
+  { deep: true }
+);
 
 const savePendingCheckoutToSession = (buyOrder: string, token: string) => {
   try {
@@ -294,11 +387,11 @@ const savePendingCheckoutToSession = (buyOrder: string, token: string) => {
       billingAddress: billingAddress.value,
       accompanyingPassengers: accompanyingPassengers.value,
       experienceTitle: resolvedExperienceTitle.value,
-      experienceSlug: cartStore.items.length > 0 ? 'cart' : expSlug.value,
+      experienceSlug: checkoutMode.value === 'cart' ? 'cart' : expSlug.value,
+      checkoutMode: checkoutMode.value,
       bookingDate: travelDate.value,
       pax: effectivePaxCount.value,
-      totalPrice: totalPrice.value,
-      isTest50Active: isTest50Active.value
+      totalPrice: totalPrice.value
     };
     sessionStorage.setItem(WEBPAY_STORAGE_KEY, JSON.stringify(payload));
   } catch (e) {
@@ -331,7 +424,6 @@ const restorePendingCheckoutFromSession = () => {
     if (Array.isArray(saved.accompanyingPassengers)) {
       accompanyingPassengers.value = saved.accompanyingPassengers;
     }
-    if (saved.isTest50Active) isTest50Active.value = true;
     return saved;
   } catch (e) {
     console.warn('Error al restaurar datos de sessionStorage:', e);
@@ -340,12 +432,14 @@ const restorePendingCheckoutFromSession = () => {
 };
 
 const goToStep2 = () => {
+  clearCheckoutError();
   if (!name.value.trim() || !lastname.value.trim() || !email.value.trim() || !phone.value.trim() || !currentDocumentNumber.value) {
-    alert('Por favor completa los campos obligatorios del pasajero titular marcados con (*) antes de continuar.');
+    showCheckoutError('Por favor completa los campos obligatorios del pasajero titular marcados con (*) antes de continuar.');
     return;
   }
-  if (docType.value === 'rut' && (rut.value.length < 8 || docError.value)) {
-    alert('Por favor ingresa un RUT chileno válido para el pasajero titular antes de continuar.');
+  if (docType.value === 'rut' && !validateRut(rut.value)) {
+    docError.value = true;
+    showCheckoutError('Por favor ingresa un RUT chileno válido para el pasajero titular antes de continuar.');
     return;
   }
 
@@ -353,15 +447,15 @@ const goToStep2 = () => {
   for (let i = 0; i < accompanyingPassengers.value.length; i++) {
     const comp = accompanyingPassengers.value[i];
     if (!comp.fullName.trim()) {
-      alert(`Por favor ingresa el nombre completo del Pasajero #${i + 2}.`);
+      showCheckoutError(`Por favor ingresa el nombre completo del Pasajero #${i + 2}.`);
       return;
     }
     if (!comp.documentNumber.trim()) {
-      alert(`Por favor ingresa el RUT o Pasaporte del Pasajero #${i + 2}.`);
+      showCheckoutError(`Por favor ingresa el RUT o Pasaporte del Pasajero #${i + 2}.`);
       return;
     }
     if (comp.documentType === 'rut' && !validateRut(comp.documentNumber)) {
-      alert(`El RUT ingresado para el Pasajero #${i + 2} no es válido.`);
+      showCheckoutError(`El RUT ingresado para el Pasajero #${i + 2} no es válido.`);
       return;
     }
   }
@@ -371,6 +465,7 @@ const goToStep2 = () => {
 };
 
 const goToStep1 = () => {
+  clearCheckoutError();
   currentStep.value = 1;
   window.scrollTo({ top: 140, behavior: 'smooth' });
 };
@@ -378,7 +473,8 @@ const goToStep1 = () => {
 // Formateo y Validación en tiempo real
 const handleRutInput = () => {
   rut.value = formatRut(rut.value);
-  if (rut.value.length >= 8) {
+  const cleanLen = rut.value.replace(/[^0-9kK]/g, '').length;
+  if (cleanLen >= 8) {
     docError.value = !validateRut(rut.value);
   } else {
     docError.value = false;
@@ -387,7 +483,8 @@ const handleRutInput = () => {
 
 const handleBillingRutInput = () => {
   billingRut.value = formatRut(billingRut.value);
-  if (billingRut.value.length >= 8) {
+  const cleanLen = billingRut.value.replace(/[^0-9kK]/g, '').length;
+  if (cleanLen >= 8) {
     billingRutError.value = !validateRut(billingRut.value);
   } else {
     billingRutError.value = false;
@@ -406,7 +503,7 @@ const triggerVoucherEmail = async (booking: any) => {
     await fetch('/api/send-voucher', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ booking })
+      body: JSON.stringify({ buyOrder: booking?.buyOrder, booking })
     });
   } catch (e) {
     console.warn('Voucher email dispatch notice:', e);
@@ -418,6 +515,10 @@ onMounted(async () => {
   const tokenWs = route.query.token_ws as string;
   const tbkToken = route.query.TBK_TOKEN as string;
   const tbkBuyOrder = route.query.TBK_ORDEN_COMPRA as string;
+
+  if (!tokenWs && !tbkToken && !tbkBuyOrder) {
+    restoreCheckoutDraft();
+  }
 
   // Caso 1: Usuario presionó "Anular compra y volver al comercio" en Webpay (o error de formulario)
   if (tbkToken) {
@@ -461,53 +562,70 @@ onMounted(async () => {
       });
       const data = await res.json();
       if (data.success && data.responseCode === 0) {
-        const customerFullName = `${name.value} ${lastname.value}`.trim() || 'Cliente Webpay';
-        const newBooking = contentStore.addBooking({
-          customerName: customerFullName,
-          customerEmail: email.value || 'contacto@wamani.cl',
-          customerPhone: phone.value || '+56985673376',
-          customerRut: currentDocumentNumber.value || 'N/A',
-          customerDocumentType: docType.value,
-          emergencyContactName: emergencyName.value || undefined,
-          emergencyContactPhone: emergencyPhone.value || undefined,
-          medicalConditions: medicalConditions.value || undefined,
-          invoiceType: invoiceType.value,
-          billingDetails: invoiceType.value === 'factura' ? {
-            businessName: billingBusinessName.value,
-            rut: billingRut.value,
-            activity: billingActivity.value,
-            address: billingAddress.value
-          } : undefined,
-          experienceTitle: saved?.experienceTitle || resolvedExperienceTitle.value,
-          experienceSlug: saved?.experienceSlug || (cartStore.items.length > 0 ? 'cart' : expSlug.value),
-          bookingDate: saved?.bookingDate || travelDate.value,
-          pax: saved?.pax || effectivePaxCount.value,
-          totalPrice: data.amount || saved?.totalPrice || totalPrice.value,
-          cartItems: cartStore.items.length > 0 ? JSON.parse(JSON.stringify(cartStore.items)) : undefined,
-          status: 'confirmed',
-          source: 'automatic',
-          paymentMethod: 'webpay',
-          buyOrder: data.buyOrder || saved?.buyOrder || generateBuyOrder(),
-          authorizationCode: data.authorizationCode,
-          cardLast4: data.cardDetail?.card_number || '****',
-          paymentTypeCode: data.paymentTypeCode || 'VN',
-          installmentsNumber: data.installmentsNumber ?? 0,
-          transactionDate: data.transactionDate || new Date().toISOString(),
-          transbankToken: tokenWs,
-          notes: fullNotes.value,
-          passengers: buildPassengersManifest()
-        });
-        completedBooking.value = {
-          ...newBooking,
-          paymentTypeCode: data.paymentTypeCode || 'VN',
-          installmentsNumber: data.installmentsNumber ?? 0,
-          transactionDate: data.transactionDate || new Date().toISOString(),
-          transbankToken: tokenWs
-        };
+        const wasCartPurchase = saved?.checkoutMode === 'cart' || (!saved && checkoutMode.value === 'cart');
+        if (data.booking) {
+          completedBooking.value = {
+            ...data.booking,
+            paymentTypeCode: data.paymentTypeCode || data.booking.paymentTypeCode || 'VN',
+            installmentsNumber: data.installmentsNumber ?? data.booking.installmentsNumber ?? 0,
+            transactionDate: data.transactionDate || data.booking.transactionDate || new Date().toISOString(),
+            transbankToken: tokenWs
+          };
+          if (!contentStore.bookings.some(b => b.buyOrder === data.booking.buyOrder)) {
+            contentStore.bookings.unshift(completedBooking.value as Booking);
+          }
+        } else {
+          const customerFullName = `${name.value} ${lastname.value}`.trim() || 'Cliente Webpay';
+          const newBooking = await contentStore.addBooking({
+            customerName: customerFullName,
+            customerEmail: email.value || 'contacto@wamani.cl',
+            customerPhone: phone.value || '+56985673376',
+            customerRut: currentDocumentNumber.value || 'N/A',
+            customerDocumentType: docType.value,
+            emergencyContactName: emergencyName.value || undefined,
+            emergencyContactPhone: emergencyPhone.value || undefined,
+            medicalConditions: medicalConditions.value || undefined,
+            invoiceType: invoiceType.value,
+            billingDetails: invoiceType.value === 'factura' ? {
+              businessName: billingBusinessName.value,
+              rut: billingRut.value,
+              activity: billingActivity.value,
+              address: billingAddress.value
+            } : undefined,
+            experienceTitle: saved?.experienceTitle || resolvedExperienceTitle.value,
+            experienceSlug: saved?.experienceSlug || (wasCartPurchase ? 'cart' : expSlug.value),
+            bookingDate: saved?.bookingDate || travelDate.value,
+            pax: saved?.pax || effectivePaxCount.value,
+            totalPrice: data.amount || saved?.totalPrice || totalPrice.value,
+            cartItems: wasCartPurchase ? JSON.parse(JSON.stringify(cartStore.items)) : undefined,
+            status: 'confirmed',
+            source: 'automatic',
+            paymentMethod: 'webpay',
+            buyOrder: data.buyOrder || saved?.buyOrder || generateBuyOrder(),
+            authorizationCode: data.authorizationCode,
+            cardLast4: data.cardDetail?.card_number || '****',
+            paymentTypeCode: data.paymentTypeCode || 'VN',
+            installmentsNumber: data.installmentsNumber ?? 0,
+            transactionDate: data.transactionDate || new Date().toISOString(),
+            transbankToken: tokenWs,
+            notes: fullNotes.value,
+            passengers: buildPassengersManifest()
+          });
+          completedBooking.value = {
+            ...newBooking,
+            paymentTypeCode: data.paymentTypeCode || 'VN',
+            installmentsNumber: data.installmentsNumber ?? 0,
+            transactionDate: data.transactionDate || new Date().toISOString(),
+            transbankToken: tokenWs
+          };
+          triggerVoucherEmail(completedBooking.value);
+        }
         sessionStorage.removeItem(WEBPAY_STORAGE_KEY);
-        cartStore.clearCart();
+        sessionStorage.removeItem(CHECKOUT_DRAFT_KEY);
+        if (wasCartPurchase) {
+          cartStore.clearCart();
+        }
         purchaseCompleted.value = true;
-        triggerVoucherEmail(completedBooking.value);
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else {
         paymentRejected.value = true;
@@ -536,35 +654,37 @@ onMounted(async () => {
 });
 
 const handleInitiatePayment = async () => {
+  clearCheckoutError();
   if (!name.value.trim() || !lastname.value.trim() || !email.value.trim() || !phone.value.trim()) {
     currentStep.value = 1;
-    alert('Por favor, completa los nombres, apellidos, correo y teléfono del pasajero titular.');
+    showCheckoutError('Por favor, completa los nombres, apellidos, correo y teléfono del pasajero titular.');
     return;
   }
 
   if (docType.value === 'rut') {
     if (!rut.value.trim() || !validateRut(rut.value)) {
       currentStep.value = 1;
-      alert('Por favor, ingresa un RUT chileno válido (verifica el dígito verificador).');
+      docError.value = true;
+      showCheckoutError('Por favor, ingresa un RUT chileno válido (verifica el dígito verificador).');
       return;
     }
   } else {
     if (!passport.value.trim()) {
       currentStep.value = 1;
-      alert('Por favor, ingresa tu número de Pasaporte o DNI extranjero.');
+      showCheckoutError('Por favor, ingresa tu número de Pasaporte o DNI extranjero.');
       return;
     }
   }
 
   if (invoiceType.value === 'factura') {
     if (!billingBusinessName.value.trim() || !billingRut.value.trim() || !validateRut(billingRut.value) || !billingActivity.value.trim() || !billingAddress.value.trim()) {
-      alert('Por favor, completa los datos tributarios de facturación (Razón Social, RUT de empresa válido, Giro y Dirección).');
+      showCheckoutError('Por favor, completa los datos tributarios de facturación (Razón Social, RUT de empresa válido, Giro y Dirección).');
       return;
     }
   }
 
   if (!termsAccepted.value) {
-    alert('Debes aceptar los Términos y Condiciones, Políticas de Cancelación y Normas de Seguridad para continuar.');
+    showCheckoutError('Debes aceptar los Términos y Condiciones, Políticas de Cancelación y Normas de Seguridad para continuar.');
     return;
   }
 
@@ -574,23 +694,46 @@ const handleInitiatePayment = async () => {
     isProcessing.value = true;
     let redirectedToRealWebpay = false;
 
-    // Iniciar transacción oficial con Transbank
+    // Iniciar transacción oficial con Transbank (el monto se calcula en el servidor)
     try {
-      const returnUrl = `${window.location.origin}/checkout?slug=${expSlug.value}&date=${travelDate.value}&pax=${effectivePaxCount.value}&method=webpay${isTest50Active.value ? '&test50=1' : ''}`;
+      const returnUrl = `${window.location.origin}/checkout?mode=${checkoutMode.value}&slug=${encodeURIComponent(expSlug.value)}&date=${encodeURIComponent(travelDate.value)}&pax=${effectivePaxCount.value}&method=webpay`;
       const res = await fetch('/api/webpay-create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          buyOrder,
-          sessionId: `SES-${Date.now()}`,
-          amount: totalPrice.value,
-          returnUrl
+          mode: checkoutMode.value,
+          experienceSlug: checkoutMode.value === 'direct' ? expSlug.value : undefined,
+          packageId: checkoutMode.value === 'package' ? selectedPackage.value?.id : undefined,
+          pax: effectivePaxCount.value,
+          cartItems: checkoutMode.value === 'cart' ? cartStore.items : undefined,
+          couponCode: checkoutMode.value === 'cart' ? cartStore.activeCoupon?.code : undefined,
+          bookingDate: travelDate.value,
+          returnUrl,
+          customerData: {
+            customerName: `${name.value} ${lastname.value}`.trim(),
+            customerEmail: email.value,
+            customerPhone: phone.value,
+            customerRut: currentDocumentNumber.value,
+            customerDocumentType: docType.value,
+            emergencyContactName: emergencyName.value || undefined,
+            emergencyContactPhone: emergencyPhone.value || undefined,
+            medicalConditions: medicalConditions.value || undefined,
+            invoiceType: invoiceType.value,
+            billingDetails: invoiceType.value === 'factura' ? {
+              businessName: billingBusinessName.value,
+              rut: billingRut.value,
+              activity: billingActivity.value,
+              address: billingAddress.value
+            } : undefined,
+            notes: fullNotes.value,
+            passengers: buildPassengersManifest()
+          }
         })
       });
       const data = await res.json();
       if (data.token && data.url) {
         redirectedToRealWebpay = true;
-        savePendingCheckoutToSession(buyOrder, data.token);
+        savePendingCheckoutToSession(data.buyOrder || buyOrder, data.token);
         const form = document.createElement('form');
         form.method = 'POST';
         form.action = data.url;
@@ -609,11 +752,11 @@ const handleInitiatePayment = async () => {
 
     if (!redirectedToRealWebpay) {
       isProcessing.value = false;
-      alert('No se pudo conectar con Transbank Webpay en este momento. Por favor, intenta nuevamente o selecciona Transferencia Bancaria.');
+      showCheckoutError('No se pudo conectar con Transbank Webpay en este momento. Por favor, intenta nuevamente o selecciona Transferencia Bancaria.');
     }
   } else {
     // Flujo de Transferencia Bancaria Directa
-    const newBooking = contentStore.addBooking({
+    const newBooking = await contentStore.addBooking({
       customerName: `${name.value} ${lastname.value}`,
       customerEmail: email.value,
       customerPhone: phone.value,
@@ -630,11 +773,11 @@ const handleInitiatePayment = async () => {
         address: billingAddress.value
       } : undefined,
       experienceTitle: resolvedExperienceTitle.value,
-      experienceSlug: cartStore.items.length > 0 ? 'cart' : expSlug.value,
+      experienceSlug: checkoutMode.value === 'cart' ? 'cart' : expSlug.value,
       bookingDate: travelDate.value,
       pax: effectivePaxCount.value,
       totalPrice: totalPrice.value,
-      cartItems: cartStore.items.length > 0 ? JSON.parse(JSON.stringify(cartStore.items)) : undefined,
+      cartItems: checkoutMode.value === 'cart' ? JSON.parse(JSON.stringify(cartStore.items)) : undefined,
       status: 'pending',
       source: 'automatic',
       paymentMethod: 'transfer',
@@ -644,7 +787,10 @@ const handleInitiatePayment = async () => {
     });
 
     completedBooking.value = newBooking;
-    cartStore.clearCart();
+    sessionStorage.removeItem(CHECKOUT_DRAFT_KEY);
+    if (checkoutMode.value === 'cart') {
+      cartStore.clearCart();
+    }
     purchaseCompleted.value = true;
     triggerVoucherEmail(newBooking);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -655,15 +801,16 @@ const handleInitiatePayment = async () => {
 const sendWhatsAppConfirmation = () => {
   if (!completedBooking.value) return;
   const b = completedBooking.value;
+  const docLabel = b.customerDocumentType === 'passport' ? 'Pasaporte' : 'RUT';
   const msg = encodeURIComponent(
     `Hola Wamani Experience, he generado la reserva *${b.buyOrder}* para el tour *${b.experienceTitle}*.\n` +
-    `👤 Titular: *${b.customerName}* (RUT: ${b.customerRut})\n` +
+    `👤 Titular: *${b.customerName}* (${docLabel}: ${b.customerRut})\n` +
     `📅 Fecha: *${b.bookingDate}* | Pasajeros: *${b.pax}*\n` +
     `💰 Monto: *${formatPrice(b.totalPrice)}*\n` +
     `💳 Método: *${b.paymentMethod === 'webpay' ? 'Pagado vía Webpay Plus (Cod Auth: ' + b.authorizationCode + ')' : 'Transferencia Bancaria (Adjunto comprobante)'}*`
   );
   const wa = contentStore.content.contact.whatsappNumber || '56985673376';
-  window.open(`https://wa.me/${wa}?text=${msg}`, '_blank');
+  window.open(`https://wa.me/${wa}?text=${msg}`, '_blank', 'noopener,noreferrer');
 };
 
 const printVoucher = () => {
@@ -908,13 +1055,24 @@ const printVoucher = () => {
         </div>
       </div>
 
-      <!-- FORMULARIO PRINCIPAL DE CHECKOUT -->
+      <!-- ESTADO INVÁLIDO / SIN ÍTEMS --><div v-else-if="isInvalidCheckoutItem" class="row justify-content-center py-5"><div class="col-12 col-md-7 text-center"><div class="p-5 rounded-4 shadow-lg text-white" style="background-color: #0D5B57; border: 1px solid rgba(231, 220, 195, 0.35);"><i class="bi bi-bag-x fs-1 text-accent d-block mb-3"></i><h1 class="h3 fw-bold mb-2">No hay experiencias seleccionadas</h1><p class="text-white opacity-75 mb-4">Selecciona un tour, paquete o agrega experiencias a tu carrito para continuar con la reserva.</p><router-link to="/experiencias" class="btn btn-accent px-4 py-3 fw-bold rounded-pill">Explorar Experiencias</router-link></div></div></div><!-- FORMULARIO PRINCIPAL DE CHECKOUT -->
       <div v-else class="row g-4">
         
         <!-- ENCABEZADO -->
         <div class="col-12 text-center mb-2">
           <h1 class="display-4 fw-bold text-white font-brush mb-1" style="font-family: 'Caveat', cursive !important;">Finalizar Reserva</h1>
-          <p class="text-white opacity-85">Estás a un solo paso de asegurar tus cupos para esta gran aventura en el sur de Chile.</p>
+          <p class="text-white opacity-75">Estás a un solo paso de asegurar tus cupos para esta gran aventura desde Santiago hacia los paisajes de Chile Central.</p>
+        </div>
+
+        <!-- ALERTA INLINE DE VALIDACIÓN / PAGO -->
+        <div v-if="checkoutFormError" class="col-12">
+          <div class="alert alert-danger d-flex align-items-center justify-content-between gap-3 rounded-4 shadow-sm mb-0" role="alert">
+            <div class="d-flex align-items-center gap-2">
+              <i class="bi bi-exclamation-triangle-fill fs-5 flex-shrink-0" aria-hidden="true"></i>
+              <span class="fw-semibold">{{ checkoutFormError }}</span>
+            </div>
+            <button type="button" class="btn-close" aria-label="Cerrar aviso" @click="clearCheckoutError"></button>
+          </div>
         </div>
 
         <!-- STEPPER VISUAL EN 2 PASOS (CRO) -->
@@ -1365,7 +1523,7 @@ const printVoucher = () => {
               <i class="bi bi-bag-check-fill"></i> Resumen de la Orden
             </h3>
 
-            <template v-if="cartStore.items.length > 0">
+            <template v-if="checkoutMode === 'cart' && cartStore.items.length > 0">
               <div v-for="item in cartStore.items" :key="item.id" class="d-flex gap-3 mb-3 align-items-center border-bottom border-secondary border-opacity-25 pb-3">
                 <div>
                   <h4 class="h6 fw-bold text-white mb-1">{{ item.tourTitle }}</h4>
@@ -1391,31 +1549,14 @@ const printVoucher = () => {
                 <span class="text-white opacity-75">Subtotal:</span>
                 <span class="fw-bold text-white">{{ formatPrice(baseTotalPrice) }}</span>
               </div>
-              <div v-if="cartStore.discountAmount > 0 && !isTest50Active" class="d-flex justify-content-between mb-2 small">
+              <div v-if="checkoutMode === 'cart' && cartStore.discountAmount > 0" class="d-flex justify-content-between mb-2 small">
                 <span class="text-white opacity-75">Descuento aplicado:</span>
                 <span class="fw-bold text-success">- {{ formatPrice(cartStore.discountAmount) }}</span>
               </div>
-              <div v-if="isTest50Active" class="d-flex justify-content-between mb-2 small">
-                <span class="text-accent fw-bold"><i class="bi bi-lightning-charge-fill me-1"></i>Modo Prueba Real Transbank:</span>
-                <span class="fw-bold text-accent">$50 CLP</span>
-              </div>
-
               <div class="d-flex justify-content-between mb-0 small">
                 <span class="text-white opacity-75">Impuestos e IVA (19%):</span>
                 <span class="text-success fw-bold">Incluido</span>
               </div>
-            </div>
-
-            <!-- Modo Prueba Transbank ($50 CLP) solo visible si se ingresa con ?test50=1 -->
-            <div v-if="isTest50Active" class="mb-3">
-              <button 
-                type="button" 
-                class="btn btn-sm btn-success text-white w-100 py-2 fw-bold d-flex align-items-center justify-content-center gap-2 rounded-3"
-                @click="isTest50Active = false; promoCodeInput = ''"
-              >
-                <i class="bi bi-check-circle-fill"></i>
-                <span>Modo Prueba $50 CLP Activo (Clic para volver a tarifa normal)</span>
-              </button>
             </div>
 
             <div class="d-flex justify-content-between align-items-end mb-3 pt-2">

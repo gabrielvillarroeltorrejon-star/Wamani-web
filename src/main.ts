@@ -3,13 +3,14 @@ import App from './App.vue'
 import router from '@/app/router'
 import { pinia } from '@/app/providers/pinia'
 
-// Importar SCSS Global (que incluye Bootstrap y variables)
+// Importar SCSS Global (variables y módulos selectivos de Bootstrap)
 import '@/assets/styles/main.scss'
 
-// Importar JS de Bootstrap (solo lo necesario o todo por ahora para MVP)
-import 'bootstrap'
-
 const app = createApp(App)
+
+app.config.errorHandler = (err, _instance, info) => {
+  console.error('[Wamani ErrorBoundary]', info, err)
+}
 
 app.use(pinia)
 app.use(router)

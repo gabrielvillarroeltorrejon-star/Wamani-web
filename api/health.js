@@ -1,12 +1,20 @@
+import { applyCors } from './_lib/security.js';
+
 export default function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
-  const forceIntegration = process.env.FORCE_INTEGRATION === 'true';
+  const corsOk = applyCors(req, res, 'GET,OPTIONS');
+  if (!corsOk) {
+    return res.status(403).json({ error: 'Origen no autorizado' });
+  }
+
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
+
+  const forceIntegration = process.env.FORCE_INTEGRATION === 'true' || process.env.TRANSBANK_ENVIRONMENT === 'INTEGRATION';
   res.status(200).json({
     status: 'ok',
-    service: 'Wamani Experience Vercel Serverless API',
+    service: 'Wamani Experience API',
     environment: forceIntegration ? 'INTEGRATION' : 'PRODUCTION',
-    commerceCode: forceIntegration ? '597055555532' : (process.env.TRANSBANK_COMMERCE_CODE || '597053104647').trim(),
     timestamp: new Date().toISOString()
   });
 }

@@ -58,10 +58,13 @@ button {
   font-weight: 700;
   letter-spacing: 0.04em;
   border-radius: 50px !important;
-  transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease, box-shadow 0.22s ease;
+
+  &:active:not(:disabled) {
+    transform: scale(0.96);
+  }
 }
 
-// Botón Principal: Verde Wamani (#147E79), texto Blanco Andino (#FFFFFF)
 :deep(.btn-primary) {
   background-color: $verde-wamani !important;
   color: $blanco-andino !important;
@@ -69,10 +72,10 @@ button {
   box-shadow: 0 4px 12px rgba(20, 126, 121, 0.35);
 
   &:hover {
-    background-color: $verde-wamani-light !important;
+    background-color: $verde-wamani-dark !important;
     color: $blanco-andino !important;
     transform: translateY(-2px);
-    box-shadow: 0 6px 18px rgba(20, 126, 121, 0.45);
+    box-shadow: 0 6px 18px rgba(13, 91, 87, 0.45);
   }
 }
 

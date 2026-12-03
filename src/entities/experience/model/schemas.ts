@@ -47,7 +47,7 @@ export const ExperienceSchema = z.object({
   languages: z.array(z.string()).default(['Español', 'Inglés']),
   pricing: z.object({
     basePrice: z.number(),
-    currency: z.string().default('USD'),
+    currency: z.string().default('CLP'),
     privateTourPrice: z.number().optional(),
     discounts: z.array(z.object({
       minPax: z.number(),
@@ -72,6 +72,7 @@ export const ExperienceSchema = z.object({
   }),
   heroBannerUrl: z.string().optional(),
   guarantees: z.array(z.string()).optional(),
+  recommendedEquipment: z.array(z.string()).optional(),
   itinerary: z.array(z.object({
     dayOrTime: z.string(),
     title: z.string(),
@@ -88,6 +89,58 @@ export const ExperienceSchema = z.object({
   }).optional(),
   schedule: z.string().optional(),
   restrictions: z.array(z.string()).optional()
+});
+
+export const DiscountCodeSchema = z.object({
+  id: z.string(),
+  code: z.string().min(1),
+  type: z.enum(['percentage', 'fixed_amount']),
+  value: z.number().nonnegative(),
+  isActive: z.boolean()
+});
+
+export const TourPackageSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string(),
+  imageUrl: z.string(),
+  includedTourIds: z.array(z.string()),
+  badgeText: z.string(),
+  originalPrice: z.number().nonnegative(),
+  bundlePrice: z.number().nonnegative(),
+  isActive: z.boolean().optional(),
+  active: z.boolean().optional()
+});
+
+export const PassengerSchema = z.object({
+  fullName: z.string(),
+  documentType: z.enum(['rut', 'passport']),
+  documentNumber: z.string(),
+  age: z.number().optional(),
+  phone: z.string().optional(),
+  emergencyContactName: z.string().optional(),
+  emergencyContactPhone: z.string().optional(),
+  medicalConditions: z.string().optional()
+});
+
+export const BookingSchema = z.object({
+  id: z.string(),
+  buyOrder: z.string().optional(),
+  customerName: z.string(),
+  customerEmail: z.string(),
+  customerPhone: z.string(),
+  customerRut: z.string().optional(),
+  customerDocumentType: z.enum(['rut', 'passport']).optional(),
+  experienceTitle: z.string(),
+  experienceSlug: z.string().optional(),
+  bookingDate: z.string(),
+  pax: z.number(),
+  totalPrice: z.number(),
+  status: z.enum(['pending', 'confirmed', 'cancelled']),
+  source: z.enum(['automatic', 'manual', 'whatsapp']),
+  paymentMethod: z.enum(['webpay', 'transfer', 'cash', 'manual', 'whatsapp']).optional(),
+  passengers: z.array(PassengerSchema).optional(),
+  createdAt: z.string()
 });
 
 export type Destination = z.infer<typeof DestinationSchema>;

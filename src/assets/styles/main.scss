@@ -1,8 +1,36 @@
 // 1. Importar variables y configuraciones de Wamani (Manual de Marca)
 @import 'variables';
 
-// 2. Importar Bootstrap
-@import 'bootstrap/scss/bootstrap';
+// 2. Importar únicamente módulos Bootstrap utilizados (tree-shaking CSS)
+@import 'bootstrap/scss/functions';
+@import 'bootstrap/scss/variables';
+@import 'bootstrap/scss/variables-dark';
+@import 'bootstrap/scss/maps';
+@import 'bootstrap/scss/mixins';
+@import 'bootstrap/scss/utilities';
+
+@import 'bootstrap/scss/root';
+@import 'bootstrap/scss/reboot';
+@import 'bootstrap/scss/type';
+@import 'bootstrap/scss/images';
+@import 'bootstrap/scss/containers';
+@import 'bootstrap/scss/grid';
+@import 'bootstrap/scss/tables';
+@import 'bootstrap/scss/forms';
+@import 'bootstrap/scss/buttons';
+@import 'bootstrap/scss/transitions';
+@import 'bootstrap/scss/dropdown';
+@import 'bootstrap/scss/button-group';
+@import 'bootstrap/scss/nav';
+@import 'bootstrap/scss/navbar';
+@import 'bootstrap/scss/card';
+@import 'bootstrap/scss/badge';
+@import 'bootstrap/scss/alert';
+@import 'bootstrap/scss/close';
+@import 'bootstrap/scss/modal';
+@import 'bootstrap/scss/spinners';
+@import 'bootstrap/scss/helpers';
+@import 'bootstrap/scss/utilities/api';
 
 // 3. Clases de utilidad y personalizaciones globales
 html, body {
@@ -61,8 +89,8 @@ p, .lead {
 }
 
 .text-muted {
-  color: $beige-tierra !important;
-  opacity: 0.9 !important;
+  color: $beige-tierra-light !important;
+  opacity: 0.92 !important;
 }
 
 // ----------------------------------------------------
@@ -162,9 +190,19 @@ p, .lead {
 }
 
 .btn-whatsapp-custom {
-  background-color: #25D366 !important;
-  color: #FFFFFF !important;
+  background-color: #128C43 !important;
+  color: #FAFAFA !important;
   border: none !important;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease, box-shadow 0.22s ease;
+
+  &:hover {
+    background-color: #0E7236 !important;
+    color: #FAFAFA !important;
+  }
+
+  &:active {
+    transform: scale(0.96);
+  }
   border-radius: 50px !important;
   font-weight: 700;
   transition: all 0.3s ease;
@@ -441,9 +479,13 @@ input[type=number] {
   }
 }
 
-h1, h2, h3, .font-serif, .font-brush {
+.font-serif {
+  font-family: $font-family-serif;
+}
+
+.font-brush {
   font-family: $font-family-brush !important;
-  color: $blanco-andino !important;
+  color: $blanco-andino;
 }
 
 // ----------------------------------------------------
@@ -471,47 +513,6 @@ h1, h2, h3, .font-serif, .font-brush {
       font-size: 1.05rem;
       pointer-events: none;
       z-index: 5;
-    }
-  }
-
-  .custom-search-input, .custom-select-input {
-    background-color: $blanco-andino !important;
-    color: $gris-piedra-dark !important;
-    font-weight: 600 !important;
-    border: 2px solid rgba($beige-tierra, 0.7) !important;
-    border-radius: 14px !important;
-    height: 52px !important;
-    padding-left: 2.35rem !important;
-    font-size: 0.92rem !important;
-    transition: all 0.3s ease;
-
-    &::placeholder {
-      color: $gris-piedra !important;
-      font-weight: 500 !important;
-      opacity: 0.8 !important;
-    }
-
-    &:focus {
-      background-color: $blanco-andino !important;
-      border-color: $verde-wamani !important;
-      box-shadow: 0 0 0 4px rgba($verde-wamani, 0.25) !important;
-      color: $gris-piedra-dark !important;
-      outline: none !important;
-    }
-  }
-
-  select.custom-select-input {
-    padding-right: 2rem !important;
-    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23147E79' stroke-linecap='round' stroke-linejoin='round' stroke-width='2.5' d='m2 5 6 6 6-6'/%3e%3c/svg%3e") !important;
-    background-repeat: no-repeat !important;
-    background-position: right 0.75rem center !important;
-    background-size: 14px 10px !important;
-    cursor: pointer;
-
-    option {
-      background-color: $blanco-andino !important;
-      color: $gris-piedra-dark !important;
-      padding: 10px;
     }
   }
 }
@@ -783,5 +784,26 @@ h1, h2, h3, .font-serif, .font-brush {
   .text-muted {
     opacity: 0.92 !important;
     color: $beige-tierra !important;
+  }
+}
+
+/* Tokens globales de Motion (Emil Kowalski) */
+:root {
+  --ease-out-quart: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-snappy: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration-fast: 200ms;
+  --duration-base: 250ms;
+}
+
+/* Soporte de accesibilidad para reducción de movimiento */
+@media (prefers-reduced-motion: reduce) {
+  html, body {
+    scroll-behavior: auto !important;
+  }
+
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

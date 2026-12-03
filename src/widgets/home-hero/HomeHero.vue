@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useContentStore } from '@/shared/stores/contentStore';
 
 const contentStore = useContentStore();
 const videoRef = ref<HTMLVideoElement | null>(null);
 
 const videoSrc = computed(() => {
-  return contentStore.content.home.hero.videoUrl || '/hero-video.mp4';
+  const url = contentStore.content.home.hero.videoUrl || '';
+  return url.startsWith('https://') ? url : '';
 });
 
 const forcePlay = () => {
@@ -15,206 +16,147 @@ const forcePlay = () => {
     videoRef.value.defaultMuted = true;
     const playPromise = videoRef.value.play();
     if (playPromise !== undefined) {
-      playPromise.catch(() => {
-        // Modo ahorro de batería o restricción móvil, se desbloqueará con el primer toque
-      });
+      playPromise.catch(() => {});
     }
   }
 };
 
 onMounted(() => {
+  if (!videoSrc.value) return;
+  const prefersReduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (prefersReduced) return;
+
   forcePlay();
   window.addEventListener('touchstart', forcePlay, { once: true, passive: true });
   window.addEventListener('click', forcePlay, { once: true, passive: true });
+});
+
+onUnmounted(() => {
+  window.removeEventListener('touchstart', forcePlay);
+  window.removeEventListener('click', forcePlay);
 });
 </script>
 
 <template>
   <section class="hero-section position-relative d-flex align-items-center justify-content-center overflow-hidden">
-    <!-- Video de fondo inmersivo de Wamani con soporte nativo móvil -->
-    <video 
+    <!-- Imagen Hero inmediata para LCP óptimo -->
+    <img
+      src="/hero-poster.jpg"
+      alt="Paisaje andino de expediciones Wamani Experience en Chile"
+      width="1280"
+      height="720"
+      fetchpriority="high"
+      decoding="sync"
+      class="hero-video position-absolute top-0 start-0 w-100 h-100 object-fit-cover"
+    />
+
+    <!-- Video opcional únicamente si existe URL externa válida -->
+    <video
+      v-if="videoSrc"
       ref="videoRef"
       :key="videoSrc"
-      autoplay 
-      loop 
-      muted 
-      playsinline 
-      webkit-playsinline
-      x5-playsinline
-      preload="metadata"
+      autoplay
+      loop
+      muted
+      playsinline
+      preload="none"
       poster="/hero-poster.jpg"
       class="hero-video position-absolute top-0 start-0 w-100 h-100 object-fit-cover"
       aria-label="Video de fondo de experiencias en la naturaleza"
     >
       <source :src="videoSrc" type="video/mp4">
     </video>
-    
+
     <div class="overlay position-absolute top-0 start-0 w-100 h-100 z-1"></div>
-    
+
     <div class="container position-relative z-2 text-center text-white d-flex flex-column align-items-center justify-content-center h-100 pt-5 pb-5">
       <!-- Logo Wamani encima del título -->
-      <div class="hero-logo-wrapper mb-3 slide-up">
-        <img src="/Logo Wamani.png" alt="Wamani Logo" class="hero-brand-logo" />
+      <div class="hero-logo-wrapper mb-3">
+        <img src="/Logo Wamani.png" alt="Wamani Experience Logo" width="180" height="180" class="hero-brand-logo" />
       </div>
 
-      <!-- Título principal gigante tipo Brush -->
-      <h1 class="font-brush hero-title mb-0 slide-up delay-1">
+      <!-- Título principal visible desde frame 0 para LCP -->
+      <h1 class="font-brush hero-title mb-0">
         {{ contentStore.content.home.hero.title }}
       </h1>
-      <!-- Subtítulo pequeño tipo Sans-serif espaciado -->
-      <p class="hero-subtitle font-sans text-uppercase mt-2 slide-up delay-2">
+      <p class="hero-subtitle font-sans text-uppercase mt-2 slide-up delay-1">
         {{ contentStore.content.home.hero.subtitle }}
       </p>
 
-      <!-- CTA Button Principal con interacciones Kowalski -->
-      <div class="mt-4 slide-up delay-3 d-flex flex-column align-items-center gap-3">
+      <!-- CTA Button Principal -->
+      <div class="mt-4 slide-up delay-2 d-flex flex-column align-items-center gap-3">
         <a href="#destinos" class="btn btn-hero-glass px-5 py-3 fs-6 font-sans text-uppercase rounded-pill text-decoration-none shadow-sm fw-bold">
           Ver Expediciones
         </a>
-        
-        <!-- Indicador sutil de scroll -->
+
         <a href="#destinos" class="hero-scroll-cue text-white text-decoration-none mt-2 d-inline-flex flex-column align-items-center gap-1" aria-label="Explorar expediciones de Chile">
-          <i class="bi bi-chevron-down fs-5 scroll-bounce text-white opacity-75"></i>
+          <i class="bi bi-chevron-down fs-5 scroll-bounce text-white opacity-75" aria-hidden="true"></i>
         </a>
       </div>
     </div>
-
   </section>
 </template>
 
 <style scoped>
 .hero-section {
   height: 100vh;
-  min-height: 100svh;
-  max-height: 980px;
-  background-color: var(--bs-dark);
+  min-height: 700px;
+  max-height: 1000px;
+  background-color: #0D5B57;
 }
 
-@media (max-width: 768px) {
-  .hero-section {
-    min-height: 540px;
-    height: 92vh;
-  }
+.hero-video {
+  z-index: 0;
+  pointer-events: none;
+  filter: contrast(1.06) brightness(0.92);
 }
 
 .overlay {
-  background: linear-gradient(to bottom, rgba(0,0,0,0.4) 0%, rgba(0,0,0,0.1) 50%, rgba(0,0,0,0.6) 100%);
-}
-
-.hero-logo-wrapper {
-  display: flex;
-  justify-content: center;
-  align-items: center;
+  background: radial-gradient(circle at center, rgba(13, 91, 87, 0.15) 0%, rgba(13, 91, 87, 0.65) 100%);
+  pointer-events: none;
 }
 
 .hero-brand-logo {
-  height: 180px;
+  height: clamp(88px, 14vw, 180px);
   width: auto;
-  max-width: 85vw;
-  filter: drop-shadow(0 15px 35px rgba(0, 0, 0, 0.7));
-  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), filter 0.4s ease;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.5));
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .hero-brand-logo:hover {
-  transform: scale(1.02);
-  filter: drop-shadow(0 20px 45px rgba(0, 0, 0, 0.85));
-}
-
-.hero-brand-logo:active {
-  transform: scale(0.96);
-}
-
-@media (max-width: 991px) {
-  .hero-brand-logo {
-    height: 135px;
-  }
-}
-
-@media (max-width: 768px) {
-  .hero-brand-logo {
-    height: 105px;
-  }
-}
-
-@media (max-width: 480px) {
-  .hero-brand-logo {
-    height: 88px;
-  }
-
-  .hero-title {
-    font-size: clamp(2.8rem, 10vw, 4.2rem) !important;
-    transform: rotate(-2deg);
-  }
-
-  .hero-subtitle {
-    letter-spacing: 0.16em !important;
-    font-size: 0.72rem !important;
-  }
+  transform: scale(1.03);
 }
 
 .hero-title {
-  font-size: clamp(3.4rem, 11vw, 10.5rem);
-  line-height: 1;
-  text-shadow: 0 10px 30px rgba(0,0,0,0.35);
-  transform: rotate(-3deg);
-  word-break: break-word;
+  font-family: 'Caveat', cursive !important;
+  font-size: clamp(3.5rem, 8.5vw, 7.2rem);
+  font-weight: 700;
+  line-height: 1.05;
+  color: #FAFAFA !important;
+  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.45), 0 0 40px rgba(20, 126, 121, 0.4);
+  letter-spacing: 0.02em;
 }
 
 .hero-subtitle {
-  letter-spacing: clamp(0.18em, 1.4vw, 0.45em);
-  font-size: clamp(0.72rem, 1.8vw, 0.88rem);
-  opacity: 0.9;
-  padding: 0 1rem;
-  max-width: 100%;
+  font-family: 'Montserrat', sans-serif;
+  font-size: clamp(0.85rem, 1.8vw, 1.35rem);
+  letter-spacing: 0.35em;
+  color: #E7DCC3 !important;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  font-weight: 600;
 }
 
-.hero-divider-overlay {
-  bottom: 0;
-  line-height: 0;
-}
-
-/* Animaciones Emil Kowalski Style */
 .slide-up {
   opacity: 0;
-  transform: translateY(30px);
-  animation: slideUp 1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform: translateY(18px);
+  animation: fadeSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.delay-1 { animation-delay: 0.15s; }
-.delay-2 { animation-delay: 0.3s; }
-.delay-3 { animation-delay: 0.45s; }
+.delay-1 { animation-delay: 0.08s; }
+.delay-2 { animation-delay: 0.16s; }
 
-.hero-scroll-cue {
-  opacity: 0.85;
-  transition: opacity 0.3s ease, transform 0.3s ease;
-  cursor: pointer;
-}
-
-.hero-scroll-cue:hover {
-  opacity: 1;
-  transform: translateY(2px);
-}
-
-.scroll-cue-label {
-  font-size: clamp(0.65rem, 1.2vw, 0.72rem);
-  letter-spacing: 0.25em;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
-}
-
-.scroll-bounce {
-  animation: scrollBounce 2.5s infinite cubic-bezier(0.45, 0, 0.55, 1);
-}
-
-@keyframes scrollBounce {
-  0%, 100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(6px);
-  }
-}
-
-@keyframes slideUp {
+@keyframes fadeSlideUp {
   to {
     opacity: 1;
     transform: translateY(0);
@@ -222,23 +164,44 @@ onMounted(() => {
 }
 
 .btn-hero-glass {
-  background: rgba(20, 126, 121, 0.88) !important; /* Verde Wamani Oficial */
-  backdrop-filter: blur(12px) !important;
-  -webkit-backdrop-filter: blur(12px) !important;
-  border: 1px solid rgba(231, 220, 195, 0.4) !important; /* Borde Beige Tierra */
-  color: #FFFFFF !important;
-  transition: all 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-  box-shadow: 0 8px 24px rgba(20, 126, 121, 0.45);
-  
-  &:hover {
-    background: #1A9A94 !important;
-    border-color: #E7DCC3 !important;
-    transform: translateY(-2px);
-    box-shadow: 0 12px 30px rgba(20, 126, 121, 0.6);
-  }
-  
-  &:active {
-    transform: scale(0.97) translateY(0);
-  }
+  background: rgba(13, 91, 87, 0.65);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(231, 220, 195, 0.6);
+  color: #FAFAFA !important;
+  letter-spacing: 0.15em;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+}
+
+.btn-hero-glass:hover {
+  background: #0D5B57;
+  border-color: #E7DCC3;
+  transform: translateY(-2px);
+  box-shadow: 0 12px 30px rgba(13, 91, 87, 0.55);
+}
+
+.btn-hero-glass:active {
+  transform: scale(0.96);
+}
+
+.hero-scroll-cue {
+  opacity: 0.85;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.hero-scroll-cue:hover {
+  opacity: 1;
+  transform: translateY(2px);
+}
+
+.scroll-bounce {
+  animation: bounceCue 2s infinite;
+}
+
+@keyframes bounceCue {
+  0%, 20%, 50%, 80%, 100% { transform: translateY(0); }
+  40% { transform: translateY(6px); }
+  60% { transform: translateY(3px); }
 }
 </style>

@@ -4,49 +4,84 @@
     <div 
       v-if="cartStore.isCartOpen" 
       class="cart-overlay fade-enter-active" 
-      @click="cartStore.toggleCart"
+      @click="cartStore.closeCart"
     ></div>
 
     <!-- Panel lateral derecho del carrito -->
     <div 
+      ref="drawerRef"
       class="cart-drawer modern-glass" 
       :class="{ 'is-open': cartStore.isCartOpen }"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cart-drawer-title"
+      :aria-hidden="!cartStore.isCartOpen"
+      :inert="!cartStore.isCartOpen"
     >
       <div class="cart-header border-bottom border-light border-opacity-10">
-        <h3 class="mb-0 font-serif fw-bold text-white d-flex align-items-center gap-2">
-          <i class="bi bi-bag-check"></i> Tu Carrito
-        </h3>
-        <button class="btn btn-close-custom" @click="cartStore.toggleCart">
-          <i class="bi bi-x-lg"></i>
+        <h2 id="cart-drawer-title" class="h4 mb-0 font-serif fw-bold text-white d-flex align-items-center gap-2">
+          <i class="bi bi-bag-check" aria-hidden="true"></i> Tu Carrito
+        </h2>
+        <button
+          type="button"
+          class="btn btn-close-custom"
+          aria-label="Cerrar carrito"
+          @click="cartStore.closeCart"
+        >
+          <i class="bi bi-x-lg" aria-hidden="true"></i>
         </button>
       </div>
 
       <div class="cart-body custom-scrollbar">
         <div v-if="cartStore.items.length === 0" class="empty-cart flex-column text-center h-100 d-flex justify-content-center align-items-center">
           <div class="empty-icon-wrapper mb-4">
-            <i class="bi bi-cart-x fs-1 text-white opacity-75"></i>
+            <i class="bi bi-cart-x fs-1 text-white opacity-75" aria-hidden="true"></i>
           </div>
-          <h5 class="fw-bold text-white mb-2">Tu carrito está vacío</h5>
+          <h3 class="h5 fw-bold text-white mb-2">Tu carrito está vacío</h3>
           <p class="text-white opacity-75 small mb-4">Descubre nuestras expediciones y comienza a planear tu próxima aventura.</p>
-          <button class="btn btn-accent-glow rounded-pill px-5 py-2 fw-bold" @click="verTours">Explorar Tours</button>
+          <button type="button" class="btn btn-accent-glow rounded-pill px-5 py-2 fw-bold" @click="verTours">Explorar Tours</button>
         </div>
 
         <div v-else class="cart-items py-2">
           <div v-for="item in cartStore.items" :key="item.id" class="cart-item glass-card mb-3 position-relative">
-            <button class="btn btn-sm btn-remove-item position-absolute top-0 end-0 m-2" @click="cartStore.removeFromCart(item.id)">
-              <i class="bi bi-trash3"></i>
+            <button
+              type="button"
+              class="btn btn-sm btn-remove-item position-absolute top-0 end-0 m-2"
+              :aria-label="`Eliminar ${item.tourTitle} del carrito`"
+              @click="cartStore.removeFromCart(item.id)"
+            >
+              <i class="bi bi-trash3" aria-hidden="true"></i>
             </button>
             <div class="card-body p-3">
-              <h6 class="card-title fw-bold text-white mb-2 pe-4">{{ item.tourTitle }}</h6>
+              <h3 class="h6 card-title fw-bold text-white mb-2 pe-5">{{ item.tourTitle }}</h3>
               <div class="d-flex align-items-center gap-2 text-white opacity-75 small mb-3">
-                <i class="bi bi-calendar-event"></i>
+                <i class="bi bi-calendar-event" aria-hidden="true"></i>
                 <span>{{ item.scheduleDate }} • {{ item.scheduleTime }}</span>
               </div>
               
               <div class="ticket-list">
                 <div v-for="(ticket, idx) in item.tickets" :key="idx" class="d-flex justify-content-between align-items-center small py-1 border-top border-light border-opacity-10 mt-1 pt-2">
-                  <span class="text-white fw-medium"><span class="badge bg-white text-dark me-2">{{ ticket.quantity }}x</span> {{ ticket.type }}</span>
-                  <span class="text-accent fw-bold">{{ formatCurrency(ticket.quantity * ticket.unitPrice) }}</span>
+                  <div class="d-flex align-items-center gap-2 text-white fw-medium">
+                    <div class="d-inline-flex align-items-center gap-1 bg-dark bg-opacity-50 rounded-pill px-2 py-1">
+                      <button
+                        type="button"
+                        class="btn btn-link text-white p-0 border-0 lh-1"
+                        style="min-width: 24px; min-height: 24px;"
+                        aria-label="Disminuir pasajeros"
+                        @click="cartStore.updateItemQuantity(item.id, -1)"
+                      >-</button>
+                      <span class="px-1 fw-bold">{{ ticket.quantity }}×</span>
+                      <button
+                        type="button"
+                        class="btn btn-link text-white p-0 border-0 lh-1"
+                        style="min-width: 24px; min-height: 24px;"
+                        aria-label="Aumentar pasajeros"
+                        @click="cartStore.updateItemQuantity(item.id, 1)"
+                      >+</button>
+                    </div>
+                    <span>{{ formatTicketType(ticket.type, ticket.quantity) }}</span>
+                  </div>
+                  <span class="text-accent fw-bold notranslate" translate="no">{{ formatCurrency(ticket.quantity * ticket.unitPrice) }}</span>
                 </div>
               </div>
             </div>
@@ -59,19 +94,41 @@
         <div class="coupon-section mb-4">
           <div v-if="cartStore.activeCoupon" class="coupon-active-badge p-3 d-flex justify-content-between align-items-center">
             <div class="d-flex align-items-center gap-2 text-white">
-              <i class="bi bi-tag-fill text-accent"></i>
+              <i class="bi bi-tag-fill text-accent" aria-hidden="true"></i>
               <span>Cupón <strong class="text-accent">{{ cartStore.activeCoupon.code }}</strong></span>
             </div>
-            <button class="btn btn-sm text-white opacity-75 hover-opacity-100 p-0" @click="cartStore.removeCoupon">
-              <i class="bi bi-x-circle fs-5"></i>
+            <button
+              type="button"
+              class="btn btn-sm text-white opacity-75 hover-opacity-100 p-1"
+              aria-label="Quitar cupón de descuento"
+              @click="cartStore.removeCoupon"
+            >
+              <i class="bi bi-x-circle fs-5" aria-hidden="true"></i>
             </button>
           </div>
           <div v-else class="coupon-input-group">
+            <label for="cart-coupon-input" class="visually-hidden">Código de descuento</label>
             <div class="input-group">
-              <input v-model="couponCode" type="text" class="form-control glass-input" placeholder="Ingresa tu código...">
-              <button class="btn btn-glass-outline" @click="applyCoupon" :disabled="!couponCode">Aplicar</button>
+              <input
+                id="cart-coupon-input"
+                v-model="couponCode"
+                type="text"
+                class="form-control glass-input"
+                placeholder="Ingresa tu código..."
+              >
+              <button
+                type="button"
+                class="btn btn-glass-outline"
+                :disabled="!couponCode || isApplyingCoupon"
+                @click="applyCoupon"
+              >
+                <span v-if="isApplyingCoupon" class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                <span v-else>Aplicar</span>
+              </button>
             </div>
-            <small v-if="couponError" class="text-warning mt-2 d-block fw-medium"><i class="bi bi-exclamation-triangle-fill me-1"></i>{{ couponError }}</small>
+            <small v-if="couponError" class="text-warning mt-2 d-block fw-medium">
+              <i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i>{{ couponError }}
+            </small>
           </div>
         </div>
 
@@ -79,21 +136,26 @@
         <div class="checkout-summary p-3 rounded-4 mb-4">
           <div class="d-flex justify-content-between mb-2 text-white opacity-75 small">
             <span>Subtotal</span>
-            <span>{{ formatCurrency(cartStore.subtotal) }}</span>
+            <span class="notranslate" translate="no">{{ formatCurrency(cartStore.subtotal) }}</span>
           </div>
           <div v-if="cartStore.discountAmount > 0" class="d-flex justify-content-between text-accent mb-2 small fw-medium">
             <span>Descuento aplicado</span>
-            <span>- {{ formatCurrency(cartStore.discountAmount) }}</span>
+            <span class="notranslate" translate="no">- {{ formatCurrency(cartStore.discountAmount) }}</span>
           </div>
           <hr class="border-light border-opacity-25 my-2">
           <div class="d-flex justify-content-between align-items-center text-white mt-2">
             <span class="fw-medium">Total Final</span>
-            <span class="fs-4 fw-bold text-accent">{{ formatCurrency(cartStore.totalToPay) }}</span>
+            <div class="text-end notranslate" translate="no">
+              <span class="fs-4 fw-bold text-accent d-block lh-1">{{ formatCurrency(cartStore.totalToPay) }}</span>
+              <span class="small opacity-75" style="font-size: 0.72rem;">
+                Ref. {{ formatConvertedFromCLP(cartStore.totalToPay, 'USD') }} USD • {{ formatConvertedFromCLP(cartStore.totalToPay, 'BRL') }} BRL
+              </span>
+            </div>
           </div>
         </div>
 
-        <button class="btn btn-accent-glow w-100 py-3 fw-bold fs-5 d-flex justify-content-center align-items-center gap-2" @click="goToCheckout">
-          <span>Finalizar Compra</span> <i class="bi bi-arrow-right"></i>
+        <button type="button" class="btn btn-accent-glow w-100 py-3 fw-bold fs-5 d-flex justify-content-center align-items-center gap-2" @click="goToCheckout">
+          <span>Finalizar Compra</span> <i class="bi bi-arrow-right" aria-hidden="true"></i>
         </button>
       </div>
     </div>
@@ -101,44 +163,60 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useCartStore } from '@/shared/stores/cartStore';
+import { useFocusTrap } from '@/shared/lib/useFocusTrap';
+import { formatConvertedFromCLP, formatMoney } from '@/shared/lib/currency';
 
 const cartStore = useCartStore();
 const router = useRouter();
 
+const drawerRef = ref<HTMLElement | null>(null);
+const isCartOpen = computed(() => cartStore.isCartOpen);
 const couponCode = ref('');
 const couponError = ref('');
+const isApplyingCoupon = ref(false);
 
-const formatCurrency = (value: number) => {
-  return new Intl.NumberFormat('es-CL', {
-    style: 'currency',
-    currency: 'CLP',
-    maximumFractionDigits: 0
-  }).format(value);
+useFocusTrap(drawerRef, isCartOpen, () => cartStore.closeCart());
+
+const formatCurrency = (value: number) => formatMoney(value, 'CLP');
+
+const formatTicketType = (type: string, qty: number) => {
+  const map: Record<string, [string, string]> = {
+    adult: ['Adulto', 'Adultos'],
+    child: ['Niño', 'Niños'],
+    student: ['Estudiante', 'Estudiantes'],
+    foreigner: ['Extranjero', 'Extranjeros']
+  };
+  const pair = map[type] || ['Pasajero', 'Pasajeros'];
+  return qty === 1 ? pair[0] : pair[1];
 };
 
 const applyCoupon = async () => {
   couponError.value = '';
+  isApplyingCoupon.value = true;
   try {
     await cartStore.applyCoupon(couponCode.value);
     couponCode.value = '';
   } catch (error: any) {
-    couponError.value = error.message;
+    couponError.value = error.message || 'Cupón inválido.';
+  } finally {
+    isApplyingCoupon.value = false;
   }
 };
 
 const verTours = () => {
-  cartStore.toggleCart();
+  cartStore.closeCart();
   router.push('/experiencias');
 };
 
 const goToCheckout = () => {
-  cartStore.isCartOpen = false;
+  cartStore.closeCart();
   router.push({
     path: '/checkout',
     query: {
+      mode: 'cart',
       method: 'webpay'
     }
   });
@@ -157,33 +235,35 @@ const goToCheckout = () => {
   background-color: rgba(13, 91, 87, 0.6);
   backdrop-filter: blur(8px);
   z-index: 1040;
-  transition: opacity 0.3s ease;
+  transition: opacity 0.25s ease;
 }
 
 .cart-drawer {
   position: fixed;
-  top: 16px; /* Holgura superior */
-  right: -450px;
+  top: 16px;
+  right: -460px;
   width: 430px;
   max-width: calc(100vw - 32px);
-  height: calc(100vh - 32px); /* Holgura inferior */
+  height: calc(100vh - 32px);
   z-index: 1050;
   box-shadow: 0 25px 60px rgba(0, 0, 0, 0.4);
-  transition: right 0.5s cubic-bezier(0.19, 1, 0.22, 1);
+  transition: right 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.28s ease;
   display: flex;
   flex-direction: column;
+  visibility: hidden;
 
   &.is-open {
-    right: 16px; /* Holgura derecha */
+    right: 16px;
+    visibility: visible;
   }
 }
 
 .modern-glass {
-  background: linear-gradient(145deg, rgba(20, 126, 121, 0.97) 0%, rgba(13, 91, 87, 0.98) 100%);
+  background: linear-gradient(145deg, rgba(20, 126, 121, 0.98) 0%, rgba(13, 91, 87, 0.99) 100%);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(231, 220, 195, 0.25);
-  border-radius: 24px; /* Bordes redondeados completos */
+  border: 1px solid rgba(231, 220, 195, 0.3);
+  border-radius: 24px;
 }
 
 @media (max-width: 576px) {
@@ -199,83 +279,74 @@ const goToCheckout = () => {
 }
 
 .cart-header {
-  padding: 1.75rem 2rem;
+  padding: 1.5rem 1.75rem;
   display: flex;
-  justify-content: space-between; /* Garantiza que el botón de cerrar esté a la derecha */
+  justify-content: space-between;
   align-items: center;
 }
 
 .btn-close-custom {
-  background: rgba(255, 255, 255, 0.1);
-  border: none;
+  background: rgba(13, 91, 87, 0.9);
+  border: 1px solid rgba(231, 220, 195, 0.55);
   border-radius: 50%;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
-  transition: all 0.3s ease;
+  color: #FAFAFA;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.25);
-    transform: rotate(90deg);
+    background: #083D39;
+    transform: scale(1.06);
+  }
+  &:active {
+    transform: scale(0.96);
   }
 }
 
 .cart-body {
   flex: 1;
   overflow-y: auto;
-  padding: 1.5rem 2rem;
-}
-
-.custom-scrollbar {
-  &::-webkit-scrollbar { width: 6px; }
-  &::-webkit-scrollbar-track { background: transparent; }
-  &::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 10px; }
-  &::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.3); }
+  padding: 1.5rem 1.75rem;
 }
 
 .empty-icon-wrapper {
   width: 100px;
   height: 100px;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.06);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: inset 0 0 20px rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .glass-card {
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 16px;
-  transition: transform 0.3s ease, background 0.3s ease;
-
-  &:hover {
-    background: rgba(255, 255, 255, 0.09);
-    transform: translateY(-2px);
-  }
 }
 
 .btn-remove-item {
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(250, 250, 250, 0.8);
   background: transparent;
   border: none;
+  min-width: 36px;
+  min-height: 36px;
   transition: color 0.2s ease;
-  
+
   &:hover {
-    color: #ff6b6b;
+    color: #fca5a5;
   }
 }
 
 .cart-footer {
-  padding: 2rem;
-  background: rgba(0, 0, 0, 0.15);
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
-  border-radius: 0 0 24px 24px; /* Bordes inferiores redondeados para encajar en el panel */
+  padding: 1.5rem 1.75rem;
+  background: rgba(0, 0, 0, 0.16);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0 0 24px 24px;
 }
 
 .coupon-active-badge {
@@ -285,60 +356,58 @@ const goToCheckout = () => {
 }
 
 .glass-input {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #FAFAFA;
   border-radius: 12px 0 0 12px !important;
-  
-  &::placeholder { color: rgba(255, 255, 255, 0.4); }
+
+  &::placeholder { color: rgba(250, 250, 250, 0.65); }
   &:focus {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.3);
+    background: rgba(255, 255, 255, 0.12);
+    border-color: #E7DCC3;
     box-shadow: none;
-    color: #fff;
+    color: #FAFAFA;
   }
 }
 
 .btn-glass-outline {
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #FAFAFA;
   border-radius: 0 12px 12px 0 !important;
-  font-weight: 500;
-  
+  font-weight: 600;
+
   &:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.2);
-    color: #fff;
+    background: rgba(255, 255, 255, 0.24);
+    color: #FAFAFA;
   }
   &:disabled {
     opacity: 0.5;
-    color: rgba(255, 255, 255, 0.5);
   }
 }
 
 .checkout-summary {
   background: rgba(0, 0, 0, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .btn-accent-glow {
   background: #E7DCC3;
   border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #4C4C4C;
+  color: #1C1C1E;
   font-weight: 700;
   border-radius: 50px;
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
-  transition: all 0.3s ease;
-  
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease;
+
   &:hover {
-    background: #FFFFFF;
+    background: #F7F4EC;
     transform: translateY(-2px);
-    box-shadow: 0 8px 25px rgba(231, 220, 195, 0.4);
-    color: #147E79;
+    color: #0D5B57;
   }
-  
+
   &:active {
-    transform: scale(0.98);
+    transform: scale(0.96);
   }
 }
 
@@ -351,5 +420,3 @@ const goToCheckout = () => {
   color: #E7DCC3 !important;
 }
 </style>
-
-

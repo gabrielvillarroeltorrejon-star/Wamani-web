@@ -30,7 +30,7 @@ export function formatRut(rut: string): string {
 
 export function validateRut(rut: string): boolean {
   const clean = cleanRut(rut);
-  if (clean.length < 8 || clean.length > 9) return false;
+  if (clean.length < 7 || clean.length > 9) return false;
 
   const body = clean.slice(0, -1);
   const dv = clean.slice(-1).toUpperCase();

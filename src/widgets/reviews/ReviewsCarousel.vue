@@ -50,7 +50,7 @@ onUnmounted(() => {
   <div class="carousel-container position-relative">
     <!-- Botón de Navegación Izquierda -->
     <button class="carousel-nav-btn prev-btn" @click="scrollCarousel('left')" aria-label="Anterior">
-      <i class="fa-solid fa-chevron-left"></i>
+      <i class="bi bi-chevron-left" aria-hidden="true"></i>
     </button>
     
     <div class="reviews-carousel pb-4 px-2" ref="carouselRef" @mouseenter="pauseAutoScroll" @mouseleave="startAutoScroll" @touchstart="pauseAutoScroll" @touchend="startAutoScroll">
@@ -99,7 +99,7 @@ onUnmounted(() => {
 
     <!-- Botón de Navegación Derecha -->
     <button class="carousel-nav-btn next-btn" @click="scrollCarousel('right')" aria-label="Siguiente">
-      <i class="fa-solid fa-chevron-right"></i>
+      <i class="bi bi-chevron-right" aria-hidden="true"></i>
     </button>
   </div>
 </template>

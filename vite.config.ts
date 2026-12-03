@@ -1,11 +1,48 @@
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
+let hasLightningCss = false
+try {
+  require('lightningcss')
+  hasLightningCss = true
+} catch {
+  hasLightningCss = false
+}
+
+function fallbackCssMinifyPlugin() {
+  return {
+    name: 'fallback-css-minify',
+    generateBundle(_options: unknown, bundle: Record<string, any>) {
+      if (hasLightningCss) return
+      for (const file of Object.values(bundle)) {
+        if (file.type === 'asset' && typeof file.fileName === 'string' && file.fileName.endsWith('.css') && typeof file.source === 'string') {
+          file.source = file.source
+            .replace(/\/\*[\s\S]*?\*\//g, '')
+            .replace(/\r?\n/g, '')
+            .replace(/\s*([{};,])\s*/g, '$1')
+            .replace(/:\s+/g, ':')
+            .replace(/\s{2,}/g, ' ')
+            .trim()
+        }
+      }
+    }
+  }
+}
 
 // https://vitejs.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   Object.assign(process.env, env)
+
+  const alias: Record<string, string> = {
+    '@': fileURLToPath(new URL('./src', import.meta.url))
+  }
+  if (command === 'build') {
+    alias['@vue/devtools-kit'] = fileURLToPath(new URL('./src/shared/lib/devtools-stub.ts', import.meta.url))
+  }
 
   return {
     plugins: [
@@ -62,16 +99,31 @@ export default defineConfig(({ mode }) => {
             }
           })
         }
-      }
+      },
+      fallbackCssMinifyPlugin()
     ],
-    resolve: {
-      alias: {
-        '@': fileURLToPath(new URL('./src', import.meta.url)),
-        '@vue/devtools-kit': fileURLToPath(new URL('./src/shared/lib/devtools-stub.ts', import.meta.url))
+    css: {
+      preprocessorOptions: {
+        scss: {
+          style: 'compressed',
+          silenceDeprecations: ['import', 'color-functions', 'global-builtin', 'if-function']
+        }
       }
     },
     build: {
-      cssMinify: false
+      cssMinify: hasLightningCss,
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (id.includes('node_modules/@supabase/')) return 'supabase-vendor'
+            if (id.includes('node_modules/vue') || id.includes('node_modules/pinia')) return 'vue-vendor'
+            if (id.includes('node_modules/zod')) return 'zod-vendor'
+          }
+        }
+      }
+    },
+    resolve: {
+      alias
     }
   }
 })

@@ -25,28 +25,28 @@ const contentStore = useContentStore();
 
             <div class="legal-content">
               <section class="mb-5">
-                <h3 class="h4 fw-bold text-accent mb-3">1. Derecho a Retracto</h3>
+                <h3 class="h4 fw-bold text-accent mb-3">1. Derecho a Retracto y Naturaleza del Servicio</h3>
                 <p>
-                  De conformidad con la Ley N° 19.496 sobre Protección de los Derechos de los Consumidores y sus modificaciones, el cliente tiene derecho a retractarse del servicio contratado dentro de los <strong>10 días</strong> siguientes a la confirmación de su reserva, siempre y cuando la fecha del tour contratado no se haya ejecutado. En este caso se devolverá el 100% de lo pagado.
+                  En conformidad con el <strong>Artículo 3° bis letra b) de la Ley N° 19.496</strong> sobre Protección de los Derechos de los Consumidores y la naturaleza de las prestaciones turísticas con reserva de cupos, guías y transporte fijados para fechas determinadas, <strong>no opera el derecho a retracto unilateral genérico de 10 días</strong> una vez confirmada la fecha, rigiendo en su lugar nuestra Política Especial de Cancelación Transparente.
                 </p>
               </section>
 
               <section class="mb-5">
-                <h3 class="h4 fw-bold text-accent mb-3">2. Cancelaciones y Reembolsos Posteriores (Tours)</h3>
+                <h3 class="h4 fw-bold text-accent mb-3">2. Cancelaciones Voluntarias y Reembolsos</h3>
                 <p>
-                  Una vez excedido el plazo de retracto inicial, aplicarán las siguientes políticas por cancelación voluntaria:
+                  Toda solicitud de cancelación voluntaria deberá notificarse por escrito a nuestro correo oficial y se regirá por los siguientes tramos según su anticipación respecto de la hora de salida programada:
                 </p>
                 <ul>
-                  <li><strong>Hasta 48 horas antes de la excursión:</strong> Reembolso del 100% o reagendamiento sin costo.</li>
-                  <li><strong>Entre 47 y 24 horas antes:</strong> Reembolso del 50%.</li>
-                  <li><strong>Menos de 24 horas antes (No Show):</strong> No habrá lugar a reembolso debido a los costos logísticos y de seguros ya comprometidos.</li>
+                  <li><strong>Más de 48 horas antes de la excursión:</strong> Reembolso del 100% (descontando comisiones operacionales bancarias si aplican) o reagendamiento sin costo.</li>
+                  <li><strong>Entre 48 y 24 horas antes:</strong> Reembolso del 50%.</li>
+                  <li><strong>Menos de 24 horas antes (No Show):</strong> 0% de reembolso debido a los costos logísticos y cupos ya comprometidos.</li>
                 </ul>
               </section>
 
               <section class="mb-5">
                 <h3 class="h4 fw-bold text-accent mb-3">3. Cancelaciones por Clima o Fuerza Mayor</h3>
                 <p>
-                  Dado que nuestras experiencias ocurren en entornos de montaña y la seguridad es primordial, si las condiciones climáticas (viento blanco, tormentas, alerta temprana de ONEMI/SENAPRED, cierre de parques) impiden la ejecución de la actividad, <strong>el equipo guía podrá cancelar o modificar el itinerario.</strong>
+                  Dado que nuestras experiencias ocurren en entornos de montaña y la seguridad es primordial, si las condiciones climáticas (viento blanco, tormentas, alerta temprana de SENAPRED, cierre de rutas o parques) impiden la ejecución segura de la actividad, <strong>el equipo guía podrá cancelar o modificar el itinerario.</strong>
                 </p>
                 <p>
                   En estos casos, el cliente podrá optar entre:

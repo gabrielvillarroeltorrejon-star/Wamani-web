@@ -17,20 +17,19 @@ const emit = defineEmits<{
   (e: 'open', exp: Experience): void;
 }>();
 
+const wrapperRef = ref<HTMLElement | null>(null);
 const currentIndex = ref(0);
 const isHovered = ref(false);
+const isPaused = ref(false);
+const isVisibleInViewport = ref(true);
 let autoPlayTimer: ReturnType<typeof setInterval> | null = null;
+let viewportObserver: IntersectionObserver | null = null;
 
 // Touch Swipe State
 let touchStartX = 0;
 let touchEndX = 0;
 
 const totalExperiences = computed(() => props.experiences.length);
-
-const activeExperience = computed(() => {
-  if (!props.experiences.length) return null;
-  return props.experiences[currentIndex.value] || props.experiences[0];
-});
 
 const nextSlide = () => {
   if (totalExperiences.value === 0) return;
@@ -155,9 +154,13 @@ const getCardStyle = (index: number) => {
 
 const startAutoPlay = () => {
   stopAutoPlay();
-  const interval = props.autoPlayInterval || 1500;
+  if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    isPaused.value = true;
+    return;
+  }
+  const interval = props.autoPlayInterval || 4500;
   autoPlayTimer = setInterval(() => {
-    if (!isHovered.value) {
+    if (!isHovered.value && !isPaused.value && isVisibleInViewport.value && !document.hidden) {
       nextSlide();
     }
   }, interval);
@@ -170,31 +173,51 @@ const stopAutoPlay = () => {
   }
 };
 
+const toggleAutoPlay = () => {
+  isPaused.value = !isPaused.value;
+};
+
+const handleVisibilityChange = () => {
+  if (document.hidden) {
+    stopAutoPlay();
+  } else if (!isPaused.value) {
+    startAutoPlay();
+  }
+};
+
 onMounted(() => {
   startAutoPlay();
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  if (typeof IntersectionObserver !== 'undefined' && wrapperRef.value) {
+    viewportObserver = new IntersectionObserver(
+      (entries) => {
+        isVisibleInViewport.value = entries.some((e) => e.isIntersecting);
+      },
+      { threshold: 0.1 }
+    );
+    viewportObserver.observe(wrapperRef.value);
+  }
 });
 
 onUnmounted(() => {
   stopAutoPlay();
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
+  viewportObserver?.disconnect();
 });
 </script>
 
 <template>
   <div 
+    ref="wrapperRef"
     class="coverflow-3d-wrapper position-relative"
     @mouseenter="isHovered = true"
     @mouseleave="isHovered = false"
-    @touchstart="onTouchStart"
-    @touchmove="onTouchMove"
+    @touchstart.passive="onTouchStart"
+    @touchmove.passive="onTouchMove"
     @touchend="onTouchEnd"
   >
-    <!-- Fondo Ambiental Difuminado Dinámico -->
-    <div class="coverflow-ambient-bg" v-if="activeExperience">
-      <img 
-        :src="activeExperience.coverImage.url" 
-        :alt="activeExperience.title"
-        class="ambient-img"
-      >
+    <!-- Fondo Ambiental Ligero (gradiente GPU-friendly sin blur 45px costoso) -->
+    <div class="coverflow-ambient-bg" aria-hidden="true">
       <div class="ambient-overlay"></div>
     </div>
 
@@ -215,14 +238,22 @@ onUnmounted(() => {
         :key="exp.id"
         class="coverflow-card"
         :style="getCardStyle(idx)"
+        tabindex="0"
+        role="button"
+        :aria-label="idx === currentIndex ? `Ver ${exp.title}` : `Seleccionar ${exp.title}`"
         @click="handleCardClick(idx, exp)"
+        @keydown.enter.prevent="handleCardClick(idx, exp)"
+        @keydown.space.prevent="handleCardClick(idx, exp)"
       >
         <!-- Imagen de Portada -->
         <img 
           :src="exp.coverImage.url" 
           :alt="exp.coverImage.alt || exp.title"
+          width="320"
+          height="480"
           class="coverflow-card-img"
           loading="lazy"
+          decoding="async"
         >
 
         <!-- Contenido y Textos Inferiores -->
@@ -268,11 +299,22 @@ onUnmounted(() => {
       <i class="bi bi-chevron-right"></i>
     </button>
 
-    <!-- Indicadores de Puntos Inferiores -->
-    <div class="coverflow-indicators d-flex justify-content-center gap-2 mt-2 z-3">
+    <!-- Indicadores de Puntos Inferiores + Control Pausa -->
+    <div class="coverflow-indicators d-flex align-items-center justify-content-center gap-2 mt-2 z-3">
+      <button
+        type="button"
+        class="btn btn-sm btn-outline-light rounded-pill px-2 py-1 d-inline-flex align-items-center gap-1 me-2"
+        style="font-size: 0.72rem; min-height: 32px;"
+        @click="toggleAutoPlay"
+        :aria-label="isPaused ? 'Reanudar presentación' : 'Pausar presentación'"
+      >
+        <i class="bi" :class="isPaused ? 'bi-play-fill' : 'bi-pause-fill'" aria-hidden="true"></i>
+        <span class="d-none d-sm-inline">{{ isPaused ? 'Reanudar' : 'Pausar' }}</span>
+      </button>
       <button 
         v-for="(_, index) in experiences" 
         :key="`dot-${index}`"
+        type="button"
         class="coverflow-dot"
         :class="{ active: index === currentIndex }"
         @click="goToSlide(index)"
@@ -327,15 +369,6 @@ onUnmounted(() => {
   z-index: 1;
   overflow: hidden;
   pointer-events: none;
-
-  .ambient-img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    filter: blur(45px) brightness(0.4);
-    transform: scale(1.2);
-    transition: all 0.8s ease;
-  }
 
   .ambient-overlay {
     position: absolute;

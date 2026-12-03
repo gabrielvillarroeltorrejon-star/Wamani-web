@@ -10,14 +10,14 @@ const contentStore = useContentStore();
       
       <!-- Encabezado Editorial -->
       <div class="text-center text-white mb-5">
-        <span class="badge px-3 py-2 rounded-pill font-sans text-uppercase tracking-wide mb-3" style="background-color: #147E79; color: #E7DCC3; font-size: 0.8rem; letter-spacing: 0.15em;">
+        <span class="badge px-3 py-2 rounded-pill font-sans text-uppercase tracking-wide mb-3 text-wrap lh-base" style="background-color: #147E79; color: #E7DCC3; font-size: 0.8rem; letter-spacing: 0.12em;">
           Marco Regulatorio & E-Commerce Chile
         </span>
         <h1 class="display-4 fw-bold font-brush text-white mb-2" style="font-family: 'Caveat', cursive !important;">
           Términos y Condiciones Generales de Contratación
         </h1>
         <p class="lead opacity-90 max-w-700 mx-auto" style="font-size: 1.05rem;">
-          Wamani Turismo y Expediciones SpA • Registro Nacional SERNATUR N° {{ contentStore.content.legal.sernaturRegistry }}
+          {{ contentStore.content.legal.businessName }} • Registro Nacional SERNATUR N° {{ contentStore.content.legal.sernaturRegistry }}
         </p>
         <p class="small opacity-75">
           Última actualización conforme al Reglamento de Comercio Electrónico (Decreto 6/2021) y Ley N° 19.496: Octubre 2026.
@@ -85,7 +85,7 @@ const contentStore = useContentStore();
                 </p>
                 <div class="alert alert-dark p-3 rounded-3 border-secondary border-opacity-50 text-white" style="background-color: #0D5B57;">
                   <strong class="text-accent"><i class="bi bi-info-circle-fill me-1"></i> Entradas a Parques Nacionales y Reservas del Estado (CONAF):</strong>
-                  Salvo mención explícita en el detalle del tour ("Qué incluye"), las tarifas de ingreso a áreas silvestres protegidas (como el Parque Nacional Villarrica o Parque Nacional Huerquehue) no forman parte de la tarifa de guiado y deben ser gestionadas por cada visitante en la plataforma oficial del Estado (<em>pasesparques.cl</em> de CONAF). WAMANI brindará asistencia técnica a los pasajeros para dicha gestión.
+                  Salvo mención explícita en el detalle del tour ("Qué incluye"), las tarifas de ingreso a áreas silvestres protegidas (como el Monumento Natural El Morado o el Parque Nacional Río Clarillo) no forman parte de la tarifa de guiado y deben ser gestionadas por cada visitante en la plataforma oficial del Estado (<em>pasesparques.cl</em> de CONAF). WAMANI brindará asistencia técnica a los pasajeros para dicha gestión.
                 </div>
               </section>
 
@@ -185,7 +185,7 @@ const contentStore = useContentStore();
               <section class="mb-0">
                 <h3 class="h4 fw-bold text-accent mb-3">11. Legislación Aplicable y Jurisdicción</h3>
                 <p class="mb-0">
-                  Las relaciones contractuales entre WAMANI y los usuarios se regirán por las leyes de la República de Chile. Para cualquier controversia legal que no pueda ser resuelta de común acuerdo entre las partes, estas se someterán a la competencia de los <strong>Tribunales Ordinarios de Justicia con asiento en la ciudad de Pucón o Temuco</strong>, sin perjuicio de los derechos irrenunciables que asisten al consumidor ante los Juzgados de Policía Local respectivos conforme a la Ley N° 19.496.
+                  Las relaciones contractuales entre WAMANI y los usuarios se regirán por las leyes de la República de Chile. Para cualquier controversia legal que no pueda ser resuelta de común acuerdo entre las partes, estas se someterán a la competencia de los <strong>Tribunales Ordinarios de Justicia con asiento en la ciudad de Santiago</strong>, sin perjuicio de los derechos irrenunciables que asisten al consumidor ante los Juzgados de Policía Local respectivos conforme a la Ley N° 19.496.
                 </p>
               </section>
 

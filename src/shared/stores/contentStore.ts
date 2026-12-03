@@ -1,16 +1,25 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { mockExperiences } from '@/entities/experience/api/mockData';
-import type { Experience } from '@/entities/experience/model/schemas';
+import {
+  ExperienceSchema,
+  DiscountCodeSchema,
+  TourPackageSchema,
+  type Experience
+} from '@/entities/experience/model/schemas';
 import { supabase, isSupabaseConfigured } from '@/shared/api/supabaseClient';
+import { safeReadStorage, safeWriteStorage } from '@/shared/lib/storageSafe';
 
 export interface Passenger {
   fullName: string;
   documentType: 'rut' | 'passport' | 'dni';
   documentNumber: string;
+  documentId?: string;
   age?: number | string;
   phone?: string;
   emergencyContact?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
   medicalConditions?: string;
 }
 
@@ -36,12 +45,17 @@ export interface Booking {
   bookingDate: string;
   pax: number;
   totalPrice: number;
+  cartItems?: any[];
   status: 'pending' | 'confirmed' | 'cancelled';
   source: 'automatic' | 'manual' | 'whatsapp';
   paymentMethod?: 'webpay' | 'transfer' | 'cash' | 'manual' | 'whatsapp';
   buyOrder?: string;
   authorizationCode?: string;
   cardLast4?: string;
+  paymentTypeCode?: string;
+  installmentsNumber?: number;
+  transactionDate?: string;
+  transbankToken?: string;
   notes?: string;
   passengers?: Passenger[];
   createdAt: string;
@@ -69,8 +83,6 @@ export interface Advisor {
 export interface GatewaySettings {
   transbank: {
     environment: 'INTEGRATION' | 'PRODUCTION';
-    commerceCode: string;
-    apiKey: string;
     isEnabled: boolean;
   };
   bankTransfer: {
@@ -192,9 +204,9 @@ export interface SectionContent {
 export const DEFAULT_TRANSPORT_SERVICES: TransportServiceCard[] = [
   {
     id: 'trans-1',
-    badge: 'Aeropuertos ZCO / PMC',
+    badge: 'Aeropuerto Santiago (SCL)',
     title: 'Traslados Aeropuerto VIP',
-    description: 'Recogida y retorno puntual en los aeropuertos de Temuco (Freire) y Puerto Montt hacia Pucón, Villarrica y Huilo Huilo.',
+    description: 'Recogida y retorno puntual en el Aeropuerto Internacional de Santiago (SCL) hacia hoteles de Santiago, Centros de Ski y Costa Central.',
     icon: 'bi-airplane-engines',
     imageUrl: '',
     features: [
@@ -210,18 +222,18 @@ export const DEFAULT_TRANSPORT_SERVICES: TransportServiceCard[] = [
     id: 'trans-2',
     badge: 'Jornada Completa / Media Jornada',
     featuredBadge: 'MÁS SOLICITADO',
-    title: 'Disposición & Rutas Termales',
-    description: 'Vehículo y chofer privado a tu propio ritmo para visitar termas cordilleranas, parques nacionales, saltos de agua y gastronomía.',
+    title: 'Disposición Cordillera & Viñas',
+    description: 'Vehículo y chofer privado a tu propio ritmo para visitar Farellones, Cajón del Maipo, Termas de Colina, viñas y costa central.',
     icon: 'bi-car-front-fill',
     imageUrl: '',
     features: [
-      'Circuitos a Termas Geométricas y Huife',
+      'Circuitos a Farellones, Maipo y Casablanca',
       'Flexibilidad total en paradas y tiempos',
       'Chofer profesional con conocimiento local'
     ],
     buttonText: 'Cotizar Disposición',
     buttonStyle: 'solid',
-    whatsAppTag: 'Disposición Termal y Parque'
+    whatsAppTag: 'Disposición Cordillera y Viñas'
   },
   {
     id: 'trans-3',
@@ -244,7 +256,7 @@ export const DEFAULT_TRANSPORT_SERVICES: TransportServiceCard[] = [
 export const DEFAULT_TRANSPORT_SECTION: TransportSectionContent = {
   badge: 'MOVILIDAD PRIVADA & CONFORT',
   title: 'Transporte Exclusivo & Traslados Cordilleranos',
-  description: 'Conectamos los principales aeropuertos y destinos del sur de Chile con conductores profesionales, puntualidad rigurosa y vehículos acondicionados para la montaña.',
+  description: 'Conectamos el Aeropuerto Internacional de Santiago (SCL) y los principales destinos de Chile Central con conductores profesionales, puntualidad rigurosa y vehículos acondicionados para montaña.',
   services: DEFAULT_TRANSPORT_SERVICES
 };
 
@@ -374,7 +386,7 @@ const DEFAULT_CONTENT: SectionContent = {
     },
     destinations: {
       title: 'Explorar Todas las Experiencias',
-      description: 'Descubre aventuras únicas en los paisajes más imponentes del sur de Chile y personaliza tu viaje a medida'
+      description: 'Descubre aventuras únicas desde la Cordillera de los Andes hasta la costa central y personaliza tu viaje a medida'
     },
     reviews: {
       title: 'Reseñas',
@@ -388,8 +400,8 @@ const DEFAULT_CONTENT: SectionContent = {
     heroSubtitle: 'Conoce Wamani Experience',
     heroImage: '/961c6329-cc6b-4e0d-bff5-df7f6ce1f26b.jpg',
     historyTitle: 'Nacidos',
-    historySubtitle: 'en la Araucanía',
-    historyText1: 'Wamani Experience nace en el corazón del sur de Chile, fundado por apasionados guías de montaña y de turismo aventura que decidieron unir su experiencia y amor por el territorio para crear una propuesta diferente: ecoturismo real, seguro y de alta calidad.',
+    historySubtitle: 'en los Andes Centrales',
+    historyText1: 'Wamani Experience nace con base en Santiago de Chile, fundado por apasionados guías de montaña y de turismo aventura que decidieron unir su experiencia y amor por la cordillera andina para crear una propuesta diferente: ecoturismo real, seguro y de alta calidad.',
     historyText2: 'Creemos fielmente que viajar y recorrer la naturaleza debe ser un acto de aprendizaje, desconexión y respeto. Por eso, integramos en cada guiado la interpretación ambiental e historia local, asegurando además el cumplimiento de todos los estándares de seguridad nacionales e internacionales.',
     historyImage: 'https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&w=800&q=80',
     mission: 'Proporcionar experiencias de ecoturismo y turismo aventura de excelencia en Chile, conectando a las personas de forma segura y consciente con la naturaleza y las comunidades locales, promoviendo la conservación.',
@@ -428,7 +440,7 @@ const DEFAULT_CONTENT: SectionContent = {
         name: 'Gabriel Villarroel',
         role: 'Fundador & Gestión de Experiencias',
         image: 'https://images.unsplash.com/photo-1501196354995-cbb51c65aaea?auto=format&fit=crop&w=800&q=80',
-        bio: 'Líder en turismo aventura de excelencia, dedicado a crear vivencias auténticas y personalizadas en el sur de Chile.'
+        bio: 'Líder en turismo aventura de excelencia, dedicado a crear vivencias auténticas y personalizadas desde Santiago y los Andes Centrales.'
       }
     ]
   },
@@ -436,29 +448,27 @@ const DEFAULT_CONTENT: SectionContent = {
     phone: '+56 9 8567 3376',
     whatsappNumber: '56985673376',
     whatsappMessage: 'Hola Wamani, me gustaría consultar por sus experiencias.',
-    email: 'experiencewamani@gmail.com',
-    address: 'O\'Higgins 425, Pucón, Chile',
+    email: 'contacto@wamani.cl',
+    address: 'Providencia, Santiago, Chile',
     instagramUrl: 'https://instagram.com/wamani.experience',
     tripadvisorUrl: 'https://www.tripadvisor.cl/'
   },
   legal: {
-    businessName: 'Wamani experience spa',
+    businessName: 'Wamani Experience SpA',
     rut: '78.199.034-5',
     sernaturRegistry: '84219',
     sernaturUrl: 'https://serviciosturisticos.sernatur.cl/',
-    addressLegal: 'Av. Bernardo O\'Higgins 425',
-    city: 'Pucón',
-    region: 'Región de La Araucanía, Chile',
+    addressLegal: 'Av. Providencia 1208',
+    city: 'Santiago',
+    region: 'Región Metropolitana, Chile',
     legalRepresentative: 'Gabriel Villarroel Torrejón',
-    supportEmail: 'experiencewamani@gmail.com',
+    supportEmail: 'contacto@wamani.cl',
     emergencyPhone: '+56 9 8567 3376',
     insurancePolicy: 'Póliza Colectiva de Accidentes Personales y Asistencia en Montaña N° CH-884920'
   },
   gateway: {
     transbank: {
       environment: 'PRODUCTION',
-      commerceCode: '597053104647',
-      apiKey: '07845f9a-aefe-442f-9fb9-054bfca3629f',
       isEnabled: true
     },
     bankTransfer: {
@@ -519,33 +529,33 @@ const DEFAULT_GALLERY: GalleryImage[] = [
   {
     id: 'gal-1',
     url: 'https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&w=1200&q=80',
-    title: 'Volcán Villarrica al Amanecer',
+    title: 'Cordillera de los Andes al Amanecer',
     category: 'Montaña',
-    caption: 'Ascenso guiado al cráter activo en los Andes de la Araucanía.',
+    caption: 'Ascensos y miradores guiados en la Alta Cordillera de Santiago y Portillo.',
     createdAt: new Date().toISOString()
   },
   {
     id: 'gal-2',
     url: 'https://images.unsplash.com/photo-1510798831971-661eb04b3739?auto=format&fit=crop&w=1200&q=80',
-    title: 'Bosques Milenarios de Araucarias',
-    category: 'Bosques',
-    caption: 'Senderismo por parques nacionales protegidos.',
+    title: 'Nieve y Bosques Cordilleranos',
+    category: 'Montaña',
+    caption: 'Senderismo panorámico por Farellones y Cajón del Maipo.',
     createdAt: new Date().toISOString()
   },
   {
     id: 'gal-3',
     url: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1200&q=80',
-    title: 'Aguas Termales Geotérmicas',
+    title: 'Termas Valle de Colina',
     category: 'Termas',
-    caption: 'Relajo y desconexión en pozas naturales cordilleranas.',
+    caption: 'Pozas termales minerales al aire libre en el Cajón del Maipo.',
     createdAt: new Date().toISOString()
   },
   {
     id: 'gal-4',
     url: 'https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=1200&q=80',
-    title: 'Lagos y Cascadas Cristalinas',
+    title: 'Laguna del Inca en Portillo',
     category: 'Lagos',
-    caption: 'Navegación y saltos de agua en la Ruta de los Siete Lagos.',
+    caption: 'Aguas turquesas andinas rodeadas de altas cumbres.',
     createdAt: new Date().toISOString()
   },
   {
@@ -655,15 +665,20 @@ export const useContentStore = defineStore('content', () => {
     let shouldRefreshCatalog = savedCatalogVersion !== CATALOG_VERSION;
 
     if (savedExperiences) {
-      try {
-        const parsed: Experience[] = JSON.parse(savedExperiences);
-        if (!Array.isArray(parsed) || parsed.length !== 29 || parsed.some(isObsoleteTour)) {
-          shouldRefreshCatalog = true;
-        } else if (!shouldRefreshCatalog) {
-          experiences.value = parsed;
-        }
-      } catch {
+      const parsed = safeReadStorage<unknown[]>('wamani_experiences', []);
+      if (!Array.isArray(parsed) || parsed.length === 0) {
         shouldRefreshCatalog = true;
+      } else if (!shouldRefreshCatalog) {
+        const valid = parsed
+          .map((item) => ExperienceSchema.safeParse(item))
+          .filter((res) => res.success)
+          .map((res) => res.data)
+          .filter((exp) => !isObsoleteTour(exp));
+        if (valid.length > 0) {
+          experiences.value = valid;
+        } else {
+          shouldRefreshCatalog = true;
+        }
       }
     } else {
       shouldRefreshCatalog = true;
@@ -671,12 +686,10 @@ export const useContentStore = defineStore('content', () => {
 
     if (shouldRefreshCatalog) {
       experiences.value = [...mockExperiences];
+      safeWriteStorage('wamani_experiences', mockExperiences);
       try {
-        localStorage.setItem('wamani_experiences', JSON.stringify(mockExperiences));
         localStorage.setItem('wamani_catalog_version', CATALOG_VERSION);
-      } catch (e) {
-        console.warn('Aviso storage:', e);
-      }
+      } catch {}
     }
 
     if (savedContent) {
@@ -713,65 +726,82 @@ export const useContentStore = defineStore('content', () => {
           contact: { ...DEFAULT_CONTENT.contact, ...parsed.contact },
           legal: { ...DEFAULT_CONTENT.legal, ...parsed.legal },
           gateway: {
-            transbank: { ...DEFAULT_CONTENT.gateway.transbank, ...parsed.gateway?.transbank },
+            transbank: {
+              environment: parsed.gateway?.transbank?.environment === 'INTEGRATION' ? 'INTEGRATION' : 'PRODUCTION',
+              isEnabled: parsed.gateway?.transbank?.isEnabled ?? DEFAULT_CONTENT.gateway.transbank.isEnabled
+            },
             bankTransfer: { ...DEFAULT_CONTENT.gateway.bankTransfer, ...parsed.gateway?.bankTransfer },
             emailNotifications: { ...DEFAULT_CONTENT.gateway.emailNotifications, ...parsed.gateway?.emailNotifications }
           }
         };
-      } catch (e) {
-        content.value = { ...DEFAULT_CONTENT };
+      } catch {
+        content.value = JSON.parse(JSON.stringify(DEFAULT_CONTENT));
       }
     } else {
       content.value = JSON.parse(JSON.stringify(DEFAULT_CONTENT));
-      localStorage.setItem('wamani_content', JSON.stringify(DEFAULT_CONTENT));
+      safeWriteStorage('wamani_content', DEFAULT_CONTENT);
     }
 
     if (savedBookings) {
-      try {
-        const parsed = JSON.parse(savedBookings);
-        if (Array.isArray(parsed) && parsed.length > 0 && !parsed[0].buyOrder) {
-          bookings.value = [...DEFAULT_BOOKINGS];
-          localStorage.setItem('wamani_bookings', JSON.stringify(DEFAULT_BOOKINGS));
-        } else {
-          bookings.value = parsed;
-        }
-      } catch {
+      const parsed = safeReadStorage<any[]>('wamani_bookings', []);
+      if (Array.isArray(parsed) && parsed.length > 0 && !parsed[0].buyOrder) {
+        bookings.value = [...DEFAULT_BOOKINGS];
+        safeWriteStorage('wamani_bookings', DEFAULT_BOOKINGS);
+      } else if (Array.isArray(parsed)) {
+        bookings.value = parsed;
+      } else {
         bookings.value = [...DEFAULT_BOOKINGS];
       }
     } else {
       bookings.value = [...DEFAULT_BOOKINGS];
-      localStorage.setItem('wamani_bookings', JSON.stringify(DEFAULT_BOOKINGS));
+      safeWriteStorage('wamani_bookings', DEFAULT_BOOKINGS);
     }
-    
+
     if (savedDiscounts) {
-      discountCodes.value = JSON.parse(savedDiscounts);
+      const parsedDiscounts = safeReadStorage<unknown[]>('wamani_discounts', []);
+      const validDiscounts = Array.isArray(parsedDiscounts)
+        ? parsedDiscounts.map((d) => DiscountCodeSchema.safeParse(d)).filter((r) => r.success).map((r) => r.data)
+        : [];
+      discountCodes.value = validDiscounts.length > 0 ? validDiscounts : [...DEFAULT_DISCOUNT_CODES];
     } else {
       discountCodes.value = [...DEFAULT_DISCOUNT_CODES];
-      localStorage.setItem('wamani_discounts', JSON.stringify(DEFAULT_DISCOUNT_CODES));
+      safeWriteStorage('wamani_discounts', DEFAULT_DISCOUNT_CODES);
     }
-    
+
     const savedPackages = localStorage.getItem('wamani_packages');
     if (savedPackages) {
-      try {
-        const parsed = JSON.parse(savedPackages);
-        const hasObsolete = Array.isArray(parsed) && parsed.some(p => 
-          p.title?.toLowerCase().includes('volc') || 
-          p.title?.toLowerCase().includes('araucan') || 
-          p.title?.toLowerCase().includes('lacustre') ||
-          p.includedTourIds?.includes('1')
-        );
-        if (hasObsolete || savedCatalogVersion !== CATALOG_VERSION) {
-          tourPackages.value = [...DEFAULT_PACKAGES];
-          localStorage.setItem('wamani_packages', JSON.stringify(DEFAULT_PACKAGES));
-        } else {
-          tourPackages.value = parsed;
-        }
-      } catch {
+      const parsedPkgs = safeReadStorage<any[]>('wamani_packages', []);
+      const hasObsolete = Array.isArray(parsedPkgs) && parsedPkgs.some(p =>
+        p.title?.toLowerCase().includes('volc') ||
+        p.title?.toLowerCase().includes('araucan') ||
+        p.title?.toLowerCase().includes('lacustre') ||
+        p.includedTourIds?.includes('1')
+      );
+      if (hasObsolete || savedCatalogVersion !== CATALOG_VERSION) {
         tourPackages.value = [...DEFAULT_PACKAGES];
+        safeWriteStorage('wamani_packages', DEFAULT_PACKAGES);
+      } else {
+        const validPkgs: TourPackage[] = parsedPkgs.flatMap((p) => {
+          const res = TourPackageSchema.safeParse(p);
+          if (!res.success) return [];
+          const d = res.data;
+          return [{
+            id: d.id,
+            title: d.title,
+            description: d.description,
+            imageUrl: d.imageUrl,
+            includedTourIds: d.includedTourIds,
+            badgeText: d.badgeText,
+            originalPrice: d.originalPrice,
+            bundlePrice: d.bundlePrice,
+            isActive: d.isActive ?? d.active ?? true
+          }];
+        });
+        tourPackages.value = validPkgs.length > 0 ? validPkgs : [...DEFAULT_PACKAGES];
       }
     } else {
       tourPackages.value = [...DEFAULT_PACKAGES];
-      localStorage.setItem('wamani_packages', JSON.stringify(DEFAULT_PACKAGES));
+      safeWriteStorage('wamani_packages', DEFAULT_PACKAGES);
     }
 
     const savedGallery = localStorage.getItem('wamani_gallery');
@@ -812,8 +842,8 @@ export const useContentStore = defineStore('content', () => {
       // 2. Cargar experiencias desde Supabase
       const { data: expData, error: expError } = await supabase.from('experiences').select('*');
       if (!expError && expData && expData.length > 0) {
-        const cloudExperiences = expData
-          .map((e: any) => {
+        const cloudExperiences: Experience[] = expData
+          .map((e: any): Experience => {
             const backupExp = catalogBackupMap.get(e.id);
             const localExp = experiences.value.find(loc => loc.id === e.id);
 
@@ -848,6 +878,13 @@ export const useContentStore = defineStore('content', () => {
               ? backupExp.guarantees
               : (e.guarantees && Array.isArray(e.guarantees) && e.guarantees.length > 0 ? e.guarantees : []);
 
+            const cloudDiff = e.difficulty || backupExp?.difficulty || 'moderate';
+            const curatedMatch = mockExperiences.find(m => m.slug === e.slug || m.id === e.id);
+            const resolvedDifficulty =
+              cloudDiff === 'moderate' && curatedMatch && curatedMatch.difficulty !== 'moderate'
+                ? curatedMatch.difficulty
+                : cloudDiff;
+
             return {
               id: e.id,
               slug: e.slug,
@@ -857,10 +894,10 @@ export const useContentStore = defineStore('content', () => {
               description: e.description || backupExp?.description || '',
               destinationId: e.destination_id || backupExp?.destinationId || 'dest-cordillera-santiago',
               macroZone: e.macro_zone || backupExp?.macroZone || 'centro',
-              difficulty: e.difficulty || backupExp?.difficulty || 'moderate',
+              difficulty: resolvedDifficulty,
               pricing: {
                 basePrice: Number(e.base_price) || backupExp?.pricing?.basePrice || 50000,
-                currency: 'CLP'
+                currency: 'CLP' as const
               },
               duration: backupExp?.duration || (e.duration ? e.duration : { value: 8, unit: 'hours' }),
               languages: resolvedLanguages,
@@ -919,9 +956,166 @@ export const useContentStore = defineStore('content', () => {
         }
       }
 
-      // 2. Cargar reservas desde Supabase
-      const { data: bData, error: bError } = await supabase.from('bookings').select('*').order('created_at', { ascending: false });
-      if (!bError && bData && bData.length > 0) {
+      // 2. Cargar contenidos generales, cupones, paquetes y galería desde Supabase (bookings NO se cargan en público por privacidad)
+      const [scRes, galRes, discRes, pkgRes] = await Promise.all([
+        supabase.from('site_content').select('data').eq('key', 'main_content').maybeSingle(),
+        supabase.from('site_content').select('data').eq('key', 'gallery_images').maybeSingle(),
+        supabase.from('site_content').select('data').eq('key', 'discount_codes').maybeSingle(),
+        supabase.from('site_content').select('data').eq('key', 'tour_packages').maybeSingle()
+      ]);
+
+      const scData = scRes.data;
+      if (!scRes.error && scData?.data) {
+        const cloud = scData.data;
+        const cleanTransbank = {
+          environment: (cloud.gateway?.transbank?.environment === 'INTEGRATION' ? 'INTEGRATION' : 'PRODUCTION') as 'INTEGRATION' | 'PRODUCTION',
+          isEnabled: cloud.gateway?.transbank?.isEnabled ?? DEFAULT_CONTENT.gateway.transbank.isEnabled
+        };
+        const isLegacySouthText = (val?: string) =>
+          typeof val === 'string' && /(puc[oó]n|temuco|araucan[ií]a|villarrica|\bzco\b|\bpmc\b|sur de chile|geom[eé]tricas|huife)/i.test(val);
+
+        const cloudTransport = cloud.home?.transport || {};
+        const useDefaultTransport =
+          isLegacySouthText(cloudTransport.description) ||
+          (Array.isArray(cloudTransport.services) &&
+            cloudTransport.services.some((s: any) => isLegacySouthText(s?.badge) || isLegacySouthText(s?.description)));
+
+        const cloudContact = cloud.contact || {};
+        const sanitizedContact = {
+          ...DEFAULT_CONTENT.contact,
+          ...cloudContact,
+          email: cloudContact.email && cloudContact.email !== 'experiencewamani@gmail.com'
+            ? cloudContact.email
+            : DEFAULT_CONTENT.contact.email,
+          address: cloudContact.address && !isLegacySouthText(cloudContact.address)
+            ? cloudContact.address
+            : DEFAULT_CONTENT.contact.address
+        };
+
+        const cloudLegal = cloud.legal || {};
+        const sanitizedLegal = {
+          ...DEFAULT_CONTENT.legal,
+          ...cloudLegal,
+          businessName: cloudLegal.businessName && !/wamani experience spa/i.test(cloudLegal.businessName)
+            ? cloudLegal.businessName
+            : DEFAULT_CONTENT.legal.businessName,
+          addressLegal: cloudLegal.addressLegal && !/o'higgins 425/i.test(cloudLegal.addressLegal) && !isLegacySouthText(cloudLegal.addressLegal)
+            ? cloudLegal.addressLegal
+            : DEFAULT_CONTENT.legal.addressLegal,
+          city: cloudLegal.city && !isLegacySouthText(cloudLegal.city)
+            ? cloudLegal.city
+            : DEFAULT_CONTENT.legal.city,
+          region: cloudLegal.region && !isLegacySouthText(cloudLegal.region)
+            ? cloudLegal.region
+            : DEFAULT_CONTENT.legal.region,
+          supportEmail: cloudLegal.supportEmail && cloudLegal.supportEmail !== 'experiencewamani@gmail.com'
+            ? cloudLegal.supportEmail
+            : DEFAULT_CONTENT.legal.supportEmail
+        };
+
+        content.value = {
+          home: {
+            ...DEFAULT_CONTENT.home,
+            ...cloud.home,
+            destinations: {
+              ...DEFAULT_CONTENT.home.destinations,
+              ...(cloud.home?.destinations || {}),
+              description: isLegacySouthText(cloud.home?.destinations?.description)
+                ? DEFAULT_CONTENT.home.destinations.description
+                : (cloud.home?.destinations?.description || DEFAULT_CONTENT.home.destinations.description)
+            },
+            transport: useDefaultTransport
+              ? DEFAULT_TRANSPORT_SECTION
+              : {
+                  ...DEFAULT_CONTENT.home.transport,
+                  ...cloudTransport,
+                  services: (Array.isArray(cloudTransport.services) && cloudTransport.services.length > 0)
+                    ? cloudTransport.services
+                    : DEFAULT_TRANSPORT_SECTION.services
+                }
+          },
+          about: {
+            ...DEFAULT_CONTENT.about,
+            ...cloud.about,
+            historySubtitle: isLegacySouthText(cloud.about?.historySubtitle)
+              ? DEFAULT_CONTENT.about.historySubtitle
+              : (cloud.about?.historySubtitle || DEFAULT_CONTENT.about.historySubtitle),
+            historyText1: isLegacySouthText(cloud.about?.historyText1)
+              ? DEFAULT_CONTENT.about.historyText1
+              : (cloud.about?.historyText1 || DEFAULT_CONTENT.about.historyText1),
+            historyImage: cloud.about?.historyImage || DEFAULT_CONTENT.about.historyImage,
+            heroImage: cloud.about?.heroImage || DEFAULT_CONTENT.about.heroImage,
+            accreditations: { ...DEFAULT_CONTENT.about.accreditations, ...cloud.about?.accreditations },
+            advisorsTitle: (cloud.about?.advisorsTitle && cloud.about.advisorsTitle !== 'Nuestros Guías & Equipo')
+              ? cloud.about.advisorsTitle
+              : DEFAULT_CONTENT.about.advisorsTitle,
+            advisorsSubtitle: (cloud.about?.advisorsSubtitle && !cloud.about.advisorsSubtitle.includes('SERNATUR'))
+              ? cloud.about.advisorsSubtitle
+              : DEFAULT_CONTENT.about.advisorsSubtitle,
+            advisors: (Array.isArray(cloud.about?.advisors) && cloud.about.advisors.length > 0)
+              ? cloud.about.advisors.map((adv: any, idx: number) => ({
+                  ...adv,
+                  bio: isLegacySouthText(adv?.bio) && DEFAULT_CONTENT.about.advisors[idx]
+                    ? DEFAULT_CONTENT.about.advisors[idx].bio
+                    : adv.bio
+                }))
+              : (content.value.about?.advisors || DEFAULT_CONTENT.about.advisors)
+          },
+          contact: sanitizedContact,
+          legal: sanitizedLegal,
+          gateway: {
+            transbank: cleanTransbank,
+            bankTransfer: { ...DEFAULT_CONTENT.gateway.bankTransfer, ...cloud.gateway?.bankTransfer },
+            emailNotifications: { ...DEFAULT_CONTENT.gateway.emailNotifications, ...cloud.gateway?.emailNotifications }
+          }
+        };
+      }
+
+      if (!galRes.error && Array.isArray(galRes.data?.data) && galRes.data.data.length > 0) {
+        galleryImages.value = galRes.data.data;
+        try {
+          localStorage.setItem('wamani_gallery', JSON.stringify(galleryImages.value));
+        } catch (e) {
+          console.warn('Storage quota gallery notice:', e);
+        }
+      }
+
+      if (!discRes.error && Array.isArray(discRes.data?.data)) {
+        discountCodes.value = discRes.data.data;
+        try {
+          localStorage.setItem('wamani_discounts', JSON.stringify(discountCodes.value));
+        } catch {}
+      }
+
+      if (!pkgRes.error && Array.isArray(pkgRes.data?.data) && pkgRes.data.data.length > 0) {
+        tourPackages.value = pkgRes.data.data;
+        try {
+          localStorage.setItem('wamani_packages', JSON.stringify(tourPackages.value));
+        } catch {}
+      }
+    } catch (e) {
+      console.warn('Nota: Supabase offline o no alcanzable, usando caché local:', e);
+    } finally {
+      isLoading.value = false;
+    }
+  };
+
+  // Carga exclusiva de reservas para sesión administrativa autenticada
+  const fetchAdminBookings = async (): Promise<{ ok: boolean; error?: string }> => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, error: 'Supabase no configurado' };
+    }
+    try {
+      const { data: bData, error: bError } = await supabase
+        .from('bookings')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (bError) {
+        return { ok: false, error: bError.message };
+      }
+
+      if (Array.isArray(bData)) {
         bookings.value = bData.map((b: any) => ({
           id: b.id,
           buyOrder: b.buy_order,
@@ -945,101 +1139,65 @@ export const useContentStore = defineStore('content', () => {
           paymentMethod: b.payment_method,
           authorizationCode: b.authorization_code,
           cardLast4: b.card_last4,
+          paymentTypeCode: b.payment_type_code,
+          installmentsNumber: b.installments_number,
+          transactionDate: b.transaction_date,
+          transbankToken: b.transbank_token,
           notes: b.notes,
+          passengers: Array.isArray(b.passengers) ? b.passengers : [],
           createdAt: b.created_at
         }));
       }
-
-      // 3. Cargar contenidos generales y galería desde Supabase
-      const { data: scData, error: scError } = await supabase.from('site_content').select('data').eq('key', 'main_content').single();
-      if (!scError && scData?.data) {
-        const cloud = scData.data;
-        content.value = {
-          home: {
-            ...DEFAULT_CONTENT.home,
-            ...cloud.home,
-            transport: {
-              ...DEFAULT_CONTENT.home.transport,
-              ...(cloud.home?.transport || {}),
-              services: (Array.isArray(cloud.home?.transport?.services) && cloud.home.transport.services.length > 0)
-                ? cloud.home.transport.services
-                : DEFAULT_TRANSPORT_SECTION.services
-            }
-          },
-          about: {
-            ...DEFAULT_CONTENT.about,
-            ...cloud.about,
-            historyImage: cloud.about?.historyImage || DEFAULT_CONTENT.about.historyImage,
-            heroImage: cloud.about?.heroImage || DEFAULT_CONTENT.about.heroImage,
-            accreditations: { ...DEFAULT_CONTENT.about.accreditations, ...cloud.about?.accreditations },
-            advisorsTitle: (cloud.about?.advisorsTitle && cloud.about.advisorsTitle !== 'Nuestros Guías & Equipo')
-              ? cloud.about.advisorsTitle
-              : DEFAULT_CONTENT.about.advisorsTitle,
-            advisorsSubtitle: (cloud.about?.advisorsSubtitle && !cloud.about.advisorsSubtitle.includes('SERNATUR'))
-              ? cloud.about.advisorsSubtitle
-              : DEFAULT_CONTENT.about.advisorsSubtitle,
-            advisors: (Array.isArray(cloud.about?.advisors) && cloud.about.advisors.length > 0)
-              ? cloud.about.advisors
-              : (content.value.about?.advisors || DEFAULT_CONTENT.about.advisors)
-          },
-          contact: { ...DEFAULT_CONTENT.contact, ...cloud.contact },
-          legal: { ...DEFAULT_CONTENT.legal, ...cloud.legal },
-          gateway: {
-            transbank: { ...DEFAULT_CONTENT.gateway.transbank, ...cloud.gateway?.transbank },
-            bankTransfer: { ...DEFAULT_CONTENT.gateway.bankTransfer, ...cloud.gateway?.bankTransfer },
-            emailNotifications: { ...DEFAULT_CONTENT.gateway.emailNotifications, ...cloud.gateway?.emailNotifications }
-          }
-        };
-      }
-
-      // 4. Cargar galería fotográfica desde Supabase
-      const { data: galData } = await supabase.from('site_content').select('data').eq('key', 'gallery_images').single();
-      if (galData?.data && Array.isArray(galData.data) && galData.data.length > 0) {
-        galleryImages.value = galData.data;
-        try {
-          localStorage.setItem('wamani_gallery', JSON.stringify(galleryImages.value));
-        } catch (e) {
-          console.warn('Storage quota gallery notice:', e);
-        }
-      }
-    } catch (e) {
-      console.warn('Nota: Supabase offline o no alcanzable, usando caché local:', e);
-    } finally {
-      isLoading.value = false;
+      return { ok: true };
+    } catch (e: any) {
+      return { ok: false, error: e?.message || 'Error al cargar reservas' };
     }
   };
 
   loadFromStorage();
   syncFromSupabase();
 
-  // Guardar en Storage y Nube con persistencia garantizada
-  const persist = async () => {
-    try {
-      localStorage.setItem('wamani_experiences', JSON.stringify(experiences.value));
-      localStorage.setItem('wamani_content', JSON.stringify(content.value));
-      localStorage.setItem('wamani_bookings', JSON.stringify(bookings.value));
-      localStorage.setItem('wamani_discounts', JSON.stringify(discountCodes.value));
-      localStorage.setItem('wamani_packages', JSON.stringify(tourPackages.value));
-      localStorage.setItem('wamani_gallery', JSON.stringify(galleryImages.value));
-    } catch (storageErr) {
-      console.warn('Aviso: Cuota de localStorage alcanzada, sincronizando directamente con Supabase:', storageErr);
-    }
+  // Guardar en Storage y Nube con persistencia garantizada y reporte real de errores
+  const persist = async (): Promise<{ ok: boolean; error?: string }> => {
+    const sanitizedContent: SectionContent = {
+      ...content.value,
+      gateway: {
+        ...content.value.gateway,
+        transbank: {
+          environment: content.value.gateway.transbank.environment,
+          isEnabled: content.value.gateway.transbank.isEnabled
+        }
+      }
+    };
 
-    // Si Supabase está configurado, guardar también en la nube
+    safeWriteStorage('wamani_experiences', experiences.value);
+    safeWriteStorage('wamani_content', sanitizedContent);
+    safeWriteStorage('wamani_bookings', bookings.value);
+    safeWriteStorage('wamani_discounts', discountCodes.value);
+    safeWriteStorage('wamani_packages', tourPackages.value);
+    safeWriteStorage('wamani_gallery', galleryImages.value);
+
     if (isSupabaseConfigured && supabase) {
       try {
-        const [r1, r2, r3] = await Promise.all([
-          supabase.from('site_content').upsert({ key: 'main_content', data: content.value }, { onConflict: 'key' }),
+        const results = await Promise.all([
+          supabase.from('site_content').upsert({ key: 'main_content', data: sanitizedContent }, { onConflict: 'key' }),
           supabase.from('site_content').upsert({ key: 'experiences_catalog', data: experiences.value }, { onConflict: 'key' }),
-          supabase.from('site_content').upsert({ key: 'gallery_images', data: galleryImages.value }, { onConflict: 'key' })
+          supabase.from('site_content').upsert({ key: 'gallery_images', data: galleryImages.value }, { onConflict: 'key' }),
+          supabase.from('site_content').upsert({ key: 'discount_codes', data: discountCodes.value }, { onConflict: 'key' }),
+          supabase.from('site_content').upsert({ key: 'tour_packages', data: tourPackages.value }, { onConflict: 'key' })
         ]);
-        if (r1.error) console.error('Error al guardar main_content en Supabase:', r1.error);
-        if (r2.error) console.error('Error al guardar experiences_catalog en Supabase:', r2.error);
-        if (r3.error) console.error('Error al guardar gallery_images en Supabase:', r3.error);
-      } catch (e) {
+        const firstErr = results.find(r => r.error)?.error;
+        if (firstErr) {
+          console.error('Error al sincronizar site_content en Supabase:', firstErr);
+          return { ok: false, error: firstErr.message };
+        }
+        return { ok: true };
+      } catch (e: any) {
         console.warn('Error al sincronizar contenidos con Supabase:', e);
+        return { ok: false, error: e?.message || 'Error de red al guardar en Supabase' };
       }
     }
+    return { ok: true };
   };
 
   // Helpers for Supabase mapping (sólo columnas soportadas por public.experiences)
@@ -1224,6 +1382,7 @@ export const useContentStore = defineStore('content', () => {
           payment_method: newBooking.paymentMethod || 'webpay',
           authorization_code: newBooking.authorizationCode || null,
           card_last4: newBooking.cardLast4 || null,
+          passengers: newBooking.passengers || [],
           notes: fullNotesCombined || null
         });
         if (error) console.warn('Supabase booking insert notice:', error);
@@ -1235,39 +1394,42 @@ export const useContentStore = defineStore('content', () => {
     return newBooking;
   };
 
-  const updateBookingStatus = async (id: string, status: 'pending' | 'confirmed' | 'cancelled') => {
+  const updateBookingStatus = async (id: string, status: 'pending' | 'confirmed' | 'cancelled'): Promise<{ ok: boolean; error?: string }> => {
     const booking = bookings.value.find(b => b.id === id);
-    if (booking) {
-      booking.status = status;
-      await persist();
+    if (!booking) return { ok: false, error: 'Reserva no encontrada' };
 
-      if (isSupabaseConfigured && supabase) {
-        supabase.from('bookings').update({ status }).eq('id', id).then(({ error }) => {
-          if (error) console.warn('Supabase booking update status notice:', error);
-        });
+    const previousStatus = booking.status;
+    booking.status = status;
+
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('bookings').update({ status }).eq('id', id);
+      if (error) {
+        booking.status = previousStatus;
+        return { ok: false, error: error.message };
       }
-
-      return true;
     }
-    return false;
+
+    await persist();
+    return { ok: true };
   };
 
-  const deleteBooking = async (id: string) => {
+  const deleteBooking = async (id: string): Promise<{ ok: boolean; error?: string }> => {
     const index = bookings.value.findIndex(b => b.id === id);
-    if (index !== -1) {
-      const removedId = bookings.value[index].id;
-      bookings.value.splice(index, 1);
-      await persist();
+    if (index === -1) return { ok: false, error: 'Reserva no encontrada' };
 
-      if (isSupabaseConfigured && supabase) {
-        supabase.from('bookings').delete().eq('id', removedId).then(({ error }) => {
-          if (error) console.warn('Supabase booking delete notice:', error);
-        });
+    const removed = bookings.value[index];
+    bookings.value.splice(index, 1);
+
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('bookings').delete().eq('id', removed.id);
+      if (error) {
+        bookings.value.splice(index, 0, removed);
+        return { ok: false, error: error.message };
       }
-
-      return true;
     }
-    return false;
+
+    await persist();
+    return { ok: true };
   };
 
   // Actualizar Secciones
@@ -1357,27 +1519,23 @@ export const useContentStore = defineStore('content', () => {
 
   // CRUD de Transporte Exclusivo & Traslados
   const updateTransportHeader = async (header: { badge: string; title: string; description: string }) => {
-    if (!content.value.home.transport) {
-      content.value.home.transport = JSON.parse(JSON.stringify(DEFAULT_TRANSPORT_SECTION));
-    }
-    content.value.home.transport.badge = header.badge;
-    content.value.home.transport.title = header.title;
-    content.value.home.transport.description = header.description;
+    const transport = content.value.home.transport ?? (content.value.home.transport = JSON.parse(JSON.stringify(DEFAULT_TRANSPORT_SECTION)));
+    transport.badge = header.badge;
+    transport.title = header.title;
+    transport.description = header.description;
     await persist();
   };
 
   const saveTransportService = async (service: TransportServiceCard) => {
-    if (!content.value.home.transport) {
-      content.value.home.transport = JSON.parse(JSON.stringify(DEFAULT_TRANSPORT_SECTION));
-    }
-    const list = [...(content.value.home.transport.services || [])];
+    const transport = content.value.home.transport ?? (content.value.home.transport = JSON.parse(JSON.stringify(DEFAULT_TRANSPORT_SECTION)));
+    const list = [...(transport.services || [])];
     const idx = list.findIndex(s => s.id === service.id);
     if (idx >= 0) {
       list[idx] = { ...service };
     } else {
       list.push({ ...service, id: service.id || `trans-${Date.now()}` });
     }
-    content.value.home.transport.services = list;
+    transport.services = list;
     await persist();
   };
 
@@ -1407,6 +1565,7 @@ export const useContentStore = defineStore('content', () => {
     toggleDarkMode,
     persist,
     syncFromSupabase,
+    fetchAdminBookings,
     addExperience,
     updateExperience,
     deleteExperience,

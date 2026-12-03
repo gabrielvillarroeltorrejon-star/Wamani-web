@@ -1,19 +1,17 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useContentStore, type ServiceItem } from '@/shared/stores/contentStore';
-import { useCartStore } from '@/shared/stores/cartStore';
 import { DESTINATIONS_MAP, formatLanguages } from '@/shared/lib/formatters';
 import type { Experience } from '@/entities/experience/model/schemas';
 import WCard from '@/shared/ui/WCard.vue';
-import WButton from '@/shared/ui/WButton.vue';
 import ExperienceModal from '@/widgets/experience-modal/ExperienceModal.vue';
 import HomePackages from '@/widgets/home-packages/HomePackages.vue';
+import ServiceDetailModal from '@/widgets/service-modal/ServiceDetailModal.vue';
 
 const route = useRoute();
 const router = useRouter();
 const contentStore = useContentStore();
-const cartStore = useCartStore();
 
 // Fechas por defecto
 const todayDate = new Date().toISOString().split('T')[0];
@@ -115,7 +113,7 @@ const destinationsMeta: DestinationMeta[] = [
     subtitle: 'Patrimonio colonial, arquitectura contemporánea y miradores',
     zone: 'Valle Central',
     zoneId: 'centro',
-    coverImage: 'https://images.unsplash.com/photo-1578852612716-854e527abf50?auto=format&fit=crop&w=1200&q=80',
+    coverImage: 'https://images.unsplash.com/photo-1477959858617-67f30bc75b82?auto=format&fit=crop&w=1200&q=80',
     description: 'La vibrante capital chilena en toda su dimensión. Recorridos a pie por su casco fundacional, el Palacio de La Moneda, paseos en bus de dos pisos Hop-on Hop-off, vuelos en helicóptero y el icónico Templo Bahá’í con vista panorámica a la cordillera.',
     highlights: ['Palacio de La Moneda y Cerro Santa Lucía', 'Bus Hop-On Hop-Off', 'Sobrevuelo en Helicóptero', 'Templo Bahá’í & Cousiño Macul'],
     climate: 'Mediterráneo templado cálido',
@@ -151,8 +149,6 @@ const activeSubnav = ref('catalogo');
 
 // Modal Detalle y Reserva de Tour
 const selectedExperience = ref<Experience | null>(null);
-const modalDate = ref(defaultNextDay);
-const modalPax = ref(1);
 
 // Modal de Información de Servicio
 const selectedService = ref<ServiceItem | null>(null);
@@ -166,12 +162,6 @@ const closeServiceModal = () => {
   selectedService.value = null;
   document.body.style.overflow = '';
 };
-
-// Ciudades únicas
-const cities = computed(() => {
-  const allDestinations = contentStore.experiences.map(e => e.destinationId);
-  return [...new Set(allDestinations)];
-});
 
 const getCityName = (id: string) => {
   const found = destinationsMeta.find(d => d.id === id);
@@ -230,11 +220,17 @@ const filteredExperiences = computed(() => {
     // 5. Filtro por modalidad de servicio
     let matchesModality = true;
     if (selectedModality.value === 'privadas') {
-      matchesModality = exp.categories.some(c => c.toLowerCase().includes('privad')) || exp.tags.some(t => t.toLowerCase().includes('privad'));
+      matchesModality = Boolean(exp.pricing?.privateTourPrice) ||
+        exp.categories.some(c => /privad|premium|exclusiv|vip/i.test(c)) ||
+        exp.tags.some(t => /privad|vip|helic|premium|noche|nocturno|sunset/i.test(t));
     } else if (selectedModality.value === 'grupales') {
-      matchesModality = !exp.tags.some(t => t.toLowerCase().includes('privad'));
+      matchesModality = (exp.capacity?.max ?? 12) >= 6 &&
+        !exp.tags.some(t => /helic|privad/i.test(t));
+    } else if (selectedModality.value === 'medida') {
+      matchesModality = exp.categories.some(c => /cultura|vino|aventura|ciudad/i.test(c));
     } else if (selectedModality.value === 'transporte') {
-      matchesModality = exp.tags.some(t => t.toLowerCase().includes('transfer') || t.toLowerCase().includes('transporte'));
+      matchesModality = exp.tags.some(t => /transfer|transporte|hop-on|bus/i.test(t)) ||
+        exp.categories.some(c => /transporte|ciudad/i.test(c));
     }
 
     return matchesSearch && matchesDiff && matchesCity && matchesZone && matchesModality;
@@ -283,18 +279,6 @@ const hasActiveFilters = computed(() => {
     selectedModality.value !== 'all';
 });
 
-// Modal de Expedición
-const openModal = (exp: Experience) => {
-  if (window.innerWidth < 768) {
-    router.push({ path: `/experiencias/${exp.slug}` });
-    return;
-  }
-  selectedExperience.value = exp;
-  modalDate.value = searchDate.value || defaultNextDay;
-  modalPax.value = searchPax.value || 1;
-  document.body.style.overflow = 'hidden';
-};
-
 const closeModal = () => {
   selectedExperience.value = null;
   document.body.style.overflow = '';
@@ -323,6 +307,8 @@ const scrollToHash = () => {
   }
 };
 
+let sectionObserver: IntersectionObserver | null = null;
+
 onMounted(() => {
   if (route.query.q) searchQuery.value = route.query.q as string;
   if (route.query.date) searchDate.value = route.query.date as string;
@@ -346,7 +332,7 @@ onMounted(() => {
 
   // Observer de secciones para sincronizar la píldora activa con el scroll
   if (typeof IntersectionObserver !== 'undefined') {
-    const observer = new IntersectionObserver((entries) => {
+    sectionObserver = new IntersectionObserver((entries) => {
       entries.forEach(entry => {
         if (entry.isIntersecting && entry.intersectionRatio >= 0.2) {
           activeSubnav.value = entry.target.id;
@@ -356,8 +342,21 @@ onMounted(() => {
 
     subnavSections.forEach(s => {
       const el = document.getElementById(s.id);
-      if (el) observer.observe(el);
+      if (el) sectionObserver?.observe(el);
     });
+  }
+});
+
+onUnmounted(() => {
+  sectionObserver?.disconnect();
+  sectionObserver = null;
+});
+
+const getExperienceRoute = (slug: string) => ({
+  path: `/experiencias/${slug}`,
+  query: {
+    ...(searchDate.value ? { date: searchDate.value } : {}),
+    ...(searchPax.value > 1 ? { pax: String(searchPax.value) } : {})
   }
 });
 
@@ -387,7 +386,7 @@ watch(() => route.query, (newQ) => {
           Expediciones, Destinos & Servicios
         </h1>
         <p class="lead fw-medium text-white mb-4" style="text-shadow: 0 2px 10px rgba(0,0,0,0.85); font-size: 1.18rem; line-height: 1.6;">
-          Descubre Chile de norte a sur. Selecciona tu territorio, elige tu formato de viaje (grupal, privado o a medida) y cotiza tu aventura en vivo con guías certificados y logística integral.
+          Descubre Santiago, la Cordillera de los Andes y la costa central. Selecciona tu territorio, elige tu formato de viaje (grupal, privado o a medida) y cotiza tu aventura en vivo con guías certificados y logística integral.
         </p>
 
         <!-- Sub-navegación rápida interna estilo píldoras macrozona -->
@@ -447,7 +446,7 @@ watch(() => route.query, (newQ) => {
               :class="{ 'destination-active': selectedCity === dest.id }"
               @click="selectDestination(dest.id)"
             >
-              <img :src="dest.coverImage" :alt="dest.name" class="destination-bg-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
+              <img :src="dest.coverImage" :alt="dest.name" width="400" height="220" loading="lazy" @error="($event.target as HTMLImageElement).src = '/hero-poster.jpg'" class="destination-bg-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
               <div class="destination-pill-overlay position-absolute top-0 start-0 w-100 h-100"></div>
               
               <div class="position-relative z-2">
@@ -456,7 +455,7 @@ watch(() => route.query, (newQ) => {
                 </span>
                 <h3 class="h6 fw-bold mb-1 text-white">{{ dest.name }}</h3>
                 <span class="small opacity-85 d-block" style="font-size: 0.75rem;">
-                  <i class="bi bi-compass me-1 text-accent"></i>{{ getExperienceCountByCity(dest.id) }} expediciones
+                  <i class="bi bi-compass me-1 text-accent" aria-hidden="true"></i>{{ getExperienceCountByCity(dest.id) === 1 ? '1 expedición' : `${getExperienceCountByCity(dest.id)} expediciones` }}
                 </span>
               </div>
             </div>
@@ -545,23 +544,23 @@ watch(() => route.query, (newQ) => {
           <div class="row g-3 align-items-center">
             
             <!-- 1. Input de Búsqueda -->
-            <div class="col-12 col-md-4">
+            <div class="col-12" :class="hasActiveFilters ? 'col-lg-3' : 'col-lg-4'">
               <div class="input-icon-wrapper position-relative">
-                <i class="bi bi-search search-icon" style="color: #E7DCC3 !important;"></i>
+                <i class="bi bi-search search-icon" style="color: #E7DCC3 !important;" aria-hidden="true"></i>
                 <input 
                   v-model="searchQuery" 
                   type="search" 
                   class="form-control custom-search-input text-white fw-medium" 
-                  placeholder="Tour, volcán o actividad..."
-                  aria-label="Buscar tour, volcán o actividad"
+                  placeholder="Tour, destino o actividad..."
+                  aria-label="Buscar tour, destino o actividad"
                 >
               </div>
             </div>
 
             <!-- 2. Selector de Fecha de Viaje -->
-            <div class="col-12 col-sm-6 col-md-3">
+            <div class="col-12 col-sm-6 col-lg-2">
               <div class="input-icon-wrapper position-relative">
-                <i class="bi bi-calendar3 select-icon" style="color: #E7DCC3 !important;"></i>
+                <i class="bi bi-calendar3 select-icon" style="color: #E7DCC3 !important;" aria-hidden="true"></i>
                 <input 
                   v-model="searchDate" 
                   type="date" 
@@ -574,9 +573,9 @@ watch(() => route.query, (newQ) => {
             </div>
 
             <!-- 3. Selector de Pasajeros -->
-            <div class="col-12 col-sm-6 col-md-2">
+            <div class="col-12 col-sm-6 col-lg-3">
               <div class="input-icon-wrapper position-relative">
-                <i class="bi bi-people-fill select-icon" style="color: #E7DCC3 !important;"></i>
+                <i class="bi bi-people-fill select-icon" style="color: #E7DCC3 !important;" aria-hidden="true"></i>
                 <select v-model="searchPax" class="form-select custom-select-input text-white fw-medium" aria-label="Número de personas">
                   <option :value="1">1 Persona</option>
                   <option :value="2">2 Personas</option>
@@ -591,9 +590,9 @@ watch(() => route.query, (newQ) => {
             </div>
 
             <!-- 4. Selector de Dificultad -->
-            <div class="col-12 col-sm-6" :class="hasActiveFilters ? 'col-md-2' : 'col-md-3'">
+            <div class="col-12 col-sm-6 col-lg-3">
               <div class="input-icon-wrapper position-relative">
-                <i class="bi bi-speedometer2 select-icon" style="color: #E7DCC3 !important;"></i>
+                <i class="bi bi-speedometer2 select-icon" style="color: #E7DCC3 !important;" aria-hidden="true"></i>
                 <select v-model="selectedDifficulty" class="form-select custom-select-input text-white fw-medium" aria-label="Nivel de exigencia">
                   <option value="">Cualquier dificultad</option>
                   <option value="easy">Fácil / Familiar</option>
@@ -604,14 +603,16 @@ watch(() => route.query, (newQ) => {
             </div>
 
             <!-- Botón Limpiar Filtros -->
-            <div class="col-12 col-md-1 d-flex align-items-center justify-content-center" v-if="hasActiveFilters">
+            <div class="col-12 col-lg-1 d-flex align-items-center justify-content-center" v-if="hasActiveFilters">
               <button 
+                type="button"
                 class="btn btn-outline-light btn-sm rounded-circle p-2 d-flex align-items-center justify-content-center fw-bold" 
                 @click="resetFilters" 
+                aria-label="Limpiar todos los filtros"
                 title="Limpiar todos los filtros"
-                style="width: 42px; height: 42px;"
+                style="width: 44px; height: 44px;"
               >
-                <i class="bi bi-x-lg"></i>
+                <i class="bi bi-x-lg" aria-hidden="true"></i>
               </button>
             </div>
 
@@ -620,7 +621,7 @@ watch(() => route.query, (newQ) => {
           <!-- Contador de Resultados & Configuración de Viaje -->
           <div class="d-flex flex-wrap justify-content-between align-items-center mt-3 pt-3 border-top border-light border-opacity-25 px-1 gap-2">
             <span class="small text-white fw-semibold">
-              <i class="bi bi-compass me-1 text-accent" style="color: #E7DCC3 !important;"></i> Mostrando <strong class="text-white fw-bold">{{ filteredExperiences.length }}</strong> expediciones disponibles
+              <i class="bi bi-compass me-1 text-accent" style="color: #E7DCC3 !important;" aria-hidden="true"></i> Mostrando <strong class="text-white fw-bold">{{ filteredExperiences.length }}</strong> {{ filteredExperiences.length === 1 ? 'expedición disponible' : 'expediciones disponibles' }}
             </span>
             <div class="d-flex align-items-center gap-2">
               <span class="badge bg-dark bg-opacity-75 text-white border border-secondary border-opacity-50 small px-3 py-1 fw-bold">
@@ -637,12 +638,20 @@ watch(() => route.query, (newQ) => {
       <!-- GRID DE TARJETAS DE EXPEDICIÓN -->
       <div class="row g-4 mb-5">
         <div v-for="exp in filteredExperiences" :key="exp.id" class="col-md-6 col-lg-4">
-          <WCard no-padding class="h-100 cursor-pointer catalog-card border-0" @click="router.push(`/experiencias/${exp.slug}`)">
+          <WCard
+            no-padding
+            class="h-100 cursor-pointer catalog-card border-0"
+            tabindex="0"
+            role="link"
+            :aria-label="`Ver tour ${exp.title}`"
+            @click="router.push(getExperienceRoute(exp.slug))"
+            @keydown.enter.prevent="router.push(getExperienceRoute(exp.slug))"
+          >
             <div class="position-relative overflow-hidden card-img-wrapper">
-              <img :src="exp.coverImage.url" :alt="exp.coverImage.alt" width="400" height="220" loading="lazy" class="w-100 object-fit-cover transition-transform" style="height: 220px;">
+              <img :src="exp.coverImage.url" :alt="exp.coverImage.alt || exp.title" width="400" height="220" loading="lazy" decoding="async" @error="($event.target as HTMLImageElement).src = '/hero-poster.jpg'" class="w-100 object-fit-cover transition-transform" style="height: 220px;">
               <div class="card-image-overlay"></div>
-              <span class="badge bg-dark bg-opacity-85 text-accent position-absolute top-0 start-0 m-3 px-3 py-2 text-uppercase tracking-wide fw-bold border border-secondary border-opacity-40" style="font-size: 0.72rem; color: #E7DCC3 !important;">
-                <i class="bi bi-geo-alt-fill me-1"></i>{{ getCityName(exp.destinationId) }}
+              <span class="badge bg-dark bg-opacity-75 text-accent position-absolute top-0 start-0 m-3 px-3 py-2 text-uppercase tracking-wide fw-bold border border-secondary border-opacity-25" style="font-size: 0.72rem; color: #E7DCC3 !important;">
+                <i class="bi bi-geo-alt-fill me-1" aria-hidden="true"></i>{{ getCityName(exp.destinationId) }}
               </span>
               <span v-if="exp.difficulty" class="badge bg-dark bg-opacity-75 text-white position-absolute top-0 end-0 m-3 px-2 py-1 text-uppercase fw-semibold" style="font-size: 0.68rem;">
                 {{ exp.difficulty === 'hard' ? 'Alta Exigencia' : exp.difficulty === 'moderate' ? 'Moderada' : 'Fácil' }}
@@ -654,8 +663,8 @@ watch(() => route.query, (newQ) => {
                   <p class="small text-accent mb-0 text-uppercase fw-bold" style="color: #147E79 !important; font-size: 0.78rem; letter-spacing: 0.08em;">
                     {{ exp.tags && exp.tags.length ? exp.tags[0] : 'EXPERIENCIA' }}
                   </p>
-                  <span v-if="exp.languages && exp.languages.length" class="small fw-semibold opacity-85 d-inline-flex align-items-center" style="color: #147E79 !important; font-size: 0.74rem;">
-                    <i class="bi bi-translate me-1"></i>{{ formatLanguages(exp.languages) }}
+                  <span v-if="exp.languages && exp.languages.length" class="small fw-semibold opacity-75 d-inline-flex align-items-center" style="color: #147E79 !important; font-size: 0.74rem;">
+                    <i class="bi bi-translate me-1" aria-hidden="true"></i>{{ formatLanguages(exp.languages) }}
                   </span>
                 </div>
                 <h3 class="h5 fw-bold mb-2" style="font-size: 1.25rem; color: #1C1C1E !important; font-family: 'Montserrat', sans-serif !important;">
@@ -676,12 +685,12 @@ watch(() => route.query, (newQ) => {
                   </span>
                 </div>
                 <router-link 
-                  :to="`/experiencias/${exp.slug}`" 
-                  class="btn btn-sm btn-tour-beige px-3 py-2 fw-bold rounded-pill shadow-sm d-inline-flex align-items-center gap-1.5 transition-all"
+                  :to="getExperienceRoute(exp.slug)" 
+                  class="btn btn-sm btn-tour-beige px-3 py-2 fw-bold rounded-pill shadow-sm d-inline-flex align-items-center gap-1 transition-all"
                   @click.stop
                 >
                   <span>Ver Tour</span>
-                  <i class="bi bi-arrow-right"></i>
+                  <i class="bi bi-arrow-right" aria-hidden="true"></i>
                 </router-link>
               </div>
             </div>
@@ -690,8 +699,8 @@ watch(() => route.query, (newQ) => {
         
         <!-- Estado Vacío -->
         <div v-if="filteredExperiences.length === 0" class="col-12 text-center py-5 text-white fw-bold bg-dark bg-opacity-25 rounded-4 p-5">
-          <i class="bi bi-search fs-1 d-block mb-3" style="color: #E7DCC3;"></i>
-          <h4 class="h5 text-white mb-2">No se encontraron expediciones con los filtros actuales</h4>
+          <i class="bi bi-search fs-1 d-block mb-3" style="color: #E7DCC3;" aria-hidden="true"></i>
+          <h3 class="h5 text-white mb-2">No se encontraron expediciones con los filtros actuales</h3>
           <p class="small text-white opacity-75 mb-3">Intenta cambiar la macrozona, destino o limpiar los criterios de búsqueda.</p>
           <button class="btn btn-sm px-4 py-2 fw-bold rounded-pill" style="background-color: #E7DCC3; color: #0D5B57;" @click="resetFilters">
             Restablecer Filtros
@@ -811,101 +820,12 @@ watch(() => route.query, (newQ) => {
       </div>
     </section>
 
-    <!-- MODAL DETALLE DE SERVICIO FLOTANTE CON SCROLL INTERNO -->
-    <Teleport to="body">
-      <Transition name="fade">
-        <div 
-          v-if="selectedService" 
-          class="service-modal-backdrop" 
-          @click="closeServiceModal"
-        >
-          <div 
-            class="service-floating-card text-white shadow-2xl" 
-            @click.stop
-          >
-            <!-- Botón Cerrar Flotante Fijo -->
-            <button 
-              @click="closeServiceModal" 
-              class="btn-close-floating shadow-sm" 
-              aria-label="Cerrar modal"
-            >
-              <i class="bi bi-x-lg"></i>
-            </button>
-
-            <!-- Cabecera Visual Fija -->
-            <div class="card-fixed-header position-relative overflow-hidden">
-              <img :src="selectedService.coverImage" :alt="selectedService.title" class="w-100 h-100 object-fit-cover scale-in-anim">
-              <div class="header-overlay position-absolute top-0 start-0 w-100 h-100"></div>
-              <div class="position-absolute bottom-0 start-0 p-3 p-sm-4 w-100 pe-5 z-2">
-                <span class="font-sans text-uppercase tracking-wider small mb-1 d-block fw-bold text-accent" style="color: #E7DCC3 !important; font-size: 0.74rem;">
-                  {{ selectedService.subtitle }}
-                </span>
-                <h3 class="font-brush fs-2 mb-0 text-white text-shadow lh-1" style="font-family: 'Caveat', cursive !important;">
-                  {{ selectedService.title }}
-                </h3>
-              </div>
-            </div>
-
-            <!-- Cuerpo Desplazable con Scroll Interno -->
-            <div class="card-scrollable-body p-3 p-sm-4 custom-scrollbar">
-              <div class="mb-3">
-                <h4 class="h6 text-uppercase fw-bold text-white mb-2 d-flex align-items-center gap-2" style="letter-spacing: 0.08em; color: #E7DCC3 !important;">
-                  <i class="bi bi-compass"></i> La Experiencia
-                </h4>
-                <p v-for="(parrafo, idx) in selectedService.description" :key="idx" class="font-sans text-white opacity-95 lh-base mb-2 text-justify" style="font-size: 0.92rem;">
-                  {{ parrafo }}
-                </p>
-                <div v-if="selectedService.targetAudience" class="p-3 rounded-3 border-start border-3 mt-3 shadow-sm" style="background-color: #0D5B57 !important; border-color: #E7DCC3 !important;">
-                  <span class="font-sans text-uppercase tracking-wide small mb-1 fw-bold d-block" style="color: #E7DCC3 !important; font-size: 0.72rem;">Dirigido a:</span>
-                  <p class="font-sans mb-0 text-white opacity-90 small" style="font-size: 0.85rem;">{{ selectedService.targetAudience }}</p>
-                </div>
-              </div>
-
-              <!-- Características -->
-              <div class="mb-3 pt-2 border-top border-white border-opacity-15">
-                <h4 class="h6 text-uppercase fw-bold text-white mb-2 d-flex align-items-center gap-2" style="letter-spacing: 0.08em; color: #E7DCC3 !important;">
-                  <i class="bi bi-stars"></i> Características Exclusivas
-                </h4>
-                <ul class="list-unstyled row g-2 mb-0">
-                  <li v-for="(char, idx) in selectedService.characteristics" :key="idx" class="col-12 col-sm-6 d-flex align-items-start gap-2">
-                    <span class="mt-1 p-1 rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style="background-color: #0D5B57; border: 1px solid #E7DCC3; color: #E7DCC3; width: 22px; height: 22px; font-size: 0.7rem;">
-                      <i class="bi bi-check-lg fw-bold"></i>
-                    </span>
-                    <span class="font-sans text-white opacity-95 small lh-sm pt-1" style="font-size: 0.84rem;">{{ char }}</span>
-                  </li>
-                </ul>
-              </div>
-
-              <!-- Galería Compacta -->
-              <div v-if="selectedService.gallery && selectedService.gallery.length > 0" class="mb-3 pt-2 border-top border-white border-opacity-15">
-                <h4 class="h6 text-uppercase fw-bold text-white mb-2 d-flex align-items-center gap-2" style="letter-spacing: 0.08em; color: #E7DCC3 !important;">
-                  <i class="bi bi-images"></i> Galería
-                </h4>
-                <div class="row g-2">
-                  <div v-for="(img, idx) in selectedService.gallery" :key="idx" class="col-4">
-                    <div class="gallery-img-wrapper rounded-3 overflow-hidden shadow-sm position-relative" style="height: 90px; border: 1px solid rgba(231, 220, 195, 0.3);">
-                      <img :src="img" alt="Gallery image" class="w-100 h-100 object-fit-cover transition-all duration-500 hover-scale">
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Botón Acción Modal -->
-              <div class="text-center pt-3 pb-1">
-                <button 
-                  class="btn btn-whatsapp-custom py-2 px-4 fw-bold rounded-pill shadow-md d-inline-flex align-items-center gap-2 small"
-                  @click="contactCustomQuote(selectedService.title)"
-                >
-                  <i class="bi bi-whatsapp"></i>
-                  <span>Cotizar {{ selectedService.title }} por WhatsApp</span>
-                </button>
-              </div>
-
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
+    <ServiceDetailModal
+      :service="selectedService"
+      cta-mode="whatsapp-only"
+      @close="closeServiceModal"
+      @whatsapp="contactCustomQuote"
+    />
 
     <!-- 6. MODAL FLOTANTE DE DETALLE Y RESERVA DE EXPEDICIÓN -->
     <ExperienceModal 
@@ -930,6 +850,10 @@ watch(() => route.query, (newQ) => {
   overflow: hidden;
   background: url('https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&w=1920&q=80') center/cover no-repeat;
   background-attachment: fixed;
+
+  @media (max-width: 991.98px) {
+    background-attachment: scroll;
+  }
   
   .hero-overlay {
     position: absolute;
@@ -1080,7 +1004,7 @@ watch(() => route.query, (newQ) => {
   background: #147E79 !important;
   border: 1px solid rgba(231, 220, 195, 0.45);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35) !important;
-  max-width: 1050px;
+  max-width: 1180px;
 }
 
 .input-icon-wrapper {
@@ -1090,10 +1014,10 @@ watch(() => route.query, (newQ) => {
   .select-icon {
     position: absolute;
     top: 50%;
-    left: 1rem;
+    left: 0.9rem;
     transform: translateY(-50%);
     color: #E7DCC3 !important;
-    font-size: 1.15rem !important;
+    font-size: 1.05rem !important;
     z-index: 5;
     pointer-events: none;
     opacity: 1 !important;
@@ -1106,9 +1030,11 @@ watch(() => route.query, (newQ) => {
   background-color: #0D5B57 !important;
   border: 1.5px solid rgba(231, 220, 195, 0.6) !important;
   color: #FFFFFF !important;
-  padding: 0.75rem 1rem 0.75rem 2.85rem !important;
+  height: 48px !important;
+  padding: 0 1rem 0 2.55rem !important;
   border-radius: 14px !important;
-  font-size: 0.95rem !important;
+  font-size: 0.92rem !important;
+  line-height: 1.25 !important;
   color-scheme: dark !important;
 
   &:focus {
@@ -1122,6 +1048,36 @@ watch(() => route.query, (newQ) => {
   &::-webkit-input-placeholder {
     color: rgba(255, 255, 255, 0.85) !important;
     opacity: 1 !important;
+  }
+}
+
+select.custom-select-input {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  white-space: nowrap !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 2.25rem 0 2.5rem !important;
+  --bs-form-select-bg-img: none !important;
+  --bs-form-select-bg-icon: none !important;
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23E7DCC3' stroke-linecap='round' stroke-linejoin='round' stroke-width='2.2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 0.9rem center !important;
+  background-size: 13px 9px !important;
+  cursor: pointer;
+
+  &::-ms-expand {
+    display: none;
+  }
+
+  &::picker-icon {
+    display: none;
+  }
+
+  option {
+    background-color: #0D5B57 !important;
+    color: #FAFAFA !important;
   }
 }
 

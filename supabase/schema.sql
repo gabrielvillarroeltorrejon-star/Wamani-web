@@ -58,6 +58,13 @@ CREATE TABLE IF NOT EXISTS public.bookings (
     authorization_code TEXT,
     card_last4 TEXT,
     notes TEXT,
+    passengers JSONB DEFAULT '[]'::jsonb,
+    transbank_token TEXT,
+    voucher_sent BOOLEAN DEFAULT false,
+    meeting_point TEXT,
+    payment_type_code TEXT,
+    installments_number INTEGER DEFAULT 0,
+    transaction_date TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
@@ -69,6 +76,13 @@ CREATE TABLE IF NOT EXISTS public.site_content (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+-- 5. TABLA DE ADMINISTRADORES AUTORIZADOS
+CREATE TABLE IF NOT EXISTS public.admin_users (
+    user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    email TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
 -- ==============================================================================
 -- POLÍTICAS DE CIBERSEGURIDAD (ROW LEVEL SECURITY - RLS)
 -- ==============================================================================
@@ -76,27 +90,39 @@ CREATE TABLE IF NOT EXISTS public.site_content (
 ALTER TABLE public.experiences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.bookings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.site_content ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.admin_users ENABLE ROW LEVEL SECURITY;
 
--- Lectura pública para el catálogo y contenidos
-CREATE POLICY "Permitir lectura pública de experiencias" 
-ON public.experiences FOR SELECT USING (true);
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.admin_users WHERE user_id = auth.uid()
+  ) OR COALESCE((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin', false);
+$$;
 
-CREATE POLICY "Permitir lectura pública del contenido del sitio" 
+CREATE POLICY "Admin puede ver su propio registro"
+ON public.admin_users FOR SELECT USING (auth.uid() = user_id);
+
+-- Lectura pública para el catálogo activo y contenidos
+CREATE POLICY "Lectura pública de experiencias activas"
+ON public.experiences FOR SELECT USING (status = 'active' OR public.is_admin());
+
+CREATE POLICY "Lectura pública del contenido del sitio"
 ON public.site_content FOR SELECT USING (true);
 
--- Permitir a clientes registrar sus reservas desde el checkout
-CREATE POLICY "Permitir creación de reservas públicas" 
-ON public.bookings FOR INSERT WITH CHECK (true);
+-- Gestión restringida exclusivamente a usuarios Admin autenticados
+CREATE POLICY "Gestión de reservas solo Admin"
+ON public.bookings FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
 
--- Permitir lectura y gestión completa de reservas y contenidos a usuarios autenticados / clave anónima con control
-CREATE POLICY "Permitir gestión de reservas" 
-ON public.bookings FOR ALL USING (true);
+CREATE POLICY "Gestión de experiencias solo Admin"
+ON public.experiences FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
 
-CREATE POLICY "Permitir gestión de experiencias" 
-ON public.experiences FOR ALL USING (true);
-
-CREATE POLICY "Permitir gestión de contenido" 
-ON public.site_content FOR ALL USING (true);
+CREATE POLICY "Gestión de contenido solo Admin"
+ON public.site_content FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
 
 -- ==============================================================================
 -- ÍNDICES PARA ALTO RENDIMIENTO
@@ -105,3 +131,5 @@ CREATE INDEX IF NOT EXISTS idx_experiences_slug ON public.experiences (slug);
 CREATE INDEX IF NOT EXISTS idx_bookings_buy_order ON public.bookings (buy_order);
 CREATE INDEX IF NOT EXISTS idx_bookings_customer_email ON public.bookings (customer_email);
 CREATE INDEX IF NOT EXISTS idx_bookings_status ON public.bookings (status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_transbank_token_unique
+ON public.bookings (transbank_token) WHERE transbank_token IS NOT NULL;

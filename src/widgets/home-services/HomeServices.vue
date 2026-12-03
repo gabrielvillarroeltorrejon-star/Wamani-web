@@ -1,31 +1,19 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useContentStore } from '@/shared/stores/contentStore';
-
-interface ServiceDetail {
-  id: string;
-  title: string;
-  subtitle: string;
-  coverImage: string;
-  description: string[];
-  targetAudience?: string;
-  characteristics: string[];
-  gallery: string[];
-}
+import ServiceDetailModal, { type ServiceModalItem } from '@/widgets/service-modal/ServiceDetailModal.vue';
 
 const contentStore = useContentStore();
 
 // Estado del Modal
-const selectedService = ref<ServiceDetail | null>(null);
+const selectedService = ref<ServiceModalItem | null>(null);
 
-const openModal = (service: any) => {
+const openModal = (service: ServiceModalItem) => {
   selectedService.value = service;
-  document.body.style.overflow = 'hidden'; // Evitar scroll del fondo
 };
 
 const closeModal = () => {
   selectedService.value = null;
-  document.body.style.overflow = '';
 };
 </script>
 
@@ -43,13 +31,21 @@ const closeModal = () => {
       <!-- Fila 1: 3 Tarjetas Superiores -->
       <div class="row g-4 justify-content-center mb-4">
         <div 
-          v-for="(service, index) in contentStore.content.home.services.items.slice(0, 3)" 
+          v-for="service in contentStore.content.home.services.items.slice(0, 3)" 
           :key="service.id" 
           class="col-12 col-md-6 col-lg-4"
         >
-          <div class="service-card position-relative overflow-hidden cursor-pointer shadow-sm rounded-custom card-border h-100" @click="openModal(service)">
+          <div
+            class="service-card position-relative overflow-hidden cursor-pointer shadow-sm rounded-custom card-border h-100"
+            tabindex="0"
+            role="button"
+            :aria-label="`Ver detalles de ${service.title}`"
+            @click="openModal(service)"
+            @keydown.enter.prevent="openModal(service)"
+            @keydown.space.prevent="openModal(service)"
+          >
             <div class="card-image-wrapper position-absolute top-0 start-0 w-100 h-100">
-              <img :src="service.coverImage" :alt="service.title" class="w-100 h-100 object-fit-cover transition-all duration-700">
+              <img :src="service.coverImage" :alt="service.title" width="400" height="360" loading="lazy" decoding="async" class="w-100 h-100 object-fit-cover transition-all duration-700">
               <div class="card-overlay position-absolute top-0 start-0 w-100 h-100 transition-all duration-500"></div>
             </div>
             <div class="card-content position-relative z-2 d-flex flex-column justify-content-end align-items-center text-center h-100 p-4">
@@ -74,13 +70,21 @@ const closeModal = () => {
       <!-- Fila 2: 2 Tarjetas Inferiores Centradas -->
       <div class="row g-4 justify-content-center">
         <div 
-          v-for="(service, index) in contentStore.content.home.services.items.slice(3, 5)" 
+          v-for="service in contentStore.content.home.services.items.slice(3, 5)" 
           :key="service.id" 
           class="col-12 col-md-6 col-lg-4"
         >
-          <div class="service-card position-relative overflow-hidden cursor-pointer shadow-sm rounded-custom card-border h-100" @click="openModal(service)">
+          <div
+            class="service-card position-relative overflow-hidden cursor-pointer shadow-sm rounded-custom card-border h-100"
+            tabindex="0"
+            role="button"
+            :aria-label="`Ver detalles de ${service.title}`"
+            @click="openModal(service)"
+            @keydown.enter.prevent="openModal(service)"
+            @keydown.space.prevent="openModal(service)"
+          >
             <div class="card-image-wrapper position-absolute top-0 start-0 w-100 h-100">
-              <img :src="service.coverImage" :alt="service.title" class="w-100 h-100 object-fit-cover transition-all duration-700">
+              <img :src="service.coverImage" :alt="service.title" width="400" height="360" loading="lazy" decoding="async" class="w-100 h-100 object-fit-cover transition-all duration-700">
               <div class="card-overlay position-absolute top-0 start-0 w-100 h-100 transition-all duration-500"></div>
             </div>
             <div class="card-content position-relative z-2 d-flex flex-column justify-content-end align-items-center text-center h-100 p-4">
@@ -115,106 +119,11 @@ const closeModal = () => {
       </div>
     </div>
 
-    <!-- Modal Flotante de Detalles Compacto en Verde Wamani #147E79 -->
-    <Teleport to="body">
-      <Transition name="fade">
-        <div 
-          v-if="selectedService" 
-          class="service-modal-backdrop" 
-          @click="closeModal"
-        >
-          <!-- Contenedor del Modal Compacto Flotante -->
-          <div 
-            class="service-floating-card text-white shadow-2xl" 
-            @click.stop
-          >
-            <!-- Botón Cerrar Flotante Fijo -->
-            <button 
-              @click="closeModal" 
-              class="btn-close-floating shadow-sm" 
-              aria-label="Cerrar modal"
-            >
-              <i class="bi bi-x-lg"></i>
-            </button>
-
-            <!-- Cabecera Imagen Fija -->
-            <div class="card-fixed-header position-relative overflow-hidden">
-              <img :src="selectedService.coverImage" :alt="selectedService.title" class="w-100 h-100 object-fit-cover scale-in-anim">
-              <div class="header-overlay position-absolute top-0 start-0 w-100 h-100"></div>
-              <div class="position-absolute bottom-0 start-0 p-3 p-sm-4 w-100 pe-5 z-2">
-                <span class="font-sans text-uppercase tracking-wider small mb-1 d-block fw-bold text-accent" style="color: #E7DCC3 !important; font-size: 0.74rem;">
-                  {{ selectedService.subtitle }}
-                </span>
-                <h3 class="font-brush fs-2 mb-0 text-white text-shadow lh-1" style="font-family: 'Caveat', cursive !important;">
-                  {{ selectedService.title }}
-                </h3>
-              </div>
-            </div>
-
-            <!-- Cuerpo Desplazable con Scroll Interno -->
-            <div class="card-scrollable-body p-3 p-sm-4 custom-scrollbar">
-              
-              <!-- Descripción -->
-              <div class="mb-3">
-                <h4 class="h6 text-uppercase fw-bold text-white mb-2 d-flex align-items-center gap-2" style="letter-spacing: 0.08em; color: #E7DCC3 !important;">
-                  <i class="bi bi-compass"></i> La Experiencia
-                </h4>
-                <p v-for="(parrafo, idx) in selectedService.description" :key="idx" class="font-sans text-white opacity-95 lh-base mb-2 text-justify" style="font-size: 0.92rem;">
-                  {{ parrafo }}
-                </p>
-                <div v-if="selectedService.targetAudience" class="p-3 rounded-3 border-start border-3 mt-3 shadow-sm" style="background-color: #0D5B57 !important; border-color: #E7DCC3 !important;">
-                  <span class="font-sans text-uppercase tracking-wide small mb-1 fw-bold d-block" style="color: #E7DCC3 !important; font-size: 0.72rem;">Dirigido a:</span>
-                  <p class="font-sans mb-0 text-white opacity-90 small" style="font-size: 0.85rem;">{{ selectedService.targetAudience }}</p>
-                </div>
-              </div>
-
-              <!-- Características -->
-              <div class="mb-3 pt-2 border-top border-white border-opacity-15">
-                <h4 class="h6 text-uppercase fw-bold text-white mb-2 d-flex align-items-center gap-2" style="letter-spacing: 0.08em; color: #E7DCC3 !important;">
-                  <i class="bi bi-stars"></i> Características Exclusivas
-                </h4>
-                <ul class="list-unstyled row g-2 mb-0">
-                  <li v-for="(char, idx) in selectedService.characteristics" :key="idx" class="col-12 col-sm-6 d-flex align-items-start gap-2">
-                    <span class="mt-1 p-1 rounded-circle shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style="background-color: #0D5B57; border: 1px solid #E7DCC3; color: #E7DCC3; width: 22px; height: 22px; font-size: 0.7rem;">
-                      <i class="bi bi-check-lg fw-bold"></i>
-                    </span>
-                    <span class="font-sans text-white opacity-95 small lh-sm pt-1" style="font-size: 0.84rem;">{{ char }}</span>
-                  </li>
-                </ul>
-              </div>
-
-              <!-- Galería Compacta -->
-              <div v-if="selectedService.gallery && selectedService.gallery.length > 0" class="mb-3 pt-2 border-top border-white border-opacity-15">
-                <h4 class="h6 text-uppercase fw-bold text-white mb-2 d-flex align-items-center gap-2" style="letter-spacing: 0.08em; color: #E7DCC3 !important;">
-                  <i class="bi bi-images"></i> Galería
-                </h4>
-                <div class="row g-2">
-                  <div v-for="(img, idx) in selectedService.gallery" :key="idx" class="col-4">
-                    <div class="gallery-img-wrapper rounded-3 overflow-hidden shadow-sm position-relative" style="height: 90px; border: 1px solid rgba(231, 220, 195, 0.3);">
-                      <img :src="img" alt="Gallery image" class="w-100 h-100 object-fit-cover transition-all duration-500 hover-scale">
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Footer CTA -->
-              <div class="text-center pt-3 pb-1 d-flex flex-wrap gap-2 justify-content-center">
-                <router-link to="/experiencias" class="btn btn-secondary rounded-pill px-3 py-2 font-sans small transition-all d-inline-flex align-items-center gap-1 text-decoration-none fw-bold" @click="closeModal">
-                  <i class="bi bi-calendar3"></i>
-                  <span>Ver en Catálogo</span>
-                </router-link>
-                <a :href="`https://wa.me/${contentStore.content.contact.whatsappNumber || '56985673376'}?text=${encodeURIComponent('Hola Wamani Experience, deseo cotizar el servicio: ' + selectedService.title)}`" target="_blank" class="btn btn-whatsapp-custom rounded-pill px-3 py-2 font-sans small transition-all d-inline-flex align-items-center gap-1 text-decoration-none fw-bold">
-                  <i class="bi bi-whatsapp"></i>
-                  <span>Cotizar por WhatsApp</span>
-                </a>
-              </div>
-
-            </div>
-
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
+    <ServiceDetailModal
+      :service="selectedService"
+      cta-mode="catalog-and-whatsapp"
+      @close="closeModal"
+    />
   </section>
 </template>
 

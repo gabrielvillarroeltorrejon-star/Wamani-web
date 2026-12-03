@@ -82,13 +82,6 @@ const getExperienceCount = (destId: string) => {
 
 const totalExperiences = computed(() => contentStore.experiences.length);
 
-const goToDestination = (destId: string) => {
-  router.push({
-    path: '/experiencias',
-    query: { city: destId }
-  });
-};
-
 const goToAllExperiences = () => {
   router.push('/experiencias');
 };
@@ -106,28 +99,28 @@ const goToAllExperiences = () => {
         <h2 class="display-4 font-brush fw-bold mb-3 text-white" style="font-family: 'Caveat', cursive !important; text-shadow: 0 3px 10px rgba(0,0,0,0.35);">
           Nuestros Destinos Emblemáticos
         </h2>
-        <p class="lead text-white opacity-90 max-w-700 mx-auto" style="font-size: 1.15rem; color: #FFFFFF !important;">
-          De norte a sur, recorremos los paisajes más sobrecogedores de Chile. Elige tu próximo territorio y conoce sus expediciones guiadas.
+        <p class="lead text-white opacity-75 max-w-700 mx-auto" style="font-size: 1.15rem; color: #FFFFFF !important;">
+          Desde la Cordillera de los Andes hasta la costa del Pacífico, recorremos los paisajes más emblemáticos de Chile Central. Elige tu territorio y conoce sus expediciones guiadas.
         </p>
       </div>
 
       <!-- GRILLA VISUAL DE DESTINOS (BENTO MODERNO) -->
       <div class="row g-4 mb-5">
         
-        <!-- Tarjeta Grande 1: Pucón (Destacado) -->
+        <!-- Tarjeta Grande 1: Cordillera de Santiago (Destacado) -->
         <div class="col-12 col-lg-7">
-          <div 
-            class="destination-showcase-card rounded-4 position-relative overflow-hidden cursor-pointer shadow-lg h-100" 
+          <router-link 
+            :to="{ path: '/experiencias', query: { city: destinations[0].id } }"
+            class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg h-100" 
             style="min-height: 380px;"
-            @click="goToDestination(destinations[0].id)"
           >
-            <img :src="destinations[0].image" :alt="destinations[0].name" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
+            <img :src="destinations[0].image" :alt="destinations[0].name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
             <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
             
             <div class="dest-card-content position-relative z-2 p-4 p-md-5 d-flex flex-column justify-content-between h-100 text-white">
               <div class="d-flex justify-content-between align-items-start">
-                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-3 py-2 text-uppercase fw-bold border border-secondary border-opacity-40" style="color: #E7DCC3 !important; font-size: 0.75rem;">
-                  <i class="bi bi-geo-alt-fill me-1"></i> {{ destinations[0].tag }}
+                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-3 py-2 text-uppercase fw-bold border border-secondary border-opacity-50" style="color: #E7DCC3 !important; font-size: 0.75rem;">
+                  <i class="bi bi-geo-alt-fill me-1" aria-hidden="true"></i> {{ destinations[0].tag }}
                 </span>
                 <span class="badge rounded-pill px-3 py-1 small fw-semibold" style="background: rgba(0, 0, 0, 0.65); color: #FFFFFF; border: 1px solid rgba(255, 255, 255, 0.35); backdrop-filter: blur(6px);">
                   {{ getExperienceCount(destinations[0].id) }} Expediciones
@@ -139,30 +132,30 @@ const goToAllExperiences = () => {
                   {{ destinations[0].subtitle }}
                 </span>
                 <h3 class="display-6 fw-bold font-serif mb-2 text-white">{{ destinations[0].name }}</h3>
-                <p class="mb-3 text-white opacity-90 max-w-500 d-none d-sm-block small">{{ destinations[0].description }}</p>
+                <p class="mb-3 text-white opacity-75 max-w-500 d-none d-sm-block small">{{ destinations[0].description }}</p>
                 <div class="d-inline-flex align-items-center gap-2 text-uppercase tracking-wide fw-bold border-bottom border-accent pb-1" style="font-size: 0.8rem; color: #E7DCC3;">
                   <span>Explorar {{ destinations[0].name }}</span>
-                  <i class="bi bi-arrow-right"></i>
+                  <i class="bi bi-arrow-right" aria-hidden="true"></i>
                 </div>
               </div>
             </div>
-          </div>
+          </router-link>
         </div>
 
         <!-- Tarjeta Grande 2: Valles Vitivinícolas (Destacado) -->
         <div class="col-12 col-lg-5">
-          <div 
-            class="destination-showcase-card rounded-4 position-relative overflow-hidden cursor-pointer shadow-lg h-100" 
+          <router-link 
+            :to="{ path: '/experiencias', query: { city: destinations[3].id } }"
+            class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg h-100" 
             style="min-height: 380px;"
-            @click="goToDestination(destinations[3].id)"
           >
-            <img :src="destinations[3].image" :alt="destinations[3].name" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
+            <img :src="destinations[3].image" :alt="destinations[3].name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
             <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
             
             <div class="dest-card-content position-relative z-2 p-4 p-md-5 d-flex flex-column justify-content-between h-100 text-white">
               <div class="d-flex justify-content-between align-items-start">
-                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-3 py-2 text-uppercase fw-bold border border-secondary border-opacity-40" style="color: #E7DCC3 !important; font-size: 0.75rem;">
-                  <i class="bi bi-geo-alt-fill me-1"></i> {{ destinations[3].tag }}
+                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-3 py-2 text-uppercase fw-bold border border-secondary border-opacity-50" style="color: #E7DCC3 !important; font-size: 0.75rem;">
+                  <i class="bi bi-geo-alt-fill me-1" aria-hidden="true"></i> {{ destinations[3].tag }}
                 </span>
                 <span class="badge rounded-pill px-3 py-1 small fw-semibold" style="background: rgba(0, 0, 0, 0.65); color: #FFFFFF; border: 1px solid rgba(255, 255, 255, 0.35); backdrop-filter: blur(6px);">
                   {{ getExperienceCount(destinations[3].id) }} Expediciones
@@ -174,90 +167,90 @@ const goToAllExperiences = () => {
                   {{ destinations[3].subtitle }}
                 </span>
                 <h3 class="h2 fw-bold font-serif mb-2 text-white">{{ destinations[3].name }}</h3>
-                <p class="mb-3 text-white opacity-90 d-none d-sm-block small">{{ destinations[3].description }}</p>
+                <p class="mb-3 text-white opacity-75 d-none d-sm-block small">{{ destinations[3].description }}</p>
                 <div class="d-inline-flex align-items-center gap-2 text-uppercase tracking-wide fw-bold border-bottom border-accent pb-1" style="font-size: 0.8rem; color: #E7DCC3;">
                   <span>Explorar {{ destinations[3].name }}</span>
-                  <i class="bi bi-arrow-right"></i>
+                  <i class="bi bi-arrow-right" aria-hidden="true"></i>
                 </div>
               </div>
             </div>
-          </div>
+          </router-link>
         </div>
 
-        <!-- 3 Tarjetas Inferiores: Panguipulli, Atacama, Cajón del Maipo -->
+        <!-- 3 Tarjetas Inferiores: Cajón del Maipo, Valparaíso, Santiago -->
         <div class="col-12 col-md-4">
-          <div 
-            class="destination-showcase-card rounded-4 position-relative overflow-hidden cursor-pointer shadow-lg" 
+          <router-link 
+            :to="{ path: '/experiencias', query: { city: destinations[1].id } }"
+            class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg" 
             style="height: 300px;"
-            @click="goToDestination(destinations[1].id)"
           >
-            <img :src="destinations[1].image" :alt="destinations[1].name" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
+            <img :src="destinations[1].image" :alt="destinations[1].name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
             <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
             
             <div class="dest-card-content position-relative z-2 p-4 d-flex flex-column justify-content-between h-100 text-white">
               <div>
-                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-2 py-1 small fw-bold mb-2 border border-secondary border-opacity-40" style="color: #E7DCC3 !important; font-size: 0.68rem;">
+                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-2 py-1 small fw-bold mb-2 border border-secondary border-opacity-50" style="color: #E7DCC3 !important; font-size: 0.68rem;">
                   {{ destinations[1].tag }}
                 </span>
-                <h4 class="h5 fw-bold font-serif mb-1 text-white">{{ destinations[1].name }}</h4>
-                <span class="small opacity-85 d-block" style="font-size: 0.78rem;">{{ destinations[1].subtitle }}</span>
+                <h3 class="h5 fw-bold font-serif mb-1 text-white">{{ destinations[1].name }}</h3>
+                <span class="small opacity-75 d-block" style="font-size: 0.78rem;">{{ destinations[1].subtitle }}</span>
               </div>
               <div class="d-flex justify-content-between align-items-center pt-2 border-top border-white border-opacity-25">
-                <span class="small opacity-90">{{ getExperienceCount(destinations[1].id) }} Tours</span>
-                <span class="small fw-bold text-accent" style="color: #E7DCC3;">Ver destino <i class="bi bi-arrow-right"></i></span>
+                <span class="small opacity-75">{{ getExperienceCount(destinations[1].id) }} Tours</span>
+                <span class="small fw-bold text-accent" style="color: #E7DCC3;">Ver destino <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
               </div>
             </div>
-          </div>
+          </router-link>
         </div>
 
         <div class="col-12 col-md-4">
-          <div 
-            class="destination-showcase-card rounded-4 position-relative overflow-hidden cursor-pointer shadow-lg" 
+          <router-link 
+            :to="{ path: '/experiencias', query: { city: destinations[2].id } }"
+            class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg" 
             style="height: 300px;"
-            @click="goToDestination(destinations[2].id)"
           >
-            <img :src="destinations[2].image" :alt="destinations[2].name" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
+            <img :src="destinations[2].image" :alt="destinations[2].name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
             <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
             
             <div class="dest-card-content position-relative z-2 p-4 d-flex flex-column justify-content-between h-100 text-white">
               <div>
-                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-2 py-1 small fw-bold mb-2 border border-secondary border-opacity-40" style="color: #E7DCC3 !important; font-size: 0.68rem;">
+                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-2 py-1 small fw-bold mb-2 border border-secondary border-opacity-50" style="color: #E7DCC3 !important; font-size: 0.68rem;">
                   {{ destinations[2].tag }}
                 </span>
-                <h4 class="h5 fw-bold font-serif mb-1 text-white">{{ destinations[2].name }}</h4>
-                <span class="small opacity-85 d-block" style="font-size: 0.78rem;">{{ destinations[2].subtitle }}</span>
+                <h3 class="h5 fw-bold font-serif mb-1 text-white">{{ destinations[2].name }}</h3>
+                <span class="small opacity-75 d-block" style="font-size: 0.78rem;">{{ destinations[2].subtitle }}</span>
               </div>
               <div class="d-flex justify-content-between align-items-center pt-2 border-top border-white border-opacity-25">
-                <span class="small opacity-90">{{ getExperienceCount(destinations[2].id) }} Tours</span>
-                <span class="small fw-bold text-accent" style="color: #E7DCC3;">Ver destino <i class="bi bi-arrow-right"></i></span>
+                <span class="small opacity-75">{{ getExperienceCount(destinations[2].id) }} Tours</span>
+                <span class="small fw-bold text-accent" style="color: #E7DCC3;">Ver destino <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
               </div>
             </div>
-          </div>
+          </router-link>
         </div>
 
         <div class="col-12 col-md-4">
-          <div 
-            class="destination-showcase-card rounded-4 position-relative overflow-hidden cursor-pointer shadow-lg" 
+          <router-link 
+            :to="{ path: '/experiencias', query: { city: destinations[4].id } }"
+            class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg" 
             style="height: 300px;"
-            @click="goToDestination(destinations[4].id)"
           >
-            <img :src="destinations[4].image" :alt="destinations[4].name" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
+            <img :src="destinations[4].image" :alt="destinations[4].name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
             <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
             
             <div class="dest-card-content position-relative z-2 p-4 d-flex flex-column justify-content-between h-100 text-white">
               <div>
-                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-2 py-1 small fw-bold mb-2 border border-secondary border-opacity-40" style="color: #E7DCC3 !important; font-size: 0.68rem;">
+                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-2 py-1 small fw-bold mb-2 border border-secondary border-opacity-50" style="color: #E7DCC3 !important; font-size: 0.68rem;">
                   {{ destinations[4].tag }}
                 </span>
-                <h4 class="h5 fw-bold font-serif mb-1 text-white">{{ destinations[4].name }}</h4>
-                <span class="small opacity-85 d-block" style="font-size: 0.78rem;">{{ destinations[4].subtitle }}</span>
+                <h3 class="h5 fw-bold font-serif mb-1 text-white">{{ destinations[4].name }}</h3>
+                <span class="small opacity-75 d-block" style="font-size: 0.78rem;">{{ destinations[4].subtitle }}</span>
               </div>
               <div class="d-flex justify-content-between align-items-center pt-2 border-top border-white border-opacity-25">
-                <span class="small opacity-90">{{ getExperienceCount(destinations[4].id) }} Tours</span>
-                <span class="small fw-bold text-accent" style="color: #E7DCC3;">Ver destino <i class="bi bi-arrow-right"></i></span>
+                <span class="small opacity-75">{{ getExperienceCount(destinations[4].id) }} Tours</span>
+                <span class="small fw-bold text-accent" style="color: #E7DCC3;">Ver destino <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
               </div>
             </div>
-          </div>
+          </router-link>
         </div>
 
       </div>

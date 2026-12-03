@@ -15,7 +15,7 @@ export async function checkStorageAvailability(): Promise<boolean> {
     return false;
   }
   try {
-    const { data, error } = await supabase.storage.from(MEDIA_BUCKET).list('', { limit: 1 });
+    const { error } = await supabase.storage.from(MEDIA_BUCKET).list('', { limit: 1 });
     if (!error) {
       storageAvailable = true;
       return true;

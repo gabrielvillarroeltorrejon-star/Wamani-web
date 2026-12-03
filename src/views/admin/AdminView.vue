@@ -1,66 +1,100 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
 import { useContentStore, type ServiceItem, type Advisor, type GalleryImage, type TransportServiceCard } from '@/shared/stores/contentStore';
-import { compressImageFile, compressMultipleImageFiles } from '@/shared/lib/imageCompressor';
 import { uploadImageToStorageOrBase64, uploadMultipleImagesToStorage } from '@/shared/lib/supabaseStorage';
 import { formatLanguages } from '@/shared/lib/formatters';
 import type { Experience } from '@/entities/experience/model/schemas';
 
+import { supabase } from '@/shared/api/supabaseClient';
+import { buildCrmCsvContent } from '@/features/admin/exportCrmCsv';
+
 const contentStore = useContentStore();
 
-// Security / Authentication State
+// Security / Authentication State (Supabase Auth JWT)
 const isAuthenticated = ref(false);
-const pinInput = ref('');
+const adminEmail = ref('');
+const adminPassword = ref('');
 const loginError = ref(false);
-const failedAttempts = ref(0);
-const lockUntil = ref<number | null>(null);
-const lockCountdown = ref(0);
+const loginErrorMsg = ref('');
+const isLoggingIn = ref(false);
+const isCheckingSession = ref(true);
 
-const handleLogin = () => {
-  if (lockUntil.value && Date.now() < lockUntil.value) {
-    alert(`Acceso bloqueado por seguridad. Espera ${Math.ceil((lockUntil.value - Date.now()) / 1000)} segundos.`);
+const activateAdminSession = async () => {
+  isAuthenticated.value = true;
+  loginError.value = false;
+  loginErrorMsg.value = '';
+  const res = await contentStore.fetchAdminBookings();
+  if (!res.ok && res.error) {
+    console.warn('Aviso al cargar reservas admin:', res.error);
+  }
+};
+
+const handleLogin = async () => {
+  loginError.value = false;
+  loginErrorMsg.value = '';
+
+  if (!supabase) {
+    loginError.value = true;
+    loginErrorMsg.value = 'Supabase Auth no está configurado en este entorno.';
     return;
   }
 
-  if (pinInput.value === 'wamani2026') {
-    isAuthenticated.value = true;
-    loginError.value = false;
-    failedAttempts.value = 0;
-    lockUntil.value = null;
-  } else {
-    loginError.value = true;
-    failedAttempts.value++;
-    pinInput.value = '';
+  isLoggingIn.value = true;
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: adminEmail.value.trim(),
+      password: adminPassword.value
+    });
 
-    if (failedAttempts.value >= 5) {
-      lockUntil.value = Date.now() + 60000;
-      lockCountdown.value = 60;
-      const interval = setInterval(() => {
-        if (lockUntil.value) {
-          const rem = Math.ceil((lockUntil.value - Date.now()) / 1000);
-          lockCountdown.value = Math.max(0, rem);
-          if (rem <= 0) {
-            clearInterval(interval);
-            lockUntil.value = null;
-            failedAttempts.value = 0;
-          }
-        }
-      }, 1000);
+    if (error || !data.session) {
+      loginError.value = true;
+      loginErrorMsg.value = 'Credenciales inválidas o usuario sin permisos administrativos.';
+      adminPassword.value = '';
+      return;
     }
+
+    adminPassword.value = '';
+    await activateAdminSession();
+  } catch {
+    loginError.value = true;
+    loginErrorMsg.value = 'Error de conexión al verificar credenciales.';
+  } finally {
+    isLoggingIn.value = false;
   }
+};
+
+const handleLogout = async () => {
+  if (supabase) {
+    await supabase.auth.signOut();
+  }
+  isAuthenticated.value = false;
 };
 
 // Tabs State
 const activeTab = ref<'services' | 'cards-home' | 'content-home' | 'transport-mgmt' | 'content-about' | 'advisors' | 'contact' | 'crm' | 'gateway' | 'legal' | 'promotions' | 'packages' | 'quote-generator' | 'gallery-mgmt'>('services');
-import { supabase } from '@/shared/api/supabaseClient';
-const supabaseOrders = ref([]);
-const fetchOrders = async () => {
-  if (!supabase) return;
-  const { data, error } = await supabase.from('orders_v2').select('*, order_items_v2(*)').order('created_at', { ascending: false });
-  if (!error && data) supabaseOrders.value = data;
-};
-onMounted(() => {
-  fetchOrders();
+
+onMounted(async () => {
+  if (!supabase) {
+    isCheckingSession.value = false;
+    return;
+  }
+  try {
+    const { data } = await supabase.auth.getSession();
+    if (data?.session) {
+      await activateAdminSession();
+    }
+    supabase.auth.onAuthStateChange(async (_event, session) => {
+      if (session) {
+        if (!isAuthenticated.value) {
+          await activateAdminSession();
+        }
+      } else {
+        isAuthenticated.value = false;
+      }
+    });
+  } finally {
+    isCheckingSession.value = false;
+  }
 });
 
 
@@ -90,6 +124,10 @@ const expForm = ref({
   destinationId: 'Cordillera de Santiago',
   difficulty: 'moderate' as 'easy' | 'moderate' | 'hard' | 'expert',
   basePrice: 50000,
+  durationValue: 8,
+  durationUnit: 'hours' as 'hours' | 'days',
+  minPax: 2,
+  maxPax: 12,
   coverImageUrl: '',
   heroBannerUrl: '',
   galleryUrls: [] as string[],
@@ -231,6 +269,10 @@ const openAddModal = () => {
     destinationId: 'Cordillera de Santiago',
     difficulty: 'moderate',
     basePrice: 50000,
+    durationValue: 8,
+    durationUnit: 'hours',
+    minPax: 2,
+    maxPax: 12,
     coverImageUrl: 'https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&w=600&q=80',
     heroBannerUrl: 'https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&w=1920&q=85',
     galleryUrls: [
@@ -269,6 +311,10 @@ const openEditModal = (exp: Experience) => {
     destinationId: exp.destinationId,
     difficulty: exp.difficulty,
     basePrice: exp.pricing.basePrice,
+    durationValue: exp.duration?.value || 8,
+    durationUnit: exp.duration?.unit || 'hours',
+    minPax: exp.capacity?.min || 1,
+    maxPax: exp.capacity?.max || 12,
     coverImageUrl: exp.coverImage.url,
     heroBannerUrl: exp.heroBannerUrl || exp.coverImage.url,
     galleryUrls: exp.gallery ? exp.gallery.map(g => g.url) : [],
@@ -342,11 +388,19 @@ const saveExperience = async () => {
       .split('\n')
       .filter(line => line.trim() !== '')
       .map(line => {
+        const match = line.match(/^([^-]+)-([^-]+)-([\s\S]+)$/);
+        if (match) {
+          return {
+            dayOrTime: match[1].trim() || 'Todo el día',
+            title: match[2].trim() || 'Actividad',
+            description: match[3].trim() || 'Sin descripción'
+          };
+        }
         const parts = line.split('-').map(p => p.trim());
         return {
           dayOrTime: parts[0] || 'Todo el día',
           title: parts[1] || 'Actividad',
-          description: parts[2] || parts[1] || 'Sin descripción'
+          description: parts.slice(2).join(' - ') || parts[1] || 'Sin descripción'
         };
       });
 
@@ -400,9 +454,15 @@ const saveExperience = async () => {
       meetingPoint: expForm.value.meetingPoint,
       cancellationPolicy: expForm.value.cancellationPolicy,
       itinerary,
-      duration: { value: 8, unit: 'hours' },
+      duration: {
+        value: Math.max(1, Number(expForm.value.durationValue) || 8),
+        unit: expForm.value.durationUnit || 'hours'
+      },
       languages: expForm.value.languages && expForm.value.languages.length > 0 ? [...expForm.value.languages] : ['Español', 'Inglés'],
-      capacity: { min: 2, max: 12 },
+      capacity: {
+        min: Math.max(1, Number(expForm.value.minPax) || 1),
+        max: Math.max(Math.max(1, Number(expForm.value.minPax) || 1), Number(expForm.value.maxPax) || 12)
+      },
       included: included.length > 0 ? included : ['Guía certificado', 'Seguro de accidentes', 'Equipo técnico'],
       notIncluded: notIncluded.length > 0 ? notIncluded : ['Propinas', 'Gastos personales']
     };
@@ -455,6 +515,8 @@ const duplicateExperience = (exp: Experience) => {
     difficulty: exp.difficulty,
     pricing: { ...exp.pricing },
     coverImage: { ...exp.coverImage },
+    heroBannerUrl: exp.heroBannerUrl || exp.coverImage.url,
+    guarantees: exp.guarantees ? [...exp.guarantees] : [],
     gallery: [...(exp.gallery || [])],
     tags: [...exp.tags],
     categories: [...exp.categories],
@@ -856,31 +918,7 @@ const allCrmBookings = computed(() => {
     createdAt: b.createdAt
   }));
 
-  // Extra órdenes de Supabase si existen y no están en store
-  const existingIds = new Set(storeList.map(b => b.id));
-  const extraSupabase = (supabaseOrders.value || []).filter((so: any) => !existingIds.has(so.id)).map((so: any) => ({
-    id: so.id,
-    buyOrder: so.buy_order || so.id,
-    customerName: so.customer_name || 'Cliente Webpay',
-    customerEmail: so.customer_email || 'N/A',
-    customerPhone: so.customer_phone || 'N/A',
-    customerRut: so.customer_rut || 'N/A',
-    customerDocumentType: 'rut',
-    experienceTitle: so.order_items_v2?.[0]?.tour_title || 'Expedición Wamani',
-    bookingDate: so.created_at ? new Date(so.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-    pax: so.pax || 1,
-    totalPrice: so.total_price_clp || 0,
-    paymentMethod: so.payment_method || 'webpay',
-    status: so.payment_status || 'confirmed',
-    source: 'automatic',
-    authorizationCode: so.authorization_code,
-    cardLast4: so.card_last_four,
-    notes: so.notes || '',
-    passengers: so.passengers || [],
-    createdAt: so.created_at || new Date().toISOString()
-  }));
-
-  return [...storeList, ...extraSupabase];
+  return storeList;
 });
 
 const totalRevenue = computed(() => {
@@ -958,52 +996,37 @@ const saveBooking = () => {
   showCrmModal.value = false;
 };
 
-const updateBookingStatus = (id: string, status: 'pending' | 'confirmed' | 'cancelled') => {
-  contentStore.updateBookingStatus(id, status);
-  triggerToast('Estado de reserva actualizado.');
+const updateBookingStatus = async (id: string, status: 'pending' | 'confirmed' | 'cancelled') => {
+  const res = await contentStore.updateBookingStatus(id, status);
+  if (res.ok) {
+    triggerToast('Estado de reserva actualizado en base de datos.');
+  } else {
+    triggerToast(`Error al actualizar estado: ${res.error || 'Verifica tu sesión admin'}`);
+  }
 };
 
-const deleteBooking = (id: string) => {
+const deleteBooking = async (id: string) => {
   if (confirm('¿Deseas eliminar este registro de reserva del CRM?')) {
-    contentStore.deleteBooking(id);
-    triggerToast('Reserva eliminada.');
+    const res = await contentStore.deleteBooking(id);
+    if (res.ok) {
+      triggerToast('Reserva eliminada de base de datos.');
+    } else {
+      triggerToast(`Error al eliminar reserva: ${res.error || 'Verifica tu sesión admin'}`);
+    }
   }
 };
 
 const exportCrmToCsv = () => {
-  const headers = ['ID', 'Orden Compra', 'Cliente', 'RUT/Pasaporte', 'Email', 'Telefono', 'Experiencia', 'Fecha', 'Pasajeros', 'Total CLP', 'Metodo Pago', 'Cod Autorizacion', 'Origen', 'Estado', 'Nomina Pasajeros', 'Notas'];
-  const rows = allCrmBookings.value.map(b => {
-    const passengersText = (b.passengers || []).map((p: any, i: number) => 
-      `Pax ${i+1}: ${p.fullName} (${p.documentNumber})`
-    ).join(' | ');
-    return [
-      `"${b.id}"`,
-      `"${b.buyOrder || ''}"`,
-      `"${(b.customerName || '').replace(/"/g, '""')}"`,
-      `"${b.customerRut || ''}"`,
-      `"${(b.customerEmail || '').replace(/"/g, '""')}"`,
-      `"${(b.customerPhone || '').replace(/"/g, '""')}"`,
-      `"${(b.experienceTitle || '').replace(/"/g, '""')}"`,
-      `"${b.bookingDate || ''}"`,
-      b.pax,
-      b.totalPrice,
-      `"${b.paymentMethod || ''}"`,
-      `"${b.authorizationCode || ''}"`,
-      `"${b.source || ''}"`,
-      `"${b.status || ''}"`,
-      `"${passengersText.replace(/"/g, '""')}"`,
-      `"${(b.notes || '').replace(/"/g, '""')}"`
-    ].join(',');
-  });
-
-  const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(','), ...rows].join('\n');
-  const encodedUri = encodeURI(csvContent);
+  const csvBody = buildCrmCsvContent(allCrmBookings.value);
+  const blob = new Blob([csvBody], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  link.setAttribute('href', encodedUri);
+  link.setAttribute('href', url);
   link.setAttribute('download', `reservas_wamani_${new Date().toISOString().split('T')[0]}.csv`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  URL.revokeObjectURL(url);
   triggerToast('Archivo CSV oficial de reservas descargado.');
 };
 
@@ -1503,9 +1526,9 @@ const downloadQuotePdf = async (): Promise<File | null> => {
     const html2pdf = html2pdfModule.default || html2pdfModule;
 
     const opt = {
-      margin: [6, 8, 6, 8],
+      margin: [6, 8, 6, 8] as [number, number, number, number],
       filename: `Cotizacion-${quoteForm.value.quoteNumber}.pdf`,
-      image: { type: 'jpeg', quality: 0.98 },
+      image: { type: 'jpeg' as const, quality: 0.98 },
       html2canvas: {
         scale: 2,
         useCORS: true,
@@ -1513,7 +1536,7 @@ const downloadQuotePdf = async (): Promise<File | null> => {
         letterRendering: true,
         scrollY: 0
       },
-      jsPDF: { unit: 'mm', format: 'letter', orientation: 'portrait' }
+      jsPDF: { unit: 'mm' as const, format: 'letter' as const, orientation: 'portrait' as const }
     };
 
     const worker = html2pdf().set(opt).from(element);
@@ -1729,29 +1752,51 @@ const saveEditGalleryForm = () => {
 
 <template>
   <div class="admin-container min-vh-100 py-5 font-sans">
-    <!-- 1. LOGIN PIN SECURITY OVERLAY -->
+    <!-- 1. LOGIN SUPABASE AUTH OVERLAY -->
     <div v-if="!isAuthenticated" class="login-overlay d-flex align-items-center justify-content-center px-3">
       <div class="card p-5 border-0 login-card text-center text-white" style="max-width: 440px; border-radius: 28px; background: #147E79; border: 1px solid rgba(231, 220, 195, 0.4); box-shadow: 0 25px 60px rgba(0, 0, 0, 0.5);">
-        <img src="/Logo Wamani.png" alt="Wamani Logo" height="85" class="mb-4 mx-auto d-block" />
+        <img src="/Logo Wamani.png" alt="Wamani Logo" height="85" width="85" class="mb-4 mx-auto d-block" />
         <h2 class="h3 fw-bold font-serif mb-2 text-white">Panel de Control Wamani</h2>
-        <p class="small text-white opacity-85 mb-4">Ingresa el PIN de seguridad asignado para administrar todo el sitio web.</p>
+        <p class="small text-white opacity-85 mb-4">Inicia sesión con tu cuenta administrativa verificada (Supabase Auth).</p>
         
-        <form @submit.prevent="handleLogin" class="w-100">
-          <div class="mb-4">
+        <div v-if="isCheckingSession" class="py-4">
+          <div class="spinner-border text-accent" role="status"></div>
+          <p class="small text-white opacity-75 mt-2 mb-0">Verificando sesión segura...</p>
+        </div>
+
+        <form v-else @submit.prevent="handleLogin" class="w-100 text-start">
+          <div class="mb-3">
+            <label for="adminEmailInput" class="form-label small fw-bold text-white">Correo Administrador</label>
             <input 
-              v-model="pinInput" 
-              type="password" 
-              class="form-control text-center py-3 fs-3 tracking-widest admin-input text-white" 
-              placeholder="••••••••" 
+              id="adminEmailInput"
+              v-model="adminEmail" 
+              type="email" 
+              autocomplete="username"
+              class="form-control py-2 admin-input text-white" 
+              placeholder="admin@wamani.cl" 
               required
               autofocus
             />
-            <div v-if="loginError" class="badge bg-danger text-white mt-3 p-2 d-block fs-6">
-              <i class="bi bi-exclamation-circle me-1"></i> PIN incorrecto, intenta de nuevo.
+          </div>
+          <div class="mb-4">
+            <label for="adminPassInput" class="form-label small fw-bold text-white">Contraseña</label>
+            <input 
+              id="adminPassInput"
+              v-model="adminPassword" 
+              type="password" 
+              autocomplete="current-password"
+              class="form-control py-2 admin-input text-white" 
+              placeholder="••••••••" 
+              required
+            />
+            <div v-if="loginError" class="alert alert-danger py-2 px-3 mt-3 mb-0 small fw-semibold">
+              <i class="bi bi-exclamation-circle me-1"></i> {{ loginErrorMsg || 'Credenciales incorrectas.' }}
             </div>
           </div>
-          <button type="submit" class="btn btn-accent w-100 py-3 fw-bold tracking-wide text-dark-mountain">
-            <i class="bi bi-unlock-fill me-2"></i> Desbloquear Panel
+          <button type="submit" class="btn btn-accent w-100 py-3 fw-bold tracking-wide text-dark-mountain" :disabled="isLoggingIn">
+            <span v-if="isLoggingIn" class="spinner-border spinner-border-sm me-2"></span>
+            <i v-else class="bi bi-shield-lock-fill me-2"></i>
+            {{ isLoggingIn ? 'Autenticando...' : 'Ingresar al Panel' }}
           </button>
         </form>
       </div>
@@ -1772,7 +1817,7 @@ const saveEditGalleryForm = () => {
           <a href="/" target="_blank" class="btn btn-outline-accent px-3 py-2 fw-semibold d-flex align-items-center" title="Abrir sitio web en vivo">
             <i class="bi bi-box-arrow-up-right me-2"></i>Ver Sitio Web
           </a>
-          <button class="btn btn-outline-light px-3 py-2 d-flex align-items-center" @click="isAuthenticated = false" title="Cerrar Sesión">
+          <button class="btn btn-outline-light px-3 py-2 d-flex align-items-center" @click="handleLogout" title="Cerrar Sesión">
             <i class="bi bi-box-arrow-right me-1"></i> Salir
           </button>
         </div>
@@ -2845,17 +2890,14 @@ const saveEditGalleryForm = () => {
                   </span>
                 </div>
 
-                <div class="mb-3">
-                  <label class="form-label small fw-bold text-white mb-1">Código de Comercio (Commerce Code)</label>
-                  <input v-model="gatewayForm.transbank.commerceCode" type="text" class="form-control admin-input text-white font-monospace" placeholder="Ej: 597055555532 o código asignado por Transbank">
-                </div>
-
-                <div>
-                  <label class="form-label small fw-bold text-white mb-1">API Key Secreta (Token Privado)</label>
-                  <input v-model="gatewayForm.transbank.apiKey" type="password" class="form-control admin-input text-white font-monospace" placeholder="Llave de autenticación Transbank">
-                  <span class="small text-accent opacity-90 d-block mt-1" style="font-size: 0.72rem;">
-                    <i class="bi bi-shield-check me-1"></i>Las llaves se comunican únicamente con el microservicio backend aislado.
-                  </span>
+                <div class="p-3 rounded-3" style="background-color: #083D39; border: 1px solid rgba(231, 220, 195, 0.25);">
+                  <div class="d-flex align-items-center gap-2 text-accent small fw-bold mb-1">
+                    <i class="bi bi-shield-lock-fill"></i>
+                    <span>Credenciales aisladas exclusivamente en el servidor</span>
+                  </div>
+                  <p class="small text-white opacity-85 mb-0" style="font-size: 0.78rem;">
+                    Por seguridad PCI y protección de llaves privadas, <code>TRANSBANK_COMMERCE_CODE</code> y <code>TRANSBANK_API_KEY</code> se gestionan únicamente mediante variables de entorno en Vercel/servidor y nunca se almacenan ni exponen en el navegador.
+                  </p>
                 </div>
               </div>
             </div>
@@ -2956,16 +2998,16 @@ const saveEditGalleryForm = () => {
                         <span class="badge bg-success">Activo (Sin retención de CVV)</span>
                       </li>
                       <li class="d-flex align-items-center justify-content-between text-white pb-2 border-bottom border-secondary border-opacity-25">
-                        <span><i class="bi bi-check-circle-fill text-success me-2"></i>Protector Anti Fuerza Bruta</span>
-                        <span class="badge bg-success">Activo (Lockout 60s tras 5 fallos)</span>
+                        <span><i class="bi bi-check-circle-fill text-success me-2"></i>Autenticación y RLS</span>
+                        <span class="badge bg-success">Supabase Auth JWT + RLS</span>
                       </li>
                       <li class="d-flex align-items-center justify-content-between text-white pb-2 border-bottom border-secondary border-opacity-25">
                         <span><i class="bi bi-check-circle-fill text-success me-2"></i>Cabeceras HTTP HSTS / CSP</span>
                         <span class="badge bg-accent text-dark-mountain fw-bold">Configuradas (Nginx/Vercel)</span>
                       </li>
                       <li class="d-flex align-items-center justify-content-between text-white">
-                        <span><i class="bi bi-check-circle-fill text-success me-2"></i>Aislamiento de Claves Privadas</span>
-                        <span class="badge bg-success">Zero Frontend Secrets</span>
+                        <span><i class="bi bi-check-circle-fill text-success me-2"></i>Cálculo de Precios e Idempotencia</span>
+                        <span class="badge bg-success">Server-Side Verificado</span>
                       </li>
                     </ul>
                   </div>
@@ -2983,7 +3025,6 @@ const saveEditGalleryForm = () => {
 
         </form>
       </div>
-    </div>
 
     <!-- TAB PANEL 9: INFORMACIÓN LEGAL, RAZÓN SOCIAL & SERNATUR -->
     <div v-if="activeTab === 'legal'" class="tab-pane-content">
@@ -3939,16 +3980,16 @@ const saveEditGalleryForm = () => {
         <form @submit.prevent="saveExperience" class="row g-3">
           <div class="col-md-6">
             <label class="form-label small fw-bold text-white">Título de la Experiencia</label>
-            <input v-model="expForm.title" type="text" class="form-control admin-input text-white" required placeholder="Ej: Ascenso al Volcán Villarrica">
+            <input v-model="expForm.title" type="text" class="form-control admin-input text-white" required placeholder="Ej: Portillo y Laguna del Inca">
           </div>
           <div class="col-md-6">
             <label class="form-label small fw-bold text-white">Subtítulo Corto</label>
-            <input v-model="expForm.subtitle" type="text" class="form-control admin-input text-white" placeholder="Ej: Desafío extremo en la nieve">
+            <input v-model="expForm.subtitle" type="text" class="form-control admin-input text-white" placeholder="Ej: Alta montaña y paisajes andinos">
           </div>
           
           <div class="col-md-6">
             <label class="form-label small fw-bold text-white">Ubicación / Destino</label>
-            <input v-model="expForm.destinationId" type="text" class="form-control admin-input text-white" required placeholder="Ej: Pucón">
+            <input v-model="expForm.destinationId" type="text" class="form-control admin-input text-white" required placeholder="Ej: Cordillera de Santiago">
           </div>
           <div class="col-md-6">
             <label class="form-label small fw-bold text-white">Dificultad</label>
@@ -3962,11 +4003,31 @@ const saveEditGalleryForm = () => {
 
           <div class="col-md-6">
             <label class="form-label small fw-bold text-white">Precio Base (CLP)</label>
-            <input v-model="expForm.basePrice" type="number" class="form-control admin-input text-white" required>
+            <input v-model.number="expForm.basePrice" type="number" min="1000" step="500" class="form-control admin-input text-white" required>
           </div>
           <div class="col-md-6">
             <label class="form-label small fw-bold text-white">Horario</label>
             <input v-model="expForm.schedule" type="text" class="form-control admin-input text-white" placeholder="08:00 - 15:00">
+          </div>
+
+          <div class="col-6 col-md-3">
+            <label class="form-label small fw-bold text-white">Duración</label>
+            <input v-model.number="expForm.durationValue" type="number" min="1" max="30" class="form-control admin-input text-white" required>
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label small fw-bold text-white">Unidad</label>
+            <select v-model="expForm.durationUnit" class="form-select admin-input text-white">
+              <option value="hours">Horas</option>
+              <option value="days">Días</option>
+            </select>
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label small fw-bold text-white">Cupo Mín. Pax</label>
+            <input v-model.number="expForm.minPax" type="number" min="1" max="50" class="form-control admin-input text-white" required>
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label small fw-bold text-white">Cupo Máx. Pax</label>
+            <input v-model.number="expForm.maxPax" type="number" min="1" max="100" class="form-control admin-input text-white" required>
           </div>
 
           <!-- Idiomas en que se realiza el Tour -->
@@ -4439,10 +4500,7 @@ const saveEditGalleryForm = () => {
               >
                 <div 
                   class="p-2 rounded-3 border d-flex align-items-center gap-2 cursor-pointer transition-all"
-                  :style="{
-                    background: packageForm.includedTourIds.includes(exp.id) ? 'rgba(231, 220, 195, 0.2)' : 'rgba(0, 0, 0, 0.2)',
-                    borderColor: packageForm.includedTourIds.includes(exp.id) ? '#E7DCC3' : 'rgba(255, 255, 255, 0.1)'
-                  }"
+                  :style="packageForm.includedTourIds.includes(exp.id) ? 'background: rgba(231, 220, 195, 0.2); border-color: #E7DCC3;' : 'background: rgba(0, 0, 0, 0.2); border-color: rgba(255, 255, 255, 0.1);'"
                   @click="toggleTourSelection(exp.id)"
                 >
                   <!-- Checkbox interactivo -->
@@ -4735,7 +4793,7 @@ const saveEditGalleryForm = () => {
               </thead>
               <tbody>
                 <tr v-for="(pax, idx) in selectedBookingForDetails.passengers" :key="idx">
-                  <td class="text-center fw-bold text-accent">{{ idx + 1 }}</td>
+                  <td class="text-center fw-bold text-accent">{{ Number(idx) + 1 }}</td>
                   <td class="fw-bold text-white">
                     {{ pax.fullName || 'No especificado' }}
                     <span v-if="idx === 0" class="badge bg-primary text-white ms-1" style="font-size: 0.65rem;">Titular</span>
@@ -4817,6 +4875,7 @@ const saveEditGalleryForm = () => {
           </div>
         </div>
       </div>
+    </div>
     </div>
 
     <!-- FLOATING TOAST NOTIFICATION -->

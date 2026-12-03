@@ -7,7 +7,7 @@ const contentStore = useContentStore();
 <template>
   <div class="about-view">
     <!-- Hero Section -->
-    <section class="about-hero position-relative d-flex align-items-center justify-content-center text-center" :style="{ backgroundImage: 'url(' + (contentStore.content.about.heroImage || '/961c6329-cc6b-4e0d-bff5-df7f6ce1f26b.jpg') + ')' }">
+    <section class="about-hero position-relative d-flex align-items-center justify-content-center text-center" :style="`background-image: url(${contentStore.content.about.heroImage || '/961c6329-cc6b-4e0d-bff5-df7f6ce1f26b.jpg'})`">
       <div class="overlay position-absolute top-0 start-0 w-100 h-100"></div>
       <div class="container position-relative z-2">
         <h1 class="font-brush hero-title mb-3 slide-up text-white">{{ contentStore.content.about.heroTitle }}</h1>
@@ -22,7 +22,7 @@ const contentStore = useContentStore();
           <div class="col-lg-6 position-relative">
             <!-- Bloque decorativo detrás de la imagen -->
             <div class="bg-accent position-absolute top-0 start-0 w-75 h-100" style="background-color: #147E79; margin-left: -20px; margin-top: -20px; z-index: 0;"></div>
-            <img :src="contentStore.content.about.historyImage" :alt="contentStore.content.about.historyTitle" class="img-fluid rounded-4 shadow-lg object-fit-cover w-100 position-relative z-1 history-main-img">
+            <img :src="contentStore.content.about.historyImage" :alt="contentStore.content.about.historyTitle" width="540" height="420" loading="lazy" decoding="async" class="img-fluid rounded-4 shadow-lg object-fit-cover w-100 position-relative z-1 history-main-img">
           </div>
           <div class="col-lg-6 px-lg-5">
             <h2 class="font-brush display-2 mb-3 text-white" style="font-family: 'Caveat', cursive !important; text-shadow: 0 2px 8px rgba(0,0,0,0.3);">{{ contentStore.content.about.historyTitle }}</h2>
@@ -99,7 +99,7 @@ const contentStore = useContentStore();
           <div v-for="adv in contentStore.content.about.advisors" :key="adv.id" class="col-12 col-md-6 col-lg-4">
             <div class="advisor-card h-100 rounded-4 overflow-hidden shadow-lg position-relative d-flex flex-column">
               <div class="advisor-img-wrapper position-relative overflow-hidden" style="height: 290px;">
-                <img :src="adv.image" :alt="adv.name" class="w-100 h-100 object-fit-cover transition-all hover-scale" />
+                <img :src="adv.image" :alt="adv.name" width="400" height="290" loading="lazy" decoding="async" class="w-100 h-100 object-fit-cover transition-all hover-scale" />
                 <div class="position-absolute top-0 start-0 w-100 h-100" style="background: linear-gradient(to top, rgba(13, 91, 87, 0.95) 0%, rgba(13, 91, 87, 0.25) 50%, transparent 100%);"></div>
                 <div class="position-absolute bottom-0 start-0 p-4 w-100">
                   <h3 class="font-brush display-5 text-white mb-0 text-shadow" style="font-family: 'Caveat', cursive !important; color: #FFFFFF !important;">{{ adv.name }}</h3>
@@ -170,6 +170,12 @@ const contentStore = useContentStore();
   min-height: 60vh;
   background: url('/961c6329-cc6b-4e0d-bff5-df7f6ce1f26b.jpg') center/cover no-repeat;
   background-attachment: fixed;
+}
+
+@media (max-width: 991.98px) {
+  .about-hero {
+    background-attachment: scroll;
+  }
 }
 
 .overlay {

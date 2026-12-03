@@ -9,7 +9,7 @@ const transportHeader = computed(() => {
   return contentStore.content.home?.transport || {
     badge: 'MOVILIDAD PRIVADA & CONFORT',
     title: 'Transporte Exclusivo & Traslados Cordilleranos',
-    description: 'Conectamos los principales aeropuertos y destinos del sur de Chile con conductores profesionales, puntualidad rigurosa y vehículos acondicionados para la montaña.',
+    description: 'Conectamos el Aeropuerto Internacional de Santiago (SCL) y los principales destinos de Chile Central con conductores profesionales, puntualidad rigurosa y vehículos acondicionados para montaña.',
     services: []
   };
 });
@@ -20,8 +20,8 @@ const transportServices = computed<TransportServiceCard[]>(() => {
 });
 
 // Formulario interactivo rápido de cotización de traslado
-const transportOrigin = ref('Aeropuerto Temuco (ZCO)');
-const transportDestination = ref('Pucón (Hotel / Cabaña)');
+const transportOrigin = ref('Aeropuerto Internacional de Santiago (SCL)');
+const transportDestination = ref('Santiago Centro / Providencia / Las Condes');
 const transportDate = ref(new Date(Date.now() + 86400000).toISOString().split('T')[0]);
 const transportPax = ref(2);
 
@@ -43,7 +43,7 @@ const requestTransportWhatsApp = (serviceTitle?: string, customTag?: string) => 
   );
 
   const phone = contentStore.content.contact.whatsappNumber || '56985673376';
-  window.open(`https://wa.me/${phone}?text=${msg}`, '_blank');
+  window.open(`https://wa.me/${phone}?text=${msg}`, '_blank', 'noopener,noreferrer');
 };
 </script>
 
@@ -87,7 +87,7 @@ const requestTransportWhatsApp = (serviceTitle?: string, customTag?: string) => 
 
             <!-- Imagen de cabecera si existe -->
             <div v-if="srv.imageUrl" class="transport-card-img-wrap position-relative overflow-hidden ratio ratio-16x9">
-              <img :src="srv.imageUrl" :alt="srv.title" class="w-100 h-100 object-fit-cover transition-transform">
+              <img :src="srv.imageUrl" :alt="srv.title" loading="lazy" decoding="async" class="w-100 h-100 object-fit-cover transition-transform">
               <div class="card-img-scrim position-absolute top-0 start-0 w-100 h-100"></div>
             </div>
 
@@ -139,8 +139,8 @@ const requestTransportWhatsApp = (serviceTitle?: string, customTag?: string) => 
         <div class="row align-items-center g-4">
           <div class="col-12 col-lg-4">
             <span class="text-accent text-uppercase small fw-bold tracking-wider d-block mb-1">Reserva Directa</span>
-            <h4 class="h3 fw-bold text-white mb-2 font-serif">Cotiza tu Traslado al Instante</h4>
-            <p class="small text-white opacity-80 mb-0">
+            <h3 class="h3 fw-bold text-white mb-2 font-serif">Cotiza tu Traslado al Instante</h3>
+            <p class="small text-white opacity-75 mb-0">
               Indícanos tu origen, destino y fecha. Te responderemos en minutos con la mejor tarifa y disponibilidad asegurada.
             </p>
           </div>
@@ -148,37 +148,37 @@ const requestTransportWhatsApp = (serviceTitle?: string, customTag?: string) => 
           <div class="col-12 col-lg-8">
             <div class="row g-2">
               <div class="col-12 col-sm-6 col-md-3">
-                <label class="form-label small text-white fw-semibold mb-1">Origen</label>
-                <select v-model="transportOrigin" class="form-select form-select-sm transport-input">
-                  <option value="Aeropuerto Temuco (ZCO)">Aeropuerto Temuco (ZCO)</option>
-                  <option value="Aeropuerto Puerto Montt (PMC)">Aeropuerto Puerto Montt</option>
-                  <option value="Pucón (Centro / Hotel)">Pucón (Centro)</option>
-                  <option value="Villarrica">Villarrica</option>
-                  <option value="Huilo Huilo / Neltume">Huilo Huilo</option>
-                  <option value="Santiago (Especial)">Santiago</option>
+                <label for="transport-origin" class="form-label small text-white fw-semibold mb-1">Origen</label>
+                <select id="transport-origin" v-model="transportOrigin" class="form-select form-select-sm transport-input">
+                  <option value="Aeropuerto Internacional de Santiago (SCL)">Aeropuerto Santiago (SCL)</option>
+                  <option value="Santiago Centro / Providencia / Las Condes">Santiago / Providencia / Las Condes</option>
+                  <option value="Farellones / Centros de Ski">Farellones / Centros de Ski</option>
+                  <option value="Cajón del Maipo / Termas de Colina">Cajón del Maipo</option>
+                  <option value="Valparaíso / Viña del Mar">Valparaíso / Viña del Mar</option>
+                  <option value="Valles Vitivinícolas (Maipo / Casablanca)">Valles Vitivinícolas</option>
                 </select>
               </div>
 
               <div class="col-12 col-sm-6 col-md-3">
-                <label class="form-label small text-white fw-semibold mb-1">Destino</label>
-                <select v-model="transportDestination" class="form-select form-select-sm transport-input">
-                  <option value="Pucón (Hotel / Cabaña)">Pucón (Hotel / Cabaña)</option>
-                  <option value="Villarrica">Villarrica</option>
-                  <option value="Termas Geométricas">Termas Geométricas</option>
-                  <option value="Termas Pucón Indómito / Huife">Termas Huife / Indómito</option>
-                  <option value="Huilo Huilo">Huilo Huilo</option>
-                  <option value="Aeropuerto Temuco (ZCO)">Aeropuerto Temuco (ZCO)</option>
+                <label for="transport-destination" class="form-label small text-white fw-semibold mb-1">Destino</label>
+                <select id="transport-destination" v-model="transportDestination" class="form-select form-select-sm transport-input">
+                  <option value="Santiago Centro / Providencia / Las Condes">Santiago / Providencia / Las Condes</option>
+                  <option value="Aeropuerto Internacional de Santiago (SCL)">Aeropuerto Santiago (SCL)</option>
+                  <option value="Farellones / Centros de Ski">Farellones / Centros de Ski</option>
+                  <option value="Cajón del Maipo / Termas de Colina">Cajón del Maipo / Termas de Colina</option>
+                  <option value="Valparaíso / Viña del Mar">Valparaíso / Viña del Mar</option>
+                  <option value="Valles Vitivinícolas (Maipo / Casablanca)">Valles Vitivinícolas (Maipo / Casablanca)</option>
                 </select>
               </div>
 
               <div class="col-6 col-md-2">
-                <label class="form-label small text-white fw-semibold mb-1">Fecha</label>
-                <input v-model="transportDate" type="date" class="form-control form-control-sm transport-input">
+                <label for="transport-date" class="form-label small text-white fw-semibold mb-1">Fecha</label>
+                <input id="transport-date" v-model="transportDate" type="date" class="form-control form-control-sm transport-input">
               </div>
 
               <div class="col-6 col-md-2">
-                <label class="form-label small text-white fw-semibold mb-1">Pasajeros</label>
-                <input v-model="transportPax" type="number" min="1" max="25" class="form-control form-control-sm transport-input">
+                <label for="transport-pax" class="form-label small text-white fw-semibold mb-1">Pasajeros</label>
+                <input id="transport-pax" v-model="transportPax" type="number" min="1" max="25" class="form-control form-control-sm transport-input">
               </div>
 
               <div class="col-12 col-md-2 d-flex align-items-end">

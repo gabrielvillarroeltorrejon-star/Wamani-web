@@ -280,7 +280,7 @@ const addToCartAction = () => {
   });
   
   closePackageModal();
-  cartStore.toggleCart();
+  cartStore.openCart();
 };
 
 const goToWebpay = () => {
@@ -294,6 +294,7 @@ const goToWebpay = () => {
       date: modalDate.value,
       pax: modalPax.value.toString(),
       method: 'webpay',
+      mode: 'package',
       isPackage: 'true'
     }
   });
@@ -407,7 +408,7 @@ const goToWhatsApp = () => {
               <h3 class="coverflow-title font-brush">{{ pkg.title }}</h3>
               
               <!-- Tours Incluidos Mini Resumen -->
-              <div class="included-mini-list mb-2 text-white opacity-90 small">
+              <div class="included-mini-list mb-2 text-white opacity-75 small">
                 <div 
                   v-for="tId in pkg.includedTourIds.slice(0, 2)" 
                   :key="tId"
@@ -547,7 +548,7 @@ const goToWhatsApp = () => {
                       <h5 class="h6 fw-bold mb-1" style="color: #232323 !important;">
                         {{ getTourById(tourId)?.title || tourId }}
                       </h5>
-                      <p class="small mb-2 line-clamp-2" style="font-size: 0.82rem; color: #4C4C4C !important;">
+                      <p class="small mb-2 pkg-tour-summary" style="font-size: 0.82rem; color: #4C4C4C !important;">
                         {{ getTourById(tourId)?.summary || getTourById(tourId)?.description || 'Experiencia guiada con traslados y equipamiento.' }}
                       </p>
 
@@ -647,21 +648,21 @@ const goToWhatsApp = () => {
                     <div class="col-md-6">
                       <div class="price-box-card rounded-4 p-4 shadow-sm h-100 d-flex flex-column justify-content-between" style="background-color: #0D5B57; border: 1px solid rgba(231, 220, 195, 0.35);">
                         <div>
-                          <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-15">
+                          <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-25">
                             <span class="small text-white fw-semibold">Tarifa Combo por persona</span>
                             <span class="fw-bold text-white">{{ formatCurrency(selectedPackage.bundlePrice, 'CLP') }}</span>
                           </div>
-                          <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-15">
+                          <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-25">
                             <span class="small text-white fw-semibold">Cantidad de viajeros</span>
                             <span class="fw-bold" style="color: #E7DCC3;">× {{ modalPax }}</span>
                           </div>
-                          <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-15">
+                          <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-25">
                             <span class="small text-white opacity-75">Ahorro total combo</span>
                             <span class="badge fw-bold" style="background-color: #E7DCC3; color: #0D5B57;">- {{ formatCurrency(totalSavingsCLP, 'CLP') }}</span>
                           </div>
                         </div>
                         
-                        <div class="d-flex justify-content-between align-items-end mt-3 pt-2 border-top border-white border-opacity-15">
+                        <div class="d-flex justify-content-between align-items-end mt-3 pt-2 border-top border-white border-opacity-25">
                           <div>
                             <span class="d-block text-white small text-uppercase tracking-wide fw-bold" style="font-size: 0.72rem;">Total a Pagar</span>
                             <span class="fw-bold text-white fs-2 lh-1">{{ formatCurrency(totalModalPriceCLP, 'CLP') }}</span>
@@ -681,7 +682,7 @@ const goToWhatsApp = () => {
                   <button class="btn btn-outline-accent w-100 py-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm bg-transparent" @click="addToCartAction">
                     <i class="bi bi-cart-plus-fill fs-5"></i> Agregar Paquete al Carrito
                   </button>
-                  <button class="btn btn-primary w-100 py-2.5 px-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow rounded-pill" @click="goToWebpay">
+                  <button type="button" class="btn btn-primary w-100 py-2 px-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow rounded-pill" @click="goToWebpay">
                     <span class="text-white">Pagar con</span>
                     <img src="/webpay-logo-transparent.png" alt="Webpay.cl Transbank" style="height: 28px; width: auto; object-fit: contain;" />
                   </button>
@@ -952,5 +953,11 @@ const goToWhatsApp = () => {
       background: rgba(255, 255, 255, 0.6);
     }
   }
+}
+.pkg-tour-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 </style>

@@ -8,7 +8,7 @@ defineProps<{
   <div class="mountain-divider-container position-relative w-100 overflow-hidden d-block" :class="{ 'is-dark': dark }">
     <div class="container-fluid px-0">
       <!-- Ilustración Vectorial Artística de Cumbres Andinas con Colores del Manual Wamani -->
-      <svg viewBox="0 0 1440 96" preserveAspectRatio="none" fill="none" xmlns="http://www.w3.org/2000/svg" class="mountain-svg w-100 d-block">
+      <svg viewBox="0 0 1440 96" preserveAspectRatio="none" fill="none" xmlns="http://www.w3.org/2000/svg" class="mountain-svg w-100 d-block" aria-hidden="true">
         <defs>
           <filter id="peakGlowFooter" x="-5%" y="-10%" width="110%" height="130%">
             <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0D5B57" flood-opacity="0.4" />

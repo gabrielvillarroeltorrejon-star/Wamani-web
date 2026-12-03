@@ -5,24 +5,29 @@ import { useContentStore } from '@/shared/stores/contentStore';
 const contentStore = useContentStore();
 
 // Lógica de Carrusel Automático y Navegación
+const gallerySectionRef = ref<HTMLElement | null>(null);
 const carouselRef = ref<HTMLElement | null>(null);
 let autoScrollTimer: ReturnType<typeof setInterval> | null = null;
+let galleryObserver: IntersectionObserver | null = null;
 const isHovered = ref(false);
+const isVisibleInViewport = ref(true);
 
 const startAutoScroll = () => {
   stopAutoScroll();
+  if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return;
+  }
   autoScrollTimer = setInterval(() => {
-    if (!carouselRef.value || isHovered.value) return;
+    if (!carouselRef.value || isHovered.value || !isVisibleInViewport.value || document.hidden) return;
     const el = carouselRef.value;
-    const scrollStep = 370; // Ancho aproximado de tarjeta + gap
-    
-    // Si llegó al final, volver suavemente al inicio
+    const scrollStep = 370;
+
     if (el.scrollLeft + el.clientWidth >= el.scrollWidth - 15) {
       el.scrollTo({ left: 0, behavior: 'smooth' });
     } else {
       el.scrollBy({ left: scrollStep, behavior: 'smooth' });
     }
-  }, 3500);
+  }, 4500);
 };
 
 const stopAutoScroll = () => {
@@ -61,15 +66,25 @@ const handleMouseLeave = () => {
 
 onMounted(() => {
   startAutoScroll();
+  if (typeof IntersectionObserver !== 'undefined' && gallerySectionRef.value) {
+    galleryObserver = new IntersectionObserver(
+      (entries) => {
+        isVisibleInViewport.value = entries.some((e) => e.isIntersecting);
+      },
+      { threshold: 0.1 }
+    );
+    galleryObserver.observe(gallerySectionRef.value);
+  }
 });
 
 onUnmounted(() => {
   stopAutoScroll();
+  galleryObserver?.disconnect();
 });
 </script>
 
 <template>
-  <section id="galeria" class="home-gallery-section py-5 position-relative overflow-hidden">
+  <section id="galeria" ref="gallerySectionRef" class="home-gallery-section py-5 position-relative overflow-hidden">
     <div class="container py-4">
       
       <!-- ENCABEZADO EDITORIAL (Sin botones de filtro) -->
@@ -80,8 +95,8 @@ onUnmounted(() => {
         <h2 class="display-4 font-brush fw-bold mb-3 text-white" style="font-family: 'Caveat', cursive !important; text-shadow: 0 3px 10px rgba(0,0,0,0.35);">
           Galería Visual de Expediciones
         </h2>
-        <p class="lead text-white opacity-90 max-w-700 mx-auto mb-0" style="font-size: 1.15rem; color: #FFFFFF !important;">
-          Postales reales capturadas por nuestros guías y viajeros en los rincones más salvajes y sobrecogedores del sur de Chile.
+        <p class="lead opacity-90 max-w-700 mx-auto mb-0" style="font-size: 1.15rem; color: #FAFAFA !important;">
+          Postales reales capturadas por nuestros guías y viajeros en la cordillera, valles vitivinícolas y costa central de Chile.
         </p>
       </div>
 
@@ -119,8 +134,11 @@ onUnmounted(() => {
               <img 
                 :src="img.url" 
                 :alt="img.title" 
+                width="340"
+                height="420"
                 class="gallery-card-img w-100 h-100 object-fit-cover" 
                 loading="lazy"
+                decoding="async"
               >
               
               <!-- Gradiente de Contraste para Lectura Perfecta -->

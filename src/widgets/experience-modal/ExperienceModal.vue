@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { useContentStore } from '@/shared/stores/contentStore';
 import { useCartStore } from '@/shared/stores/cartStore';
 import { formatLanguages } from '@/shared/lib/formatters';
+import { useFocusTrap } from '@/shared/lib/useFocusTrap';
 import type { Experience } from '@/entities/experience/model/schemas';
 
 const props = defineProps<{
@@ -40,10 +41,15 @@ watch(() => props.experience, (newExp) => {
   }
 }, { immediate: true });
 
+const modalRef = ref<HTMLElement | null>(null);
+const isOpen = computed(() => Boolean(props.experience));
+
 const closeModal = () => {
   document.body.style.overflow = '';
   emit('close');
 };
+
+useFocusTrap(modalRef, isOpen, closeModal);
 
 const incrementPax = () => {
   if (modalPax.value < 20) modalPax.value++;
@@ -120,6 +126,7 @@ const goToWebpay = () => {
   router.push({
     path: '/checkout',
     query: {
+      mode: 'direct',
       slug,
       date,
       pax,
@@ -158,14 +165,22 @@ const goToWhatsApp = (expTitle: string) => {
     `¿Me podrían confirmar disponibilidad y los datos para transferir? Muchas gracias.`
   );
   const wa = contentStore.content.contact.whatsappNumber || '56985673376';
-  window.open(`https://wa.me/${wa}?text=${msg}`, '_blank');
+  window.open(`https://wa.me/${wa}?text=${msg}`, '_blank', 'noopener,noreferrer');
 };
 </script>
 
 <template>
   <Teleport to="body">
     <Transition name="fade">
-      <div v-if="experience" class="custom-modal-backdrop" @click="closeModal">
+      <div
+        v-if="experience"
+        ref="modalRef"
+        class="custom-modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="experience.title"
+        @click="closeModal"
+      >
         <div class="custom-modal-content" @click.stop>
           
           <!-- BOTÓN CERRAR FLOTANTE STICKY -->
@@ -303,7 +318,7 @@ const goToWhatsApp = (expTitle: string) => {
               <!-- Puntos Clave: Encuentro y Cancelación -->
               <div class="p-3 rounded-4 border-top border-secondary border-opacity-25" style="background-color: #FAFAFA;">
                 <p class="small mb-1 fw-semibold" style="color: #4C4C4C !important;">
-                  <strong style="color: #147E79;">Punto de encuentro:</strong> {{ experience.meetingPoint || 'Oficina Wamani, Centro de Pucón' }}
+                  <strong style="color: #147E79;">Punto de encuentro:</strong> {{ experience.meetingPoint || 'Retiro en Hotel (Providencia, Las Condes, Vitacura o Santiago Centro)' }}
                 </p>
                 <p class="small mb-0 fw-semibold" style="color: #4C4C4C !important;">
                   <strong style="color: #147E79;">Política de Cancelación:</strong> {{ experience.cancellationPolicy || 'Cancelación gratuita con 48 hrs de anticipación.' }}
@@ -384,21 +399,21 @@ const goToWhatsApp = (expTitle: string) => {
                 <div class="col-md-6">
                   <div class="price-box-card rounded-4 p-4 shadow-sm h-100 d-flex flex-column justify-content-between" style="background-color: #0D5B57; border: 1px solid rgba(231, 220, 195, 0.35);">
                     <div>
-                      <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-15">
+                      <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-25">
                         <span class="small text-white fw-semibold" style="color: #FFFFFF !important;">Tarifa por persona</span>
                         <span class="fw-bold text-white" style="color: #FFFFFF !important;">{{ formatCurrency(experience.pricing.basePrice, 'CLP') }}</span>
                       </div>
-                      <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-15">
+                      <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-25">
                         <span class="small text-white fw-semibold" style="color: #FFFFFF !important;">Cantidad de viajeros</span>
                         <span class="fw-bold" style="color: #E7DCC3;">× {{ modalPax }}</span>
                       </div>
-                      <div v-if="experience.languages && experience.languages.length" class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-15">
+                      <div v-if="experience.languages && experience.languages.length" class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-25">
                         <span class="small text-white fw-semibold" style="color: #FFFFFF !important;">Idiomas de guiado</span>
                         <span class="fw-bold text-end" style="color: #E7DCC3; font-size: 0.88rem;"><i class="bi bi-translate me-1"></i>{{ formatLanguages(experience.languages) }}</span>
                       </div>
                     </div>
                     
-                    <div class="d-flex justify-content-between align-items-end mt-3 pt-2 border-top border-white border-opacity-15">
+                    <div class="d-flex justify-content-between align-items-end mt-3 pt-2 border-top border-white border-opacity-25">
                       <div>
                         <span class="d-block text-white small text-uppercase tracking-wide fw-bold" style="font-size: 0.72rem; color: #FFFFFF !important;">Total a Pagar</span>
                         <span class="fw-bold text-white fs-2 lh-1" style="color: #FFFFFF !important;">{{ formatCurrency(totalModalPriceCLP, 'CLP') }}</span>
@@ -421,7 +436,7 @@ const goToWhatsApp = (expTitle: string) => {
                     </button>
                   </div>
                   <div class="col-12 col-sm-6">
-                    <button class="btn btn-cyan-gradient w-100 py-2.5 px-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow rounded-pill" @click="goToWebpay">
+                    <button type="button" class="btn btn-cyan-gradient w-100 py-2 px-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow rounded-pill" @click="goToWebpay">
                       <span class="text-white">Pagar con</span>
                       <img src="/webpay-logo-transparent.png" alt="Webpay.cl Transbank" style="height: 28px; width: auto; object-fit: contain;" />
                     </button>
