@@ -477,14 +477,14 @@ const DEFAULT_CONTENT: SectionContent = {
       accountType: 'Cuenta Corriente',
       accountNumber: '89-01234-5',
       accountRut: '78.199.034-5',
-      accountHolder: 'Wamani experience spa',
-      notificationEmail: 'experiencewamani@gmail.com',
-      instructions: 'Una vez realizada la transferencia, envía el comprobante vía WhatsApp o al correo experiencewamani@gmail.com indicando tu número de orden.',
+      accountHolder: 'Wamani Experience SpA',
+      notificationEmail: 'contacto@wamani.cl',
+      instructions: 'Una vez realizada la transferencia, envía el comprobante vía WhatsApp o al correo contacto@wamani.cl indicando tu número de orden.',
       isEnabled: true
     },
     emailNotifications: {
       smtpConfigured: true,
-      adminEmail: 'experiencewamani@gmail.com',
+      adminEmail: 'contacto@wamani.cl',
       sendVoucherToCustomer: true
     }
   }

@@ -1955,7 +1955,7 @@ const sendQuoteWhatsApp = async () => {
     `📅 *Validez:* Oferta vigente hasta ${quoteForm.value.validUntil}\n\n` +
     (generatedQuoteLink.value ? `🔗 *Revisa tu propuesta, completa tus datos y paga directo en Webpay Plus aquí:*\n${generatedQuoteLink.value}\n\n` : '') +
     `💳 *Datos de Pago:* Webpay Plus o Transferencia Bancaria.\n\n` +
-    `_Wamani Experience SpA • Reg. SERNATUR N° ${contentStore.content.legal.sernaturRegistry} • ${contentStore.content.legal.city}, Chile_`
+    `_${contentStore.content.legal.businessName} • Reg. SERNATUR N° ${contentStore.content.legal.sernaturRegistry} • ${contentStore.content.legal.city}, Chile_`
   );
 
   const phone = quoteForm.value.clientPhone.replace(/[^0-9]/g, '');
@@ -2004,7 +2004,7 @@ const sendQuoteEmail = () => {
     (generatedQuoteLink.value ? `LINK DIRECTO PARA RESERVAR Y PAGAR CON WEBPAY PLUS:\n${generatedQuoteLink.value}\n\n` : '') +
     `Correo de Notificación: ${contentStore.content.contact.email}\n\n` +
     `Atentamente,\n` +
-    `Equipo Wamani Experience SpA\n` +
+    `Equipo ${contentStore.content.legal.businessName}\n` +
     `${contentStore.content.legal.city}, Chile\n` +
     `Registro Oficial SERNATUR N° ${contentStore.content.legal.sernaturRegistry}`
   );
@@ -4019,7 +4019,17 @@ const saveEditGalleryForm = () => {
                   </span>
                 </div>
                 <div class="col-12 mt-2">
-                  <label class="form-label small fw-semibold text-white mb-1">Términos, Medios de Pago & Notas</label>
+                  <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
+                    <label class="form-label small fw-semibold text-white mb-0">Términos, Medios de Pago & Notas</label>
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-outline-light py-0 px-2"
+                      style="font-size: 0.72rem;"
+                      @click="activeTab = 'gateway'"
+                    >
+                      <i class="bi bi-bank me-1"></i>Editar datos bancarios
+                    </button>
+                  </div>
                   <textarea v-model="quoteForm.notes" rows="3" class="form-control form-control-sm admin-input text-white"></textarea>
                 </div>
               </div>
@@ -4113,7 +4123,7 @@ const saveEditGalleryForm = () => {
                     <i class="bi bi-compass-fill me-1"></i> DETALLES DE LA EXPERIENCIA
                   </div>
                   <div style="font-size: 0.95rem; font-weight: 800; color: #082826; margin-bottom: 2px;">
-                    {{ quoteForm.destination || 'Pucón / Araucanía Lacustre' }}
+                    {{ quoteForm.destination || 'Santiago / Chile Central' }}
                   </div>
                   <div style="display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 0.74rem; color: #082826;">
                     <span><strong>Fecha Programa:</strong> {{ quoteForm.activityDate }}</span>
@@ -4167,7 +4177,15 @@ const saveEditGalleryForm = () => {
                           <i class="bi bi-shield-check me-1"></i> CONDICIONES & MEDIOS DE PAGO
                         </div>
                         <span style="background: #082826; color: #FFFFFF; font-size: 0.64rem; font-weight: 700; padding: 2px 8px; border-radius: 4px;">
-                          IVA 19% INCLUIDO
+                          {{
+                            quoteForm.taxMode === 'exento'
+                              ? 'EXENTO IVA'
+                              : quoteForm.taxMode === 'neto_mas_iva'
+                                ? 'NETO + IVA 19%'
+                                : quoteForm.taxMode === 'factura'
+                                  ? 'FACTURA (IVA 19%)'
+                                  : 'IVA 19% INCLUIDO'
+                          }}
                         </span>
                       </div>
 
@@ -4176,14 +4194,32 @@ const saveEditGalleryForm = () => {
                         {{ quoteForm.notes }}
                       </div>
 
-                      <!-- Recuadro Blanco Banco Santander -->
-                      <div class="rounded-2 lh-sm mb-2" style="background: #FFFFFF; border: 1.5px solid #C4DDD7; font-size: 0.72rem; color: #082826; padding: 9px 12px;">
+                      <!-- Recuadro Datos de Transferencia Dinámicos (Gateway Settings) -->
+                      <div
+                        v-if="contentStore.content.gateway.bankTransfer.isEnabled !== false"
+                        class="rounded-2 lh-sm mb-2"
+                        style="background: #FFFFFF; border: 1.5px solid #C4DDD7; font-size: 0.72rem; color: #082826; padding: 9px 12px;"
+                      >
                         <div class="d-flex align-items-center gap-1 fw-bold mb-1" style="color: #082826;">
                           <i class="bi bi-bank2" style="color: #0D5B57;"></i>
-                          <span>Banco Santander Chile &bull; Cta. Corriente N° 89-01234-5</span>
+                          <span>
+                            {{ contentStore.content.gateway.bankTransfer.bankName }}
+                            &bull;
+                            {{ contentStore.content.gateway.bankTransfer.accountType }}
+                            N° {{ contentStore.content.gateway.bankTransfer.accountNumber }}
+                          </span>
                         </div>
-                        <div><strong>Titular:</strong> Wamani Experience SpA &nbsp;&bull;&nbsp; <strong>RUT:</strong> 78.199.034-5</div>
-                        <div><strong>Comprobante a:</strong> experiencewamani@gmail.com</div>
+                        <div>
+                          <strong>Titular:</strong>
+                          {{ contentStore.content.gateway.bankTransfer.accountHolder || contentStore.content.legal.businessName }}
+                          &nbsp;&bull;&nbsp;
+                          <strong>RUT:</strong>
+                          {{ contentStore.content.gateway.bankTransfer.accountRut || contentStore.content.legal.rut }}
+                        </div>
+                        <div>
+                          <strong>Comprobante a:</strong>
+                          {{ contentStore.content.gateway.bankTransfer.notificationEmail || contentStore.content.contact.email }}
+                        </div>
                       </div>
                     </div>
 
