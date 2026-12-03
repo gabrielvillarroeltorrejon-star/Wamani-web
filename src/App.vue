@@ -624,7 +624,7 @@ onUnmounted(() => {
     <!-- BARRA INFERIOR DE ACCIÓN MÓVIL -->
     <Transition name="slide-up-bottom">
       <div 
-        v-if="isScrolled && !['checkout', 'admin', 'detail', 'listing'].includes(String(route.name))" 
+        v-if="isScrolled && !['checkout', 'quote', 'admin', 'detail', 'listing'].includes(String(route.name))" 
         class="mobile-bottom-cta-bar d-lg-none fixed-bottom p-2 px-3 shadow-lg"
       >
         <div class="d-flex align-items-center justify-content-between gap-2">
@@ -657,8 +657,8 @@ onUnmounted(() => {
     </Transition>
 
     <WhatsAppButton
-      v-if="!['admin', 'checkout', 'detail'].includes(String(route.name))"
-      :hide-mobile-when-bar="isScrolled && !['checkout', 'admin', 'detail', 'listing'].includes(String(route.name))"
+      v-if="!['admin', 'checkout', 'quote', 'detail'].includes(String(route.name))"
+      :hide-mobile-when-bar="isScrolled && !['checkout', 'quote', 'admin', 'detail', 'listing'].includes(String(route.name))"
     />
     <CookieConsentBanner v-if="route.name !== 'admin'" />
     <CartDrawer v-if="route.name !== 'admin'" />

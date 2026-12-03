@@ -20,6 +20,10 @@
       "destination": "/api/send-voucher"
     },
     {
+      "source": "/api/quotes",
+      "destination": "/api/quotes"
+    },
+    {
       "source": "/api/health",
       "destination": "/api/health"
     },

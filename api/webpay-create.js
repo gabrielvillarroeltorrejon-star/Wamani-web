@@ -58,6 +58,8 @@ export default async function handler(req, res) {
       pax,
       cartItems,
       couponCode,
+      quoteCode,
+      selectedItems,
       bookingDate,
       customerData,
       returnUrl
@@ -70,7 +72,9 @@ export default async function handler(req, res) {
       packageId,
       pax,
       cartItems,
-      couponCode
+      couponCode,
+      quoteCode,
+      selectedItems
     });
 
     const tbk = getTransbankCredentials();
@@ -107,6 +111,18 @@ export default async function handler(req, res) {
     if (supabaseAdmin) {
       const bookingId = `b-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
       const c = customerData || {};
+      const quoteDates = mode === 'quote'
+        ? pricing.validatedItems.map((it) => it.scheduleDate).filter(Boolean).sort()
+        : [];
+      const resolvedBookingDate = quoteDates[0] || String(bookingDate || new Date(Date.now() + 86400000).toISOString().split('T')[0]);
+      const itineraryLines = mode === 'quote' && pricing.validatedItems.length > 0
+        ? pricing.validatedItems.map((it) => `• ${it.tourTitle} — ${it.scheduleDate || resolvedBookingDate} (${it.scheduleTime || 'AM'}) × ${it.quantity} pax`).join('\n')
+        : '';
+      const combinedNotes = [itineraryLines, c.notes ? String(c.notes).trim() : '']
+        .filter(Boolean)
+        .join('\n\n')
+        .slice(0, 1000);
+
       const { error: dbErr } = await supabaseAdmin.from('bookings').insert({
         id: bookingId,
         buy_order: serverBuyOrder,
@@ -124,13 +140,13 @@ export default async function handler(req, res) {
         experience_title: pricing.experienceTitle,
         experience_slug: pricing.experienceSlug,
         meeting_point: pricing.meetingPoint,
-        booking_date: String(bookingDate || new Date(Date.now() + 86400000).toISOString().split('T')[0]),
+        booking_date: resolvedBookingDate,
         pax: pricing.pax,
         total_price: pricing.amount,
         status: 'pending',
         source: 'automatic',
         payment_method: 'webpay',
-        notes: c.notes ? String(c.notes).slice(0, 1000) : null,
+        notes: combinedNotes || null,
         passengers: Array.isArray(c.passengers) ? c.passengers : []
       });
 

@@ -27,6 +27,7 @@ const activateAdminSession = async () => {
   if (!res.ok && res.error) {
     console.warn('Aviso al cargar reservas admin:', res.error);
   }
+  fetchSavedQuotes();
 };
 
 const handleLogin = async () => {
@@ -1388,7 +1389,28 @@ export interface QuoteItem {
   description: string;
   quantity: number;
   unitPrice: number;
+  defaultDate?: string;
+  defaultTimeSlot?: string;
 }
+
+export interface SavedCustomQuote {
+  id: string;
+  code: string;
+  status: 'pending' | 'paid' | 'expired' | 'cancelled';
+  clientName: string;
+  clientEmail: string;
+  clientPhone: string;
+  destination: string;
+  defaultPax: number;
+  discountAmount: number;
+  taxMode: string;
+  validUntil: string;
+  items: QuoteItem[];
+  buyOrder: string | null;
+  createdAt: string;
+}
+
+const defaultQuoteActivityDate = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
 
 const quoteForm = ref({
   quoteNumber: `COT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -1399,19 +1421,21 @@ const quoteForm = ref({
   clientEmail: '',
   clientPhone: '',
   clientCity: 'Chile',
-  destination: 'Pucón / Araucanía Lacustre',
-  activityDate: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
-  paxTotal: 2,
+  destination: 'Santiago / Chile Central',
+  activityDate: defaultQuoteActivityDate,
+  paxTotal: 1,
   taxMode: 'iva_incluido' as 'iva_incluido' | 'factura' | 'exento' | 'neto_mas_iva',
   discountAmount: 0,
   notes: 'Precios finales con IVA incluido (19%). Incluye acompañamiento de guías certificados, seguro de accidentes personales y transporte privado según programa. Válido por 15 días corridos.',
   items: [
     {
       id: 'it-1',
-      title: 'Ascenso al Volcán Villarrica (Cumbre)',
-      description: 'Guiado profesional con guías UIAGM/UIMLA, equipo técnico completo (botas, crampones, piolet, casco) y traslados.',
-      quantity: 2,
-      unitPrice: 115000
+      title: 'Andes Panorámico',
+      description: 'Excursión guiada hacia la Cordillera de los Andes con miradores estratégicos y recogida coordinada.',
+      quantity: 1,
+      unitPrice: 35000,
+      defaultDate: defaultQuoteActivityDate,
+      defaultTimeSlot: 'AM'
     }
   ] as QuoteItem[]
 });
@@ -1428,7 +1452,9 @@ const addTourToQuote = () => {
       title: tour.title,
       description: tour.summary || `Experiencia guiada en ${tour.destinationId}.`,
       quantity: quoteForm.value.paxTotal || 1,
-      unitPrice: tour.pricing.basePrice
+      unitPrice: tour.pricing.basePrice,
+      defaultDate: quoteForm.value.activityDate,
+      defaultTimeSlot: quoteForm.value.items.length % 2 === 1 ? 'PM' : 'AM'
     });
     selectedTourToQuote.value = '';
     triggerToast('Tour añadido a la cotización.');
@@ -1444,7 +1470,9 @@ const addPackageToQuote = () => {
       title: `Paquete: ${pkg.title}`,
       description: pkg.description || 'Paquete combinado de experiencias con tarifa promocional.',
       quantity: 1,
-      unitPrice: pkg.bundlePrice
+      unitPrice: pkg.bundlePrice,
+      defaultDate: quoteForm.value.activityDate,
+      defaultTimeSlot: 'Full Day'
     });
     selectedPackageToQuote.value = '';
     triggerToast('¡Paquete de tours añadido a la cotización!');
@@ -1454,10 +1482,12 @@ const addPackageToQuote = () => {
 const addCustomItemToQuote = () => {
   quoteForm.value.items.push({
     id: `it-${Date.now()}`,
-    title: 'Servicio de Transporte Privado / Guía Adicional',
-    description: 'Traslado exclusivo ida y vuelta con chofer profesional y tracción 4x4.',
-    quantity: 1,
-    unitPrice: 65000
+    title: 'Tour Personalizado / Experiencia Especial',
+    description: 'Programa a medida con guiado certificado y logística coordinada.',
+    quantity: quoteForm.value.paxTotal || 1,
+    unitPrice: 65000,
+    defaultDate: quoteForm.value.activityDate,
+    defaultTimeSlot: quoteForm.value.items.length % 2 === 1 ? 'PM' : 'AM'
   });
 };
 
@@ -1577,8 +1607,9 @@ const sendQuoteWhatsApp = async () => {
     `📎 *Te adjuntamos el archivo PDF formal de 1 página con membrete oficial, itinerarios y datos bancarios.*\n\n` +
     `📌 *Condiciones:* ${quoteForm.value.notes}\n` +
     `📅 *Validez:* Oferta vigente hasta ${quoteForm.value.validUntil}\n\n` +
-    `💳 *Datos de Pago:* Transferencia Banco Santander (Cta Cte 89-01234-5 / RUT 78.199.034-5) o Webpay Plus.\n\n` +
-    `_Wamani Experience SpA • Reg. SERNATUR N° 84219 • Pucón, Chile_`
+    (generatedQuoteLink.value ? `🔗 *Elige tus fechas, horarios y paga directo en Webpay Plus aquí:*\n${generatedQuoteLink.value}\n\n` : '') +
+    `💳 *Datos de Pago:* Webpay Plus o Transferencia Bancaria.\n\n` +
+    `_Wamani Experience SpA • Reg. SERNATUR N° ${contentStore.content.legal.sernaturRegistry} • ${contentStore.content.legal.city}, Chile_`
   );
 
   const phone = quoteForm.value.clientPhone.replace(/[^0-9]/g, '');
@@ -1624,17 +1655,165 @@ const sendQuoteEmail = () => {
     `TOTAL FINAL A PAGAR: ${formatPrice(quoteTotal.value)} CLP (IVA 19% Incluido)\n` +
     `Neto: ${formatPrice(quoteNeto.value)} CLP | IVA (19%): ${formatPrice(quoteIva.value)} CLP\n\n` +
     `CONDICIONES Y NOTAS:\n${quoteForm.value.notes}\n\n` +
-    `DATOS DE PAGO:\n` +
-    `Banco Santander Chile - Cuenta Corriente N° 89-01234-5\n` +
-    `Titular: Wamani Experience SpA - RUT: 78.199.034-5\n` +
-    `Correo de Notificación: experiencewamani@gmail.com\n\n` +
+    (generatedQuoteLink.value ? `LINK DIRECTO PARA RESERVAR Y PAGAR CON WEBPAY PLUS:\n${generatedQuoteLink.value}\n\n` : '') +
+    `Correo de Notificación: ${contentStore.content.contact.email}\n\n` +
     `Atentamente,\n` +
     `Equipo Wamani Experience SpA\n` +
-    `Pucón, Región de La Araucanía, Chile\n` +
-    `Registro Oficial SERNATUR N° 84219`
+    `${contentStore.content.legal.city}, Chile\n` +
+    `Registro Oficial SERNATUR N° ${contentStore.content.legal.sernaturRegistry}`
   );
 
   window.location.href = `mailto:${quoteForm.value.clientEmail}?subject=${subject}&body=${body}`;
+};
+
+// --- LINKS DE COTIZACIÓN Y PAGO PERSONALIZADOS (/cotizar/:code) ---
+const savedQuotes = ref<SavedCustomQuote[]>([]);
+const isLoadingQuotes = ref(false);
+const isPublishingQuote = ref(false);
+const generatedQuoteLink = ref('');
+const generatedQuoteCode = ref('');
+const quoteLinkError = ref('');
+
+const getAdminAuthHeaders = async (): Promise<Record<string, string>> => {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (supabase) {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+};
+
+const fetchSavedQuotes = async () => {
+  if (!isAuthenticated.value) return;
+  isLoadingQuotes.value = true;
+  quoteLinkError.value = '';
+  try {
+    const headers = await getAdminAuthHeaders();
+    const res = await fetch('/api/quotes', { headers });
+    const data = await res.json();
+    if (res.ok && Array.isArray(data.quotes)) {
+      savedQuotes.value = data.quotes;
+    } else if (res.status === 503 && data?.error) {
+      quoteLinkError.value = data.error;
+    }
+  } catch {
+    console.warn('No se pudieron cargar las cotizaciones guardadas.');
+  } finally {
+    isLoadingQuotes.value = false;
+  }
+};
+
+watch(activeTab, (tab) => {
+  if (tab === 'quote-generator' && isAuthenticated.value) {
+    fetchSavedQuotes();
+  }
+});
+
+const publishInteractiveQuoteLink = async () => {
+  quoteLinkError.value = '';
+  isPublishingQuote.value = true;
+  try {
+    const headers = await getAdminAuthHeaders();
+    const res = await fetch('/api/quotes', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        clientName: quoteForm.value.clientName,
+        clientEmail: quoteForm.value.clientEmail,
+        clientPhone: quoteForm.value.clientPhone,
+        clientRut: quoteForm.value.clientRut,
+        destination: quoteForm.value.destination,
+        defaultPax: Math.max(1, Number(quoteForm.value.paxTotal) || 1),
+        discountAmount: Math.max(0, Number(quoteForm.value.discountAmount) || 0),
+        taxMode: quoteForm.value.taxMode,
+        notes: quoteForm.value.notes,
+        validUntil: quoteForm.value.validUntil,
+        items: quoteForm.value.items.map((it) => ({
+          id: it.id,
+          title: it.title,
+          description: it.description,
+          unitPrice: Math.round(Number(it.unitPrice) || 0),
+          defaultDate: it.defaultDate || quoteForm.value.activityDate,
+          defaultTimeSlot: it.defaultTimeSlot || 'AM'
+        }))
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.quote) {
+      quoteLinkError.value = data?.error || 'No se pudo generar el link personalizado.';
+      return;
+    }
+
+    const origin = window.location.hostname === 'localhost'
+      ? window.location.origin
+      : 'https://www.wamani.cl';
+    generatedQuoteCode.value = data.quote.code;
+    generatedQuoteLink.value = `${origin}/cotizar/${data.quote.code}`;
+
+    try {
+      await navigator.clipboard.writeText(generatedQuoteLink.value);
+      triggerToast(`¡Link ${data.quote.code} generado y copiado al portapapeles!`);
+    } catch {
+      triggerToast(`¡Link ${data.quote.code} generado!`);
+    }
+
+    await fetchSavedQuotes();
+  } catch {
+    quoteLinkError.value = 'Error de red al guardar la cotización en el servidor.';
+  } finally {
+    isPublishingQuote.value = false;
+  }
+};
+
+const copyQuoteLink = async (url: string) => {
+  try {
+    await navigator.clipboard.writeText(url);
+    triggerToast('Link copiado listo para enviar por Meta / WhatsApp.');
+  } catch {
+    triggerToast(url);
+  }
+};
+
+const sendGeneratedLinkWhatsApp = () => {
+  if (!generatedQuoteLink.value) return;
+  const phone = quoteForm.value.clientPhone.replace(/[^0-9]/g, '');
+  const itemsText = quoteForm.value.items.map((it, idx) =>
+    `${idx + 1}. *${it.title}* (${formatPrice(it.unitPrice)} p/p)`
+  ).join('\n');
+  const text = encodeURIComponent(
+    `Hola${quoteForm.value.clientName ? ` ${quoteForm.value.clientName}` : ''}! Te comparto tu link personalizado de Wamani Experience para revisar los valores, elegir fecha y horario (AM/PM) de tus tours y pagar directo con Webpay Plus:\n\n` +
+    `${itemsText}\n\n` +
+    `🔗 *Abre tu cotización aquí:*\n${generatedQuoteLink.value}`
+  );
+  const waUrl = phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
+  window.open(waUrl, '_blank', 'noopener,noreferrer');
+};
+
+const deleteSavedQuote = async (id: string) => {
+  try {
+    const headers = await getAdminAuthHeaders();
+    const res = await fetch(`/api/quotes?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers
+    });
+    if (res.ok) {
+      savedQuotes.value = savedQuotes.value.filter((q) => q.id !== id);
+      triggerToast('Cotización eliminada.');
+    }
+  } catch {
+    triggerToast('No se pudo eliminar la cotización.');
+  }
+};
+
+const formatQuoteStatus = (status: string) => {
+  const map: Record<string, { label: string; badgeClass: string }> = {
+    pending: { label: 'Pendiente de Pago', badgeClass: 'bg-warning text-dark' },
+    paid: { label: 'Pagada y Reservada', badgeClass: 'bg-success text-white' },
+    expired: { label: 'Vencida', badgeClass: 'bg-secondary text-white' },
+    cancelled: { label: 'Anulada', badgeClass: 'bg-danger text-white' }
+  };
+  return map[status] || map.pending;
 };
 
 // ==============================================================================
@@ -3129,6 +3308,16 @@ const saveEditGalleryForm = () => {
             <p class="small text-white opacity-85 mb-0">Genera propuestas y presupuestos formales para clientes, empresas o grupos con descarga en PDF y envío directo.</p>
           </div>
           <div class="d-flex flex-wrap gap-2">
+            <button
+              type="button"
+              class="btn btn-primary fw-bold d-flex align-items-center gap-2 shadow-sm"
+              :disabled="isPublishingQuote"
+              @click="publishInteractiveQuoteLink"
+            >
+              <span v-if="isPublishingQuote" class="spinner-border spinner-border-sm"></span>
+              <i v-else class="bi bi-link-45deg fs-5"></i>
+              <span>{{ isPublishingQuote ? 'Creando Link...' : 'Generar Link de Pago (Meta)' }}</span>
+            </button>
             <button 
               class="btn btn-accent fw-bold text-dark-mountain d-flex align-items-center gap-2 shadow-sm" 
               :disabled="isGeneratingPdf"
@@ -3151,6 +3340,37 @@ const saveEditGalleryForm = () => {
             </button>
             <button class="btn btn-outline-light fw-semibold d-flex align-items-center gap-2" @click="sendQuoteEmail">
               <i class="bi bi-envelope-fill"></i> Por Correo
+            </button>
+          </div>
+        </div>
+
+        <!-- BANNER LINK GENERADO PARA META / WHATSAPP -->
+        <div v-if="quoteLinkError" class="alert alert-danger rounded-4 d-flex align-items-center gap-2 mb-4">
+          <i class="bi bi-exclamation-triangle-fill fs-5"></i>
+          <span>{{ quoteLinkError }}</span>
+        </div>
+
+        <div
+          v-if="generatedQuoteLink"
+          class="p-3 p-md-4 rounded-4 mb-4 d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3"
+          style="background: rgba(231, 220, 195, 0.14); border: 1px solid rgba(231, 220, 195, 0.45);"
+        >
+          <div>
+            <div class="d-flex align-items-center gap-2 mb-1">
+              <span class="badge bg-accent text-dark-mountain fw-bold font-monospace">{{ generatedQuoteCode }}</span>
+              <strong class="text-white">¡Link directo de cotización y pago Webpay listo para enviar por Meta!</strong>
+            </div>
+            <div class="font-monospace small text-accent text-break">{{ generatedQuoteLink }}</div>
+          </div>
+          <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+            <button type="button" class="btn btn-sm btn-accent fw-bold text-dark-mountain" @click="copyQuoteLink(generatedQuoteLink)">
+              <i class="bi bi-clipboard-check me-1"></i>Copiar Link
+            </button>
+            <a :href="generatedQuoteLink" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-light fw-semibold">
+              <i class="bi bi-box-arrow-up-right me-1"></i>Abrir Vista Cliente
+            </a>
+            <button type="button" class="btn btn-sm btn-whatsapp-custom fw-bold" @click="sendGeneratedLinkWhatsApp">
+              <i class="bi bi-whatsapp me-1"></i>Enviar Link
             </button>
           </div>
         </div>
@@ -3271,6 +3491,24 @@ const saveEditGalleryForm = () => {
                       <div class="input-group input-group-sm">
                         <span class="input-group-text bg-dark text-white-50 border-secondary border-opacity-25" style="font-size: 0.72rem;">$ Unit</span>
                         <input v-model="it.unitPrice" type="number" step="1000" class="form-control admin-input text-white text-end font-monospace">
+                      </div>
+                    </div>
+                    <div class="col-6">
+                      <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-dark text-white-50 border-secondary border-opacity-25" style="font-size: 0.7rem;">Fecha</span>
+                        <input v-model="it.defaultDate" type="date" class="form-control admin-input text-white">
+                      </div>
+                    </div>
+                    <div class="col-6">
+                      <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-dark text-white-50 border-secondary border-opacity-25" style="font-size: 0.7rem;">Horario</span>
+                        <select v-model="it.defaultTimeSlot" class="form-select admin-input text-white">
+                          <option value="AM">AM (Mañana)</option>
+                          <option value="PM">PM (Tarde)</option>
+                          <option value="Full Day">Full Day</option>
+                          <option value="Sunset">Sunset</option>
+                          <option value="A coordinar">A coordinar</option>
+                        </select>
                       </div>
                     </div>
                   </div>
@@ -3561,12 +3799,101 @@ const saveEditGalleryForm = () => {
               <div class="d-flex justify-content-between align-items-center pt-2.5 border-top" style="border-color: #C4DDD7 !important; font-size: 0.68rem;">
                 <div class="d-flex align-items-center gap-2">
                   <img src="/sernatur.webp" alt="Sernatur" height="24">
-                  <span style="color: #082826; font-weight: 700;">Agencia Oficial de Turismo Acreditada en SERNATUR Chile N° 84219</span>
+                  <span style="color: #082826; font-weight: 700;">Agencia Oficial de Turismo Acreditada en SERNATUR Chile N° {{ contentStore.content.legal.sernaturRegistry }}</span>
                 </div>
-                <span style="color: #082826; opacity: 0.85; font-weight: 500;">Wamani Experience SpA &bull; Av. Bernardo O'Higgins 425, Pucón, Chile</span>
+                <span style="color: #082826; opacity: 0.85; font-weight: 500;">{{ contentStore.content.legal.businessName }} &bull; {{ contentStore.content.legal.addressLegal }}, {{ contentStore.content.legal.city }}, Chile</span>
               </div>
 
             </div>
+          </div>
+        </div>
+
+        <!-- HISTORIAL DE LINKS DE COTIZACIÓN PERSONALIZADOS -->
+        <div class="mt-4 pt-4 border-top border-secondary border-opacity-25">
+          <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+            <div>
+              <h4 class="h5 fw-bold text-accent mb-1 d-flex align-items-center gap-2">
+                <i class="bi bi-link-45deg fs-4"></i>
+                <span>Links de Cotización y Pago Generados (Meta / WhatsApp)</span>
+              </h4>
+              <p class="small text-white opacity-75 mb-0">
+                Cada enlace permite al cliente elegir sus fechas y horarios (AM / PM), ver precios desglosados y pagar directo con Transbank Webpay Plus.
+              </p>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-light" :disabled="isLoadingQuotes" @click="fetchSavedQuotes">
+              <i class="bi bi-arrow-clockwise me-1"></i>{{ isLoadingQuotes ? 'Actualizando...' : 'Actualizar Lista' }}
+            </button>
+          </div>
+
+          <div v-if="savedQuotes.length === 0" class="p-4 rounded-4 text-center text-white opacity-75" style="background: rgba(8, 40, 38, 0.4); border: 1px dashed rgba(231, 220, 195, 0.25);">
+            Aún no hay links generados. Arma una cotización arriba y presiona <strong>"Generar Link de Pago (Meta)"</strong>.
+          </div>
+
+          <div v-else class="table-responsive rounded-4" style="background: rgba(8, 40, 38, 0.45); border: 1px solid rgba(231, 220, 195, 0.2);">
+            <table class="table table-dark table-hover align-middle mb-0 small">
+              <thead>
+                <tr class="text-accent">
+                  <th>Código</th>
+                  <th>Cliente</th>
+                  <th>Experiencias</th>
+                  <th>Pax Base</th>
+                  <th>Estado</th>
+                  <th class="text-end">Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="sq in savedQuotes" :key="sq.id">
+                  <td>
+                    <span class="badge bg-accent text-dark-mountain font-monospace fw-bold">{{ sq.code }}</span>
+                  </td>
+                  <td>
+                    <div class="fw-semibold text-white">{{ sq.clientName || 'Sin nombre asignado' }}</div>
+                    <div class="text-white-50" style="font-size: 0.72rem;">{{ sq.clientPhone || sq.clientEmail || sq.destination }}</div>
+                  </td>
+                  <td>
+                    <div v-for="it in sq.items" :key="it.id" class="text-white">
+                      • {{ it.title }} <span class="text-accent">({{ formatPrice(it.unitPrice) }})</span>
+                    </div>
+                  </td>
+                  <td class="font-monospace">{{ sq.defaultPax }} pax</td>
+                  <td>
+                    <span class="badge" :class="formatQuoteStatus(sq.status).badgeClass">
+                      {{ formatQuoteStatus(sq.status).label }}
+                    </span>
+                    <div v-if="sq.buyOrder" class="font-monospace text-accent mt-1" style="font-size: 0.7rem;">{{ sq.buyOrder }}</div>
+                  </td>
+                  <td class="text-end">
+                    <div class="d-inline-flex gap-1">
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-outline-accent"
+                        title="Copiar link"
+                        @click="copyQuoteLink(`https://www.wamani.cl/cotizar/${sq.code}`)"
+                      >
+                        <i class="bi bi-clipboard"></i>
+                      </button>
+                      <a
+                        :href="`/cotizar/${sq.code}`"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="btn btn-sm btn-outline-light"
+                        title="Abrir vista cliente"
+                      >
+                        <i class="bi bi-box-arrow-up-right"></i>
+                      </a>
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-outline-danger"
+                        title="Eliminar link"
+                        @click="deleteSavedQuote(sq.id)"
+                      >
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </div>

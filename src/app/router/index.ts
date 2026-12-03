@@ -50,6 +50,16 @@ const router = createRouter({
       }
     },
     {
+      path: '/cotizar/:code',
+      name: 'quote',
+      component: () => import('@/views/quote/QuoteCheckoutView.vue'),
+      meta: {
+        title: 'Cotización y Reserva Personalizada | WAMANI EXPERIENCE',
+        description: 'Revisa tu cotización personalizada, elige fechas y horarios, y confirma tu reserva con Transbank Webpay Plus.',
+        robots: 'noindex, nofollow'
+      }
+    },
+    {
       path: '/nosotros',
       name: 'about',
       component: () => import('@/views/about/AboutView.vue'),

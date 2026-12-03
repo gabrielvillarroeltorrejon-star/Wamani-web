@@ -185,6 +185,27 @@ export default async function handler(req, res) {
       if (!updErr && updatedRow) {
         persistedBooking = mapOrderToBookingResponse(updatedRow);
 
+        // Si corresponde a una cotización personalizada (/cotizar/:code), marcarla como pagada
+        if (isApproved && String(existingOrder.experience_slug || '').startsWith('quote:')) {
+          const quoteCode = String(existingOrder.experience_slug).slice('quote:'.length).trim();
+          if (quoteCode) {
+            try {
+              await supabaseAdmin
+                .from('custom_quotes')
+                .update({
+                  status: 'paid',
+                  buy_order: existingOrder.buy_order,
+                  booking_id: existingOrder.id,
+                  paid_at: new Date().toISOString(),
+                  updated_at: new Date().toISOString()
+                })
+                .eq('code', quoteCode);
+            } catch (quoteUpdErr) {
+              console.warn('Aviso al marcar cotización personalizada como pagada:', quoteUpdErr?.message);
+            }
+          }
+        }
+
         // Enviar voucher automáticamente desde backend una sola vez
         if (isApproved && !updatedRow.voucher_sent) {
           const mailResult = await sendVoucherEmail(persistedBooking);

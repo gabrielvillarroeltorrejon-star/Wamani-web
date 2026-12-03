@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { cleanRut, formatRut, validateRut } from '../src/shared/lib/rutUtils.ts';
 import { sanitizeCsvCell, buildCrmCsvContent } from '../src/features/admin/exportCrmCsv.ts';
 import { escapeHtml, sanitizeSubject, validateReturnUrl } from '../api/_lib/security.js';
-import { calculateOrderPricing } from '../api/_lib/pricing.js';
+import { calculateOrderPricing, calculateCustomQuotePricing } from '../api/_lib/pricing.js';
 import { formatConvertedFromCLP } from '../src/shared/lib/currency.ts';
 
 test('rutUtils valida RUTs de 7 y 8 dígitos y rechaza inválidos', () => {
@@ -101,4 +101,55 @@ test('mockData incluye variedad real de dificultades y currency.ts formatea sin 
   const brl = formatConvertedFromCLP(100000, 'BRL');
   assert.ok(usd.includes('$110') && !usd.includes('USD US$'));
   assert.ok(brl.includes('R$') && brl.includes('550'));
+});
+
+test('calculateCustomQuotePricing calcula tours personalizados, fechas AM/PM, descuentos e impide links pagados o vencidos', () => {
+  const futureDate = new Date(Date.now() + 10 * 86400000).toISOString().split('T')[0];
+  const pastDate = '2020-01-01';
+  const sampleQuote = {
+    id: 'qt-test-1',
+    code: 'WAM-TEST1234',
+    status: 'pending',
+    destination: 'Reserva Biológica Huilo Huilo & Zona Sur',
+    discount_amount: 0,
+    tax_mode: 'iva_incluido',
+    valid_until: futureDate,
+    items: [
+      { id: 'it-1', title: 'Huilo Huilo', unitPrice: 85000, defaultDate: futureDate, defaultTimeSlot: 'AM' },
+      { id: 'it-2', title: 'Tour Zona', unitPrice: 45000, defaultDate: futureDate, defaultTimeSlot: 'PM' }
+    ]
+  };
+
+  const bothTours = calculateCustomQuotePricing(
+    sampleQuote,
+    [
+      { itemId: 'it-1', date: futureDate, timeSlot: 'AM' },
+      { itemId: 'it-2', date: futureDate, timeSlot: 'PM' }
+    ],
+    2
+  );
+  assert.equal(bothTours.pax, 2);
+  assert.equal(bothTours.amount, 260000);
+  assert.equal(bothTours.experienceSlug, 'quote:WAM-TEST1234');
+  assert.equal(bothTours.validatedItems.length, 2);
+  assert.equal(bothTours.validatedItems[1].scheduleTime, 'PM');
+
+  const oneTour = calculateCustomQuotePricing(
+    sampleQuote,
+    [{ itemId: 'it-1', date: futureDate, timeSlot: 'AM' }],
+    2
+  );
+  assert.equal(oneTour.amount, 170000);
+
+  const discountedNeto = calculateCustomQuotePricing(
+    { ...sampleQuote, discount_amount: 10000, tax_mode: 'neto_mas_iva' },
+    [{ itemId: 'it-1', date: futureDate, timeSlot: 'Full Day' }],
+    1
+  );
+  assert.equal(discountedNeto.discountAmount, 10000);
+  assert.equal(discountedNeto.amount, Math.round(75000 * 1.19));
+
+  assert.throws(() => calculateCustomQuotePricing({ ...sampleQuote, status: 'paid' }, [{ itemId: 'it-1' }], 1));
+  assert.throws(() => calculateCustomQuotePricing({ ...sampleQuote, valid_until: pastDate }, [{ itemId: 'it-1' }], 1));
+  assert.throws(() => calculateCustomQuotePricing(sampleQuote, [{ itemId: 'it-inexistente' }], 1));
 });

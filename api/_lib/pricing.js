@@ -98,8 +98,117 @@ async function fetchCatalogSources() {
   return { experiences, packages, discounts };
 }
 
+export function calculateCustomQuotePricing(quoteRow, selectedItems, pax) {
+  if (!quoteRow || typeof quoteRow !== 'object') {
+    throw new Error('Cotización no encontrada.');
+  }
+
+  if (quoteRow.status === 'paid') {
+    throw new Error('Esta cotización ya fue pagada y confirmada.');
+  }
+  if (quoteRow.status === 'cancelled') {
+    throw new Error('Esta cotización fue anulada.');
+  }
+  if (quoteRow.status !== 'pending') {
+    throw new Error('Esta cotización ya no se encuentra disponible.');
+  }
+
+  const todayCL = new Date().toISOString().split('T')[0];
+  if (quoteRow.valid_until && String(quoteRow.valid_until) < todayCL) {
+    throw new Error('Esta cotización ha expirado. Solicita un nuevo enlace a Wamani Experience.');
+  }
+
+  const cleanPax = Math.max(1, Math.min(30, Math.floor(Number(pax) || 1)));
+  const rawItems = Array.isArray(quoteRow.items) ? quoteRow.items : [];
+  const selections = Array.isArray(selectedItems) ? selectedItems : [];
+
+  if (selections.length === 0) {
+    throw new Error('Debes seleccionar al menos un tour de la cotización.');
+  }
+
+  const seenIds = new Set();
+  const validatedItems = [];
+  let subtotal = 0;
+
+  for (const sel of selections) {
+    const itemId = String(sel?.itemId || '').trim();
+    if (!itemId || seenIds.has(itemId)) continue;
+    seenIds.add(itemId);
+
+    const quoteItem = rawItems.find((it) => String(it?.id || '').trim() === itemId);
+    if (!quoteItem) {
+      throw new Error(`Ítem de cotización no encontrado: ${itemId}`);
+    }
+
+    const unitPrice = Math.round(Number(quoteItem.unitPrice) || 0);
+    if (!Number.isFinite(unitPrice) || unitPrice < 100) {
+      throw new Error(`Tarifa inválida para ítem de cotización: ${quoteItem.title || itemId}`);
+    }
+
+    subtotal += unitPrice * cleanPax;
+    validatedItems.push({
+      itemId: quoteItem.id,
+      tourId: quoteItem.id,
+      tourTitle: String(quoteItem.title || 'Experiencia Wamani'),
+      quantity: cleanPax,
+      unitPrice,
+      scheduleDate: String(sel?.date || quoteItem.defaultDate || '').trim(),
+      scheduleTime: String(sel?.timeSlot || quoteItem.defaultTimeSlot || 'AM').trim()
+    });
+  }
+
+  if (validatedItems.length === 0) {
+    throw new Error('Debes seleccionar al menos un tour válido de la cotización.');
+  }
+
+  const rawDiscount = Math.max(0, Math.round(Number(quoteRow.discount_amount) || 0));
+  const discountAmount = rawDiscount > 0 ? Math.min(Math.max(0, subtotal - 100), rawDiscount) : 0;
+  const baseAfterDiscount = Math.max(100, subtotal - discountAmount);
+  const finalAmount = quoteRow.tax_mode === 'neto_mas_iva'
+    ? Math.round(baseAfterDiscount * 1.19)
+    : Math.round(baseAfterDiscount);
+
+  const experienceTitle = (
+    validatedItems.length === 1
+      ? validatedItems[0].tourTitle
+      : `Cotización ${quoteRow.code}: ${validatedItems.map((i) => i.tourTitle).join(' + ')}`
+  ).slice(0, 180);
+
+  return {
+    amount: finalAmount,
+    subtotal,
+    discountAmount,
+    pax: cleanPax,
+    experienceTitle,
+    experienceSlug: `quote:${quoteRow.code}`,
+    meetingPoint: quoteRow.destination || 'A coordinar con Wamani Experience',
+    validatedItems,
+    quoteCode: quoteRow.code,
+    quoteId: quoteRow.id
+  };
+}
+
 export async function calculateOrderPricing(payload) {
-  const { mode, experienceSlug, packageId, pax, cartItems, couponCode } = payload || {};
+  const { mode, experienceSlug, packageId, pax, cartItems, couponCode, quoteCode, selectedItems } = payload || {};
+
+  if (mode === 'quote' && quoteCode) {
+    const client = getSupabaseAdmin() || getSupabasePublic();
+    if (!client) {
+      throw new Error('Base de datos no configurada para validar cotización.');
+    }
+    const cleanCode = String(quoteCode).trim().toUpperCase();
+    const { data: quoteRow, error } = await client
+      .from('custom_quotes')
+      .select('*')
+      .eq('code', cleanCode)
+      .maybeSingle();
+
+    if (error || !quoteRow) {
+      throw new Error(`Cotización no encontrada: ${cleanCode}`);
+    }
+    return calculateCustomQuotePricing(quoteRow, selectedItems, pax);
+  }
+
   const { experiences, packages, discounts } = await fetchCatalogSources();
 
   const findExp = (key) => experiences.find(e => e.slug === key || e.id === key);
