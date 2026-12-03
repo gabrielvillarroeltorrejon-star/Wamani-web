@@ -304,7 +304,7 @@ const handleBookWhatsApp = () => {
   const msg = encodeURIComponent(
     `Hola Wamani Experience, deseo reservar el tour: *${experience.value.title}*\n` +
     `📅 Fecha de excursión: *${selectedDate.value}*\n` +
-    `👥 Pasajeros: *${paxCount.value} personas*\n` +
+    `👥 Pasajeros: *${paxCount.value} ${paxCount.value === 1 ? 'persona' : 'personas'}*\n` +
     `🌐 Idiomas de guiado: *${formatLanguages(experience.value.languages)}*\n` +
     `💰 Monto Total: *${formatCLP(totalPriceCLP.value)}*\n\n` +
     `¿Me confirman disponibilidad y los datos para transferir? Muchas gracias.`

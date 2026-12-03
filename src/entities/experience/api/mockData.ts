@@ -17,7 +17,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 35000, currency: 'CLP' },
     duration: { value: 9.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=80',
       alt: 'Andes Panorámico'
@@ -56,7 +56,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 48000, currency: 'CLP' },
     duration: { value: 8.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80',
       alt: 'Portillo y Laguna del Inca'
@@ -95,7 +95,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 35000, currency: 'CLP' },
     duration: { value: 9.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1589394815804-964ed0be2eb5?auto=format&fit=crop&w=1200&q=80',
       alt: 'Valparaíso y Viña del Mar'
@@ -135,7 +135,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 65000, currency: 'CLP' },
     duration: { value: 5.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1506377247377-2a5b3b417ebb?auto=format&fit=crop&w=1200&q=80',
       alt: 'Concha y Toro'
@@ -175,7 +175,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 40000, currency: 'CLP' },
     duration: { value: 9.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1518182170546-076616fd4aa8?auto=format&fit=crop&w=1200&q=80',
       alt: 'Andes Sunset con picnic'
@@ -215,7 +215,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 60000, currency: 'CLP' },
     duration: { value: 5.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1477959858617-67f30bc75b82?auto=format&fit=crop&w=1200&q=80',
       alt: 'Santiago histórico y moderno'
@@ -255,7 +255,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 75000, currency: 'CLP' },
     duration: { value: 9.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1200&q=80',
       alt: 'Isla Negra y Costa'
@@ -295,7 +295,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 60000, currency: 'CLP' },
     duration: { value: 5.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1534177616072-ef7dc120449d?auto=format&fit=crop&w=1200&q=80',
       alt: 'Parque Safari'
@@ -335,7 +335,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 50000, currency: 'CLP' },
     duration: { value: 4.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1510812431401-41d2bd2722f3?auto=format&fit=crop&w=1200&q=80',
       alt: 'Viña Undurraga y degustación'
@@ -375,7 +375,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 55000, currency: 'CLP' },
     duration: { value: 5.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1528823872057-9c018a7a7553?auto=format&fit=crop&w=1200&q=80',
       alt: 'Viña Santa Rita'
@@ -416,7 +416,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 65000, currency: 'CLP' },
     duration: { value: 9.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1200&q=80',
       alt: 'Cajón del Maipo y Termas Valle de Colina'
@@ -456,7 +456,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 25000, currency: 'CLP' },
     duration: { value: 4, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1477959858617-67f30bc75b82?auto=format&fit=crop&w=1200&q=80',
       alt: 'Walking Tour por Santiago histórico'
@@ -496,7 +496,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 35000, currency: 'CLP' },
     duration: { value: 11.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1551632811-561732d1e306?auto=format&fit=crop&w=1200&q=80',
       alt: 'Ski Day en los Andes'
@@ -536,7 +536,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 110000, currency: 'CLP' },
     duration: { value: 11.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1517048676732-d65bc937f952?auto=format&fit=crop&w=1200&q=80',
       alt: 'Ski Day Premium'
@@ -576,7 +576,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 260000, currency: 'CLP' },
     duration: { value: 12, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=1200&q=80',
       alt: 'Moto de nieve en Cajón del Maipo'
@@ -617,7 +617,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 35000, currency: 'CLP' },
     duration: { value: 11.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?auto=format&fit=crop&w=1200&q=80',
       alt: 'Parque Farellones: día de nieve'
@@ -657,7 +657,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 110000, currency: 'CLP' },
     duration: { value: 7.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1518182170546-076616fd4aa8?auto=format&fit=crop&w=1200&q=80',
       alt: 'Andes Beats: After Ski'
@@ -697,7 +697,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 68000, currency: 'CLP' },
     duration: { value: 6.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1506703719100-a0f3a48c0f86?auto=format&fit=crop&w=1200&q=80',
       alt: 'Tour astronómico en Cajón del Maipo'
@@ -738,7 +738,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 350000, currency: 'CLP' },
     duration: { value: 3, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1508614589041-895b88991e3e?auto=format&fit=crop&w=1200&q=80',
       alt: 'Santiago y los Andes en helicóptero'
@@ -777,7 +777,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 40500, currency: 'CLP' },
     duration: { value: 8, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1200&q=80',
       alt: 'Bus panorámico Hop-On Hop-Off Santiago'
@@ -814,7 +814,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 85000, currency: 'CLP' },
     duration: { value: 7.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1510812431401-41d2bd2722f3?auto=format&fit=crop&w=1200&q=80',
       alt: 'Marqués de Casa Concha'
@@ -854,7 +854,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 115000, currency: 'CLP' },
     duration: { value: 7.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1528823872057-9c018a7a7553?auto=format&fit=crop&w=1200&q=80',
       alt: 'Casillero del Diablo nocturno con cena'
@@ -893,7 +893,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 80000, currency: 'CLP' },
     duration: { value: 7.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1518182170546-076616fd4aa8?auto=format&fit=crop&w=1200&q=80',
       alt: 'Monte Luz Sunset 360'
@@ -933,7 +933,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 105000, currency: 'CLP' },
     duration: { value: 8.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1506377247377-2a5b3b417ebb?auto=format&fit=crop&w=1200&q=80',
       alt: 'Valle de Casablanca: tres viñas'
@@ -973,7 +973,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 50000, currency: 'CLP' },
     duration: { value: 5.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1528823872057-9c018a7a7553?auto=format&fit=crop&w=1200&q=80',
       alt: 'Cousiño Macul y Templo Bahá’í'
@@ -1013,7 +1013,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 36000, currency: 'CLP' },
     duration: { value: 6.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1510812431401-41d2bd2722f3?auto=format&fit=crop&w=1200&q=80',
       alt: 'Alyan Sunset'
@@ -1053,7 +1053,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 65000, currency: 'CLP' },
     duration: { value: 5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1530866495561-507c9faab2ed?auto=format&fit=crop&w=1200&q=80',
       alt: 'Rafting en Cajón del Maipo'
@@ -1093,7 +1093,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 160000, currency: 'CLP' },
     duration: { value: 9, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=1200&q=80',
       alt: 'Cuatrimoto Sunset en Cajón del Maipo'
@@ -1134,7 +1134,7 @@ export const mockExperiences: Experience[] = [
     pricing: { basePrice: 50000, currency: 'CLP' },
     duration: { value: 9.5, unit: 'hours' },
     languages: ['es', 'en'],
-    capacity: { min: 2, max: 12 },
+    capacity: { min: 1, max: 12 },
     coverImage: {
       url: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=80',
       alt: 'Andes Panorámico con silla en El Colorado'

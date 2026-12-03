@@ -576,7 +576,7 @@ const DEFAULT_GALLERY: GalleryImage[] = [
   }
 ];
 
-const CATALOG_VERSION = 'v2_2026_11_29tours';
+const CATALOG_VERSION = 'v3_2026_12_min1pax';
 
 const OBSOLETE_TOUR_NAMES = [
   'villarrica',
@@ -593,6 +593,13 @@ const isObsoleteTour = (tour: any): boolean => {
   if (!tour || !tour.title) return false;
   const title = String(tour.title).toLowerCase();
   return OBSOLETE_TOUR_NAMES.some(obs => title.includes(obs));
+};
+
+const normalizeCapacity = (cap?: { min?: number; max?: number } | null): { min: number; max: number } => {
+  const max = Math.max(1, Number(cap?.max) || 12);
+  const rawMin = Number(cap?.min);
+  const min = !Number.isFinite(rawMin) || rawMin <= 2 ? 1 : Math.min(rawMin, max);
+  return { min, max };
 };
 
 const DEFAULT_PACKAGES: TourPackage[] = [
@@ -673,7 +680,8 @@ export const useContentStore = defineStore('content', () => {
           .map((item) => ExperienceSchema.safeParse(item))
           .filter((res) => res.success)
           .map((res) => res.data)
-          .filter((exp) => !isObsoleteTour(exp));
+          .filter((exp) => !isObsoleteTour(exp))
+          .map((exp) => ({ ...exp, capacity: normalizeCapacity(exp.capacity) }));
         if (valid.length > 0) {
           experiences.value = valid;
         } else {
@@ -901,7 +909,7 @@ export const useContentStore = defineStore('content', () => {
               },
               duration: backupExp?.duration || (e.duration ? e.duration : { value: 8, unit: 'hours' }),
               languages: resolvedLanguages,
-              capacity: backupExp?.capacity || (e.capacity ? e.capacity : { min: 2, max: 12 }),
+              capacity: normalizeCapacity(backupExp?.capacity || e.capacity),
               coverImage: resolvedCover,
               gallery: resolvedGallery,
               tags: (e.tags && e.tags.length > 0) ? e.tags : (backupExp?.tags || []),
@@ -923,7 +931,7 @@ export const useContentStore = defineStore('content', () => {
         const expDataIds = new Set(expData.map(e => e.id));
         catalogBackupMap.forEach((exp, id) => {
           if (!expDataIds.has(id) && !isObsoleteTour(exp)) {
-            cloudExperiences.push(exp);
+            cloudExperiences.push({ ...exp, capacity: normalizeCapacity(exp.capacity) });
           }
         });
 
@@ -944,7 +952,9 @@ export const useContentStore = defineStore('content', () => {
         try {
           const { data: catData } = await supabase.from('site_content').select('data').eq('key', 'experiences_catalog').single();
           if (catData?.data && Array.isArray(catData.data) && catData.data.length > 0) {
-            const cloudCat = (catData.data as Experience[]).filter(e => !isObsoleteTour(e));
+            const cloudCat = (catData.data as Experience[])
+              .filter(e => !isObsoleteTour(e))
+              .map(e => ({ ...e, capacity: normalizeCapacity(e.capacity) }));
             if (cloudCat.length > 0) {
               const cloudIds = new Set(cloudCat.map(e => e.id));
               const localOnly = experiences.value.filter(e => !cloudIds.has(e.id) && !isObsoleteTour(e));

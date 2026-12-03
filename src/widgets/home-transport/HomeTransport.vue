@@ -23,7 +23,7 @@ const transportServices = computed<TransportServiceCard[]>(() => {
 const transportOrigin = ref('Aeropuerto Internacional de Santiago (SCL)');
 const transportDestination = ref('Santiago Centro / Providencia / Las Condes');
 const transportDate = ref(new Date(Date.now() + 86400000).toISOString().split('T')[0]);
-const transportPax = ref(2);
+const transportPax = ref(1);
 
 const requestTransportWhatsApp = (serviceTitle?: string, customTag?: string) => {
   const origin = transportOrigin.value;
@@ -38,7 +38,7 @@ const requestTransportWhatsApp = (serviceTitle?: string, customTag?: string) => 
     `📍 Origen: *${origin}*\n` +
     `🏁 Destino: *${dest}*\n` +
     `📅 Fecha requerida: *${date}*\n` +
-    `👥 Pasajeros: *${pax} personas*\n\n` +
+    `👥 Pasajeros: *${pax} ${pax === 1 ? 'persona' : 'personas'}*\n\n` +
     `Hola Wamani, deseo cotizar este traslado privado. ¿Me podrían indicar tarifa y disponibilidad de chofer? ¡Muchas gracias!`
   );
 
