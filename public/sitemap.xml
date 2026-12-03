@@ -3,19 +3,19 @@
 
   <!-- Páginas Principales -->
   <url>
-    <loc>https://wamani.cl/</loc>
+    <loc>https://www.wamani.cl/</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias</loc>
+    <loc>https://www.wamani.cl/experiencias</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/nosotros</loc>
+    <loc>https://www.wamani.cl/nosotros</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
@@ -23,175 +23,175 @@
 
   <!-- Catálogo Activo de Experiencias -->
   <url>
-    <loc>https://wamani.cl/experiencias/andes-panoramico</loc>
+    <loc>https://www.wamani.cl/experiencias/andes-panoramico</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/portillo-y-laguna-del-inca</loc>
+    <loc>https://www.wamani.cl/experiencias/portillo-y-laguna-del-inca</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/valparaiso-y-vina-del-mar</loc>
+    <loc>https://www.wamani.cl/experiencias/valparaiso-y-vina-del-mar</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/concha-y-toro-centro-del-vino</loc>
+    <loc>https://www.wamani.cl/experiencias/concha-y-toro-centro-del-vino</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/andes-sunset-con-picnic</loc>
+    <loc>https://www.wamani.cl/experiencias/andes-sunset-con-picnic</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/santiago-historico-y-moderno</loc>
+    <loc>https://www.wamani.cl/experiencias/santiago-historico-y-moderno</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/isla-negra-algarrobo-y-vina-undurraga</loc>
+    <loc>https://www.wamani.cl/experiencias/isla-negra-algarrobo-y-vina-undurraga</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/parque-safari-desde-santiago</loc>
+    <loc>https://www.wamani.cl/experiencias/parque-safari-desde-santiago</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/vina-undurraga-y-degustacion</loc>
+    <loc>https://www.wamani.cl/experiencias/vina-undurraga-y-degustacion</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/vina-santa-rita-y-degustacion</loc>
+    <loc>https://www.wamani.cl/experiencias/vina-santa-rita-y-degustacion</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/cajon-del-maipo-y-termas-valle-de-colina</loc>
+    <loc>https://www.wamani.cl/experiencias/cajon-del-maipo-y-termas-valle-de-colina</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/walking-tour-por-santiago-historico</loc>
+    <loc>https://www.wamani.cl/experiencias/walking-tour-por-santiago-historico</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/ski-day-en-los-andes</loc>
+    <loc>https://www.wamani.cl/experiencias/ski-day-en-los-andes</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/ski-day-premium-en-los-andes</loc>
+    <loc>https://www.wamani.cl/experiencias/ski-day-premium-en-los-andes</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/moto-de-nieve-en-cajon-del-maipo</loc>
+    <loc>https://www.wamani.cl/experiencias/moto-de-nieve-en-cajon-del-maipo</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/parque-farellones-dia-de-nieve</loc>
+    <loc>https://www.wamani.cl/experiencias/parque-farellones-dia-de-nieve</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/andes-beats-after-ski</loc>
+    <loc>https://www.wamani.cl/experiencias/andes-beats-after-ski</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/tour-astronomico-en-cajon-del-maipo</loc>
+    <loc>https://www.wamani.cl/experiencias/tour-astronomico-en-cajon-del-maipo</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/santiago-y-los-andes-en-helicoptero</loc>
+    <loc>https://www.wamani.cl/experiencias/santiago-y-los-andes-en-helicoptero</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/bus-panoramico-hop-on-hop-off-santiago</loc>
+    <loc>https://www.wamani.cl/experiencias/bus-panoramico-hop-on-hop-off-santiago</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/concha-y-toro-marques-de-casa-concha</loc>
+    <loc>https://www.wamani.cl/experiencias/concha-y-toro-marques-de-casa-concha</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/casillero-del-diablo-nocturno-con-cena</loc>
+    <loc>https://www.wamani.cl/experiencias/casillero-del-diablo-nocturno-con-cena</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/monte-luz-sunset-360</loc>
+    <loc>https://www.wamani.cl/experiencias/monte-luz-sunset-360</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/valle-de-casablanca-tres-vinas</loc>
+    <loc>https://www.wamani.cl/experiencias/valle-de-casablanca-tres-vinas</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/cousino-macul-y-templo-bahai</loc>
+    <loc>https://www.wamani.cl/experiencias/cousino-macul-y-templo-bahai</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/alyan-sunset</loc>
+    <loc>https://www.wamani.cl/experiencias/alyan-sunset</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/rafting-en-cajon-del-maipo</loc>
+    <loc>https://www.wamani.cl/experiencias/rafting-en-cajon-del-maipo</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/cuatrimoto-sunset-en-cajon-del-maipo</loc>
+    <loc>https://www.wamani.cl/experiencias/cuatrimoto-sunset-en-cajon-del-maipo</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/experiencias/andes-panoramico-con-silla-en-el-colorado</loc>
+    <loc>https://www.wamani.cl/experiencias/andes-panoramico-con-silla-en-el-colorado</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
@@ -199,25 +199,25 @@
 
   <!-- Legal & Políticas -->
   <url>
-    <loc>https://wamani.cl/politica-de-privacidad</loc>
+    <loc>https://www.wamani.cl/politica-de-privacidad</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.3</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/terminos-y-condiciones</loc>
+    <loc>https://www.wamani.cl/terminos-y-condiciones</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.3</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/politica-de-cookies</loc>
+    <loc>https://www.wamani.cl/politica-de-cookies</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.3</priority>
   </url>
   <url>
-    <loc>https://wamani.cl/politica-de-reembolsos</loc>
+    <loc>https://www.wamani.cl/politica-de-reembolsos</loc>
     <lastmod>2026-12-03</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.3</priority>

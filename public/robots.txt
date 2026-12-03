@@ -4,4 +4,4 @@ Disallow: /admin
 Disallow: /api/
 Disallow: /checkout
 
-Sitemap: https://wamani.cl/sitemap.xml
+Sitemap: https://www.wamani.cl/sitemap.xml

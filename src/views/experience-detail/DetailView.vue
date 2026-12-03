@@ -65,14 +65,14 @@ function updateTourSeoAndSchema() {
 
   const title = exp.seo?.metaTitle || `${exp.title} | WAMANI EXPERIENCE`;
   const description = exp.seo?.metaDescription || exp.summary || exp.description.slice(0, 155);
-  const imageUrl = exp.heroBannerUrl || exp.coverImage?.url || 'https://wamani.cl/hero-poster.jpg';
+  const imageUrl = exp.heroBannerUrl || exp.coverImage?.url || 'https://www.wamani.cl/hero-poster.jpg';
   const absoluteImage =
     imageUrl && imageUrl.startsWith('http')
       ? imageUrl
       : imageUrl && !imageUrl.startsWith('data:')
-        ? `https://wamani.cl${imageUrl.startsWith('/') ? '' : '/'}${imageUrl}`
-        : 'https://wamani.cl/hero-poster.jpg';
-  const canonicalUrl = `https://wamani.cl/experiencias/${exp.slug}`;
+        ? `https://www.wamani.cl${imageUrl.startsWith('/') ? '' : '/'}${imageUrl}`
+        : 'https://www.wamani.cl/hero-poster.jpg';
+  const canonicalUrl = `https://www.wamani.cl/experiencias/${exp.slug}`;
 
   document.title = title;
   setHeadMeta('name', 'description', description);
@@ -98,7 +98,7 @@ function updateTourSeoAndSchema() {
         provider: {
           '@type': 'TravelAgency',
           name: 'Wamani Experience',
-          url: 'https://wamani.cl'
+          url: 'https://www.wamani.cl'
         },
         offers: {
           '@type': 'Offer',
@@ -111,8 +111,8 @@ function updateTourSeoAndSchema() {
       {
         '@type': 'BreadcrumbList',
         itemListElement: [
-          { '@type': 'ListItem', position: 1, name: 'Inicio', item: 'https://wamani.cl/' },
-          { '@type': 'ListItem', position: 2, name: 'Experiencias', item: 'https://wamani.cl/experiencias' },
+          { '@type': 'ListItem', position: 1, name: 'Inicio', item: 'https://www.wamani.cl/' },
+          { '@type': 'ListItem', position: 2, name: 'Experiencias', item: 'https://www.wamani.cl/experiencias' },
           { '@type': 'ListItem', position: 3, name: exp.title, item: canonicalUrl }
         ]
       }

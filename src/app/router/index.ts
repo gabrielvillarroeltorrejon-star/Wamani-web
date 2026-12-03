@@ -3,7 +3,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 const DEFAULT_TITLE = 'WAMANI EXPERIENCE | Expediciones y Turismo Aventura en Chile'
 const DEFAULT_DESCRIPTION =
   'Operador turístico oficial en Chile. Expediciones andinas, viñas, astroturismo y experiencias de montaña guiadas desde Santiago.'
-const CANONICAL_ORIGIN = 'https://wamani.cl'
+const CANONICAL_ORIGIN = 'https://www.wamani.cl'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
