@@ -530,12 +530,12 @@ main {
 }
 
 .navbar-scrolled {
-  background: rgba($verde-wamani-dark, 0.94) !important;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   padding-top: 0.75rem !important;
   padding-bottom: 0.75rem !important;
-  border-bottom: 1px solid rgba($beige-tierra, 0.22) !important;
+  border-bottom: none !important;
 }
 
 @media (max-width: 991.98px) {
