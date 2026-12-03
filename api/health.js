@@ -1,4 +1,5 @@
 import { applyCors } from './_lib/security.js';
+import { getServiceRoleStatus } from './_lib/supabaseAdmin.js';
 
 export default function handler(req, res) {
   const corsOk = applyCors(req, res, 'GET,OPTIONS');
@@ -15,6 +16,7 @@ export default function handler(req, res) {
     status: 'ok',
     service: 'Wamani Experience API',
     environment: forceIntegration ? 'INTEGRATION' : 'PRODUCTION',
+    supabaseServiceRole: getServiceRoleStatus(),
     timestamp: new Date().toISOString()
   });
 }

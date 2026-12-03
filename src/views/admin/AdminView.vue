@@ -1750,6 +1750,9 @@ const publishInteractiveQuoteLink = async () => {
       : 'https://www.wamani.cl';
     generatedQuoteCode.value = data.quote.code;
     generatedQuoteLink.value = `${origin}/cotizar/${data.quote.code}`;
+    if (data.warning) {
+      quoteLinkError.value = data.warning;
+    }
 
     try {
       await navigator.clipboard.writeText(generatedQuoteLink.value);

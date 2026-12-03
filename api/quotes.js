@@ -1,8 +1,30 @@
 import crypto from 'node:crypto';
 import { applyCors, checkRateLimit } from './_lib/security.js';
-import { getSupabaseAdmin, verifyAdminRequest } from './_lib/supabaseAdmin.js';
+import {
+  getSupabaseAdmin,
+  getSupabaseUserClient,
+  getServiceRoleStatus,
+  verifyAdminRequest
+} from './_lib/supabaseAdmin.js';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function isMissingTableError(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '');
+  return code === '42P01' || code === 'PGRST205' || /relation .*custom_quotes.* does not exist|could not find the table .*custom_quotes/i.test(msg);
+}
+
+function getDbClientForAdmin(authToken) {
+  const serviceStatus = getServiceRoleStatus();
+  const adminClient = getSupabaseAdmin();
+  if (serviceStatus === 'service_role' && adminClient) {
+    return adminClient;
+  }
+  const userClient = getSupabaseUserClient(authToken);
+  return userClient || adminClient;
+}
 
 function generateQuoteCode() {
   const bytes = crypto.randomBytes(8);
@@ -74,13 +96,18 @@ export default async function handler(req, res) {
         .maybeSingle();
 
       if (error) {
-        if (error.code === '42P01' || String(error.message || '').includes('custom_quotes')) {
+        if (isMissingTableError(error)) {
           return res.status(503).json({ error: 'Falta ejecutar la migración SQL 20261204_custom_quotes.sql en Supabase.' });
         }
-        return res.status(500).json({ error: 'Error al consultar la cotización.' });
+        return res.status(500).json({ error: `Error al consultar la cotización (${error.code || 'DB'}): ${error.message}` });
       }
 
       if (!row) {
+        if (getServiceRoleStatus() === 'anon_or_publishable') {
+          return res.status(503).json({
+            error: 'La variable SUPABASE_SERVICE_ROLE_KEY en Vercel tiene la clave pública (anon) en vez de la clave secreta (service_role). Actualízala en Vercel → Settings → Environment Variables.'
+          });
+        }
         return res.status(404).json({ error: 'Cotización no encontrada.' });
       }
 
@@ -92,17 +119,18 @@ export default async function handler(req, res) {
       return res.status(401).json({ error: auth.error || 'No autorizado' });
     }
 
-    const { data: rows, error } = await supabaseAdmin
+    const dbClient = getDbClientForAdmin(auth.token);
+    const { data: rows, error } = await dbClient
       .from('custom_quotes')
       .select('*')
       .order('created_at', { ascending: false })
       .limit(100);
 
     if (error) {
-      if (error.code === '42P01' || String(error.message || '').includes('custom_quotes')) {
+      if (isMissingTableError(error)) {
         return res.status(503).json({ error: 'Falta ejecutar la migración SQL 20261204_custom_quotes.sql en Supabase.' });
       }
-      return res.status(500).json({ error: 'Error al listar cotizaciones.' });
+      return res.status(500).json({ error: `Error al listar cotizaciones (${error.code || 'DB'}): ${error.message}` });
     }
 
     return res.status(200).json({ quotes: (rows || []).map(mapQuoteRow) });
@@ -156,25 +184,30 @@ export default async function handler(req, res) {
       items: normalizedItems
     };
 
-    const { data: inserted, error } = await supabaseAdmin
+    const dbClient = getDbClientForAdmin(auth.token);
+    const { data: inserted, error } = await dbClient
       .from('custom_quotes')
       .insert(record)
       .select('*')
       .single();
 
     if (error) {
-      if (error.code === '42P01' || String(error.message || '').includes('custom_quotes')) {
+      if (isMissingTableError(error)) {
         return res.status(503).json({
           error: 'Falta crear la tabla custom_quotes en Supabase. Ejecuta la migración SQL 20261204_custom_quotes.sql.'
         });
       }
-      console.error('Error al crear custom_quote:', error.message);
-      return res.status(500).json({ error: 'No se pudo guardar la cotización.' });
+      console.error('Error al crear custom_quote:', error.code, error.message);
+      return res.status(500).json({ error: `No se pudo guardar la cotización (${error.code || 'DB'}): ${error.message}` });
     }
 
+    const keyStatus = getServiceRoleStatus();
     return res.status(201).json({
       quote: mapQuoteRow(inserted),
-      shareUrl: `https://www.wamani.cl/cotizar/${inserted.code}`
+      shareUrl: `https://www.wamani.cl/cotizar/${inserted.code}`,
+      warning: keyStatus === 'anon_or_publishable'
+        ? 'Aviso: SUPABASE_SERVICE_ROLE_KEY en Vercel parece ser la clave pública (anon). Reemplázala por la clave service_role para que tus clientes puedan abrir el link público y pagar en Webpay.'
+        : undefined
     });
   }
 
@@ -189,7 +222,8 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Se requiere id de cotización.' });
     }
 
-    const { error } = await supabaseAdmin
+    const dbClient = getDbClientForAdmin(auth.token);
+    const { error } = await dbClient
       .from('custom_quotes')
       .delete()
       .eq('id', id);
