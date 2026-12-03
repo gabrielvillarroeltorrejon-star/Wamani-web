@@ -66,8 +66,7 @@ const ensureGoogleTranslateLoaded = () => {
     (window as any).googleTranslateElementInit = () => {
       new (window as any).google.translate.TranslateElement({
         pageLanguage: 'es',
-        includedLanguages: 'es,en,pt,fr,zh-CN,it',
-        layout: (window as any).google.translate.TranslateElement.InlineLayout.SIMPLE
+        includedLanguages: 'es,en,pt,fr,zh-CN,it'
       }, 'google_translate_element')
     }
   }
