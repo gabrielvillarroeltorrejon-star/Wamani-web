@@ -98,7 +98,7 @@ async function fetchCatalogSources() {
   return { experiences, packages, discounts };
 }
 
-export function calculateCustomQuotePricing(quoteRow, selectedItems, pax) {
+export function calculateCustomQuotePricing(quoteRow, selectedItems, pax, extraTours = [], catalogExperiences = []) {
   if (!quoteRow || typeof quoteRow !== 'object') {
     throw new Error('Cotización no encontrada.');
   }
@@ -121,8 +121,9 @@ export function calculateCustomQuotePricing(quoteRow, selectedItems, pax) {
   const cleanPax = Math.max(1, Math.min(30, Math.floor(Number(pax) || 1)));
   const rawItems = Array.isArray(quoteRow.items) ? quoteRow.items : [];
   const selections = Array.isArray(selectedItems) ? selectedItems : [];
+  const extraSelections = Array.isArray(extraTours) ? extraTours : [];
 
-  if (selections.length === 0) {
+  if (selections.length === 0 && extraSelections.length === 0) {
     throw new Error('Debes seleccionar al menos un tour de la cotización.');
   }
 
@@ -153,7 +154,38 @@ export function calculateCustomQuotePricing(quoteRow, selectedItems, pax) {
       quantity: cleanPax,
       unitPrice,
       scheduleDate: String(sel?.date || quoteItem.defaultDate || '').trim(),
-      scheduleTime: String(sel?.timeSlot || quoteItem.defaultTimeSlot || 'AM').trim()
+      scheduleTime: String(sel?.timeSlot || quoteItem.defaultTimeSlot || 'AM').trim(),
+      isExtra: false
+    });
+  }
+
+  const seenExtraIds = new Set();
+  const catalogList = Array.isArray(catalogExperiences) ? catalogExperiences : [];
+  for (const ext of extraSelections) {
+    const key = String(ext?.tourId || ext?.slug || '').trim();
+    if (!key || seenExtraIds.has(key)) continue;
+    seenExtraIds.add(key);
+
+    const exp = catalogList.find((e) => e.id === key || e.slug === key);
+    if (!exp) {
+      throw new Error(`Experiencia adicional no encontrada o inactiva: ${key}`);
+    }
+
+    const unitPrice = Math.round(Number(exp.basePrice) || 0);
+    if (!Number.isFinite(unitPrice) || unitPrice < 100) {
+      throw new Error(`Tarifa inválida para experiencia adicional: ${exp.title || key}`);
+    }
+
+    subtotal += unitPrice * cleanPax;
+    validatedItems.push({
+      itemId: `extra:${exp.id}`,
+      tourId: exp.id,
+      tourTitle: String(exp.title || key),
+      quantity: cleanPax,
+      unitPrice,
+      scheduleDate: String(ext?.date || '').trim(),
+      scheduleTime: String(ext?.timeSlot || 'AM').trim(),
+      isExtra: true
     });
   }
 
@@ -189,7 +221,7 @@ export function calculateCustomQuotePricing(quoteRow, selectedItems, pax) {
 }
 
 export async function calculateOrderPricing(payload) {
-  const { mode, experienceSlug, packageId, pax, cartItems, couponCode, quoteCode, selectedItems } = payload || {};
+  const { mode, experienceSlug, packageId, pax, cartItems, couponCode, quoteCode, selectedItems, extraTours } = payload || {};
 
   if (mode === 'quote' && quoteCode) {
     const client = getSupabaseAdmin() || getSupabasePublic();
@@ -206,7 +238,13 @@ export async function calculateOrderPricing(payload) {
     if (error || !quoteRow) {
       throw new Error(`Cotización no encontrada: ${cleanCode}`);
     }
-    return calculateCustomQuotePricing(quoteRow, selectedItems, pax);
+
+    let catalogExperiences = [];
+    if (Array.isArray(extraTours) && extraTours.length > 0) {
+      const sources = await fetchCatalogSources();
+      catalogExperiences = sources.experiences || [];
+    }
+    return calculateCustomQuotePricing(quoteRow, selectedItems, pax, extraTours, catalogExperiences);
   }
 
   const { experiences, packages, discounts } = await fetchCatalogSources();

@@ -149,6 +149,25 @@ test('calculateCustomQuotePricing calcula tours personalizados, fechas AM/PM, de
   assert.equal(discountedNeto.discountAmount, 10000);
   assert.equal(discountedNeto.amount, Math.round(75000 * 1.19));
 
+  const withExtraTour = calculateCustomQuotePricing(
+    sampleQuote,
+    [{ itemId: 'it-1', date: futureDate, timeSlot: 'AM' }],
+    2,
+    [{ tourId: 'exp-004', date: futureDate, timeSlot: 'PM' }],
+    [{ id: 'exp-004', slug: 'concha-y-toro-centro-del-vino', title: 'Concha y Toro: Centro del Vino', basePrice: 65000 }]
+  );
+  assert.equal(withExtraTour.pax, 2);
+  assert.equal(withExtraTour.amount, (85000 + 65000) * 2);
+  assert.equal(withExtraTour.validatedItems.length, 2);
+  assert.equal(withExtraTour.validatedItems[1].isExtra, true);
+
+  assert.throws(() => calculateCustomQuotePricing(
+    sampleQuote,
+    [{ itemId: 'it-1', date: futureDate, timeSlot: 'AM' }],
+    1,
+    [{ tourId: 'exp-inexistente', date: futureDate, timeSlot: 'PM' }],
+    []
+  ));
   assert.throws(() => calculateCustomQuotePricing({ ...sampleQuote, status: 'paid' }, [{ itemId: 'it-1' }], 1));
   assert.throws(() => calculateCustomQuotePricing({ ...sampleQuote, valid_until: pastDate }, [{ itemId: 'it-1' }], 1));
   assert.throws(() => calculateCustomQuotePricing(sampleQuote, [{ itemId: 'it-inexistente' }], 1));

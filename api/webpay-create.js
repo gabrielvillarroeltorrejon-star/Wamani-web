@@ -60,6 +60,7 @@ export default async function handler(req, res) {
       couponCode,
       quoteCode,
       selectedItems,
+      extraTours,
       bookingDate,
       customerData,
       returnUrl
@@ -74,7 +75,8 @@ export default async function handler(req, res) {
       cartItems,
       couponCode,
       quoteCode,
-      selectedItems
+      selectedItems,
+      extraTours
     });
 
     const tbk = getTransbankCredentials();
