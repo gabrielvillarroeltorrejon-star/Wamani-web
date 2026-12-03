@@ -66,4 +66,17 @@ const router = createRouter({
   }
 })
 
+const CANONICAL_ORIGIN = 'https://wamani.cl'
+
+router.afterEach((to) => {
+  const canonicalUrl = `${CANONICAL_ORIGIN}${to.path === '/' ? '/' : to.path}`
+  let link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')
+  if (!link) {
+    link = document.createElement('link')
+    link.setAttribute('rel', 'canonical')
+    document.head.appendChild(link)
+  }
+  link.setAttribute('href', canonicalUrl)
+})
+
 export default router
