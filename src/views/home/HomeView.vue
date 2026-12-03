@@ -14,11 +14,9 @@ const contentStore = useContentStore();
 
 const featuredExperiences = computed(() => contentStore.experiences.slice(0, 9));
 const reviewsSectionRef = ref<HTMLElement | null>(null);
-const elfsightHostRef = ref<HTMLElement | null>(null);
 const useFallbackReviews = ref(false);
 
 let reviewsObserver: IntersectionObserver | null = null;
-let elfsightCheckTimer: ReturnType<typeof setTimeout> | null = null;
 
 const loadElfsightWidget = () => {
   if (!contentStore.content.home.reviews.elfsightWidgetId) {
@@ -37,14 +35,6 @@ const loadElfsightWidget = () => {
     };
     document.head.appendChild(script);
   }
-
-  // Fallback automático si bloqueador/ITP impide hidratar Elfsight en 3.5s
-  elfsightCheckTimer = setTimeout(() => {
-    const el = elfsightHostRef.value;
-    if (!el || el.children.length === 0 || el.offsetHeight < 40) {
-      useFallbackReviews.value = true;
-    }
-  }, 3500);
 };
 
 onMounted(() => {
@@ -62,7 +52,7 @@ onMounted(() => {
           reviewsObserver = null;
         }
       },
-      { rootMargin: '400px 0px' }
+      { rootMargin: '600px 0px' }
     );
     reviewsObserver.observe(reviewsSectionRef.value);
   } else {
@@ -72,7 +62,6 @@ onMounted(() => {
 
 onUnmounted(() => {
   reviewsObserver?.disconnect();
-  if (elfsightCheckTimer) clearTimeout(elfsightCheckTimer);
 });
 </script>
 
@@ -137,17 +126,15 @@ onUnmounted(() => {
           </p>
         </div>
 
-        <!-- Elfsight TripAdvisor Reviews Widget con reserva de altura (CLS) y fallback automático -->
+        <!-- Elfsight TripAdvisor Reviews Widget con reserva de altura (CLS) -->
         <div
           v-if="contentStore.content.home.reviews.elfsightWidgetId && !useFallbackReviews"
           class="elfsight-widget-wrapper mb-4"
           style="min-height: 420px;"
         >
           <div
-            ref="elfsightHostRef"
             :key="contentStore.content.home.reviews.elfsightWidgetId"
             :class="'elfsight-app-' + contentStore.content.home.reviews.elfsightWidgetId"
-            data-elfsight-app-lazy
           ></div>
         </div>
         <ReviewsCarousel v-else />

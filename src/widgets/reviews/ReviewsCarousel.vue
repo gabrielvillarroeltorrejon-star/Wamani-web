@@ -93,7 +93,7 @@ onUnmounted(() => {
       <div v-else class="w-100 text-center py-5 text-white">
         <i class="bi bi-chat-square-quote fs-1 text-accent mb-3 d-block"></i>
         <p class="mb-0 fw-medium">Las reseñas están siendo validadas y se sincronizarán pronto.</p>
-        <a href="https://www.tripadvisor.cl/" target="_blank" class="text-accent text-decoration-underline small mt-2 d-inline-block">Ver opiniones directamente en TripAdvisor</a>
+        <a href="https://www.tripadvisor.cl/Attraction_Review-g294305-d33952297-Reviews-Wamani_experience-Santiago_Santiago_Metropolitan_Region.html" target="_blank" rel="noopener noreferrer" class="text-accent text-decoration-underline small mt-2 d-inline-block">Ver opiniones directamente en TripAdvisor</a>
       </div>
     </div>
 
