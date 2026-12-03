@@ -20,6 +20,8 @@ const isDesktopLangOpen = ref(false)
 const isMobileLangOpen = ref(false)
 const langDesktopRef = ref<HTMLElement | null>(null)
 const langMobileRef = ref<HTMLElement | null>(null)
+const currentLang = ref('es')
+let langRetryTimer: ReturnType<typeof setInterval> | null = null
 const runtimeError = ref<string | null>(null)
 
 const languages = [
@@ -81,9 +83,34 @@ const ensureGoogleTranslateLoaded = () => {
   }
 }
 
+const setGoogTransCookie = (langCode: string) => {
+  const hostname = window.location.hostname
+  const isLocalOrIp = hostname === 'localhost' || hostname === '127.0.0.1' || /^\d+\.\d+\.\d+\.\d+$/.test(hostname)
+  const rootDomain = hostname.replace(/^www\./, '')
+
+  if (langCode === 'es') {
+    document.cookie = 'googtrans=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/;'
+    if (!isLocalOrIp) {
+      document.cookie = `googtrans=; expires=Thu, 01 Jan 1970 00:00:00 GMT; domain=.${rootDomain}; path=/;`
+      if (hostname !== rootDomain) {
+        document.cookie = `googtrans=; expires=Thu, 01 Jan 1970 00:00:00 GMT; domain=.${hostname}; path=/;`
+      }
+    }
+    return
+  }
+
+  document.cookie = `googtrans=/es/${langCode}; path=/; SameSite=Lax;`
+  if (!isLocalOrIp) {
+    document.cookie = `googtrans=/es/${langCode}; domain=.${rootDomain}; path=/; SameSite=Lax;`
+    if (hostname !== rootDomain) {
+      document.cookie = `googtrans=/es/${langCode}; domain=.${hostname}; path=/; SameSite=Lax;`
+    }
+  }
+}
+
 const applyLanguageSelection = (langCode: string) => {
   const select = document.querySelector('.goog-te-combo') as HTMLSelectElement | null
-  if (select) {
+  if (select && Array.from(select.options).some((opt) => opt.value === langCode)) {
     select.value = langCode
     select.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }))
     return true
@@ -95,30 +122,39 @@ const changeLanguage = (langCode: string) => {
   isDesktopLangOpen.value = false
   isMobileLangOpen.value = false
 
-  if (applyLanguageSelection(langCode)) return
-
-  ensureGoogleTranslateLoaded()
-  const domain = window.location.hostname
-  document.cookie = `googtrans=/es/${langCode}; path=/;`
-  if (domain !== 'localhost' && domain !== '127.0.0.1') {
-    document.cookie = `googtrans=/es/${langCode}; domain=.${domain}; path=/;`
+  if (langRetryTimer) {
+    clearInterval(langRetryTimer)
+    langRetryTimer = null
   }
+
+  currentLang.value = langCode
+  setGoogTransCookie(langCode)
 
   if (langCode === 'es') {
     window.location.reload()
     return
   }
 
+  if (applyLanguageSelection(langCode)) return
+
+  ensureGoogleTranslateLoaded()
+
   let attempts = 0
-  const retryTimer = setInterval(() => {
+  langRetryTimer = setInterval(() => {
     attempts += 1
-    if (applyLanguageSelection(langCode) || attempts >= 15) {
-      clearInterval(retryTimer)
-      if (attempts >= 15) {
-        window.location.reload()
+    if (applyLanguageSelection(langCode)) {
+      if (langRetryTimer) {
+        clearInterval(langRetryTimer)
+        langRetryTimer = null
       }
+    } else if (attempts >= 24) {
+      if (langRetryTimer) {
+        clearInterval(langRetryTimer)
+        langRetryTimer = null
+      }
+      window.location.reload()
     }
-  }, 200)
+  }, 250)
 }
 
 const handleDocumentClick = (e: MouseEvent) => {
@@ -137,7 +173,9 @@ onMounted(() => {
   handleScroll()
 
   // Solo cargar traductor automáticamente si el visitante ya tiene preferencia guardada distinta a español
-  if (document.cookie.includes('googtrans=/es/') && !document.cookie.includes('googtrans=/es/es')) {
+  const match = document.cookie.match(/(?:^|;\s*)googtrans=\/es\/([^;]+)/)
+  if (match?.[1] && match[1] !== 'es') {
+    currentLang.value = match[1]
     ensureGoogleTranslateLoaded()
   }
 })
@@ -145,6 +183,10 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('scroll', handleScroll)
   document.removeEventListener('click', handleDocumentClick)
+  if (langRetryTimer) {
+    clearInterval(langRetryTimer)
+    langRetryTimer = null
+  }
 })
 </script>
 
@@ -216,13 +258,21 @@ onUnmounted(() => {
             </button>
             <ul
               v-if="isDesktopLangOpen"
-              class="dropdown-menu dropdown-menu-end show shadow-sm border-0 custom-dropdown-glass position-absolute end-0 mt-2"
+              class="dropdown-menu dropdown-menu-end show shadow-sm border-0 custom-dropdown-glass position-absolute end-0 mt-2 notranslate"
+              translate="no"
               role="menu"
             >
               <li v-for="lang in languages" :key="lang.code" role="none">
-                <button type="button" role="menuitem" class="dropdown-item d-flex align-items-center gap-2" @click="changeLanguage(lang.code)">
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="dropdown-item d-flex align-items-center gap-2"
+                  :class="{ 'active-lang': currentLang === lang.code }"
+                  @click="changeLanguage(lang.code)"
+                >
                   <span class="badge bg-dark bg-opacity-50 text-accent font-monospace" style="font-size: 0.68rem;">{{ lang.tag }}</span>
                   <span>{{ lang.label }}</span>
+                  <i v-if="currentLang === lang.code" class="bi bi-check2 ms-auto text-accent" aria-hidden="true"></i>
                 </button>
               </li>
             </ul>
@@ -258,13 +308,21 @@ onUnmounted(() => {
             </button>
             <ul
               v-if="isMobileLangOpen"
-              class="dropdown-menu dropdown-menu-end show shadow-sm border-0 custom-dropdown-glass position-absolute end-0 mt-2"
+              class="dropdown-menu dropdown-menu-end show shadow-sm border-0 custom-dropdown-glass position-absolute end-0 mt-2 notranslate"
+              translate="no"
               role="menu"
             >
               <li v-for="lang in languages" :key="lang.code" role="none">
-                <button type="button" role="menuitem" class="dropdown-item d-flex align-items-center gap-2" @click="changeLanguage(lang.code)">
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="dropdown-item d-flex align-items-center gap-2"
+                  :class="{ 'active-lang': currentLang === lang.code }"
+                  @click="changeLanguage(lang.code)"
+                >
                   <span class="badge bg-dark bg-opacity-50 text-accent font-monospace" style="font-size: 0.68rem;">{{ lang.tag }}</span>
                   <span>{{ lang.label }}</span>
+                  <i v-if="currentLang === lang.code" class="bi bi-check2 ms-auto text-accent" aria-hidden="true"></i>
                 </button>
               </li>
             </ul>
@@ -587,7 +645,7 @@ main {
     width: 100%;
     text-align: left;
 
-    &:hover, &:focus-visible {
+    &:hover, &:focus-visible, &.active-lang {
       background: rgba($beige-tierra, 0.2) !important;
       color: $beige-tierra !important;
     }
@@ -723,8 +781,10 @@ main {
 body {
   top: 0 !important;
 }
-.skiptranslate iframe,
-.goog-te-banner-frame.skiptranslate {
+iframe.goog-te-banner-frame,
+iframe.VIpgJd-ZVi9od-ORHb-OEVmcd,
+.goog-te-banner-frame.skiptranslate,
+#goog-gt-tt {
   display: none !important;
 }
 </style>
