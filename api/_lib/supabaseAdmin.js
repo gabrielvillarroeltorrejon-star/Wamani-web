@@ -47,21 +47,64 @@ export async function verifyAdminRequest(req) {
   }
 
   const user = data.user;
+  const userEmail = String(user.email || '').trim().toLowerCase();
   const isRoleAdmin = user.app_metadata?.role === 'admin' || user.user_metadata?.role === 'admin';
   if (isRoleAdmin) {
     return { authorized: true, user };
   }
 
+  // 1. Lista de correos administradores configurada en Vercel (opcional)
+  const envAdmins = (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (userEmail && envAdmins.includes(userEmail)) {
+    return { authorized: true, user };
+  }
+
+  // 2. Tabla admin_users (por user_id o por correo)
   if (admin) {
-    const { data: adminRow } = await admin
-      .from('admin_users')
-      .select('user_id')
-      .eq('user_id', user.id)
-      .maybeSingle();
-    if (adminRow) {
-      return { authorized: true, user };
+    try {
+      const { data: byId } = await admin
+        .from('admin_users')
+        .select('user_id')
+        .eq('user_id', user.id)
+        .maybeSingle();
+      if (byId) return { authorized: true, user };
+
+      if (userEmail) {
+        const { data: byEmail } = await admin
+          .from('admin_users')
+          .select('user_id')
+          .ilike('email', userEmail)
+          .limit(1);
+        if (Array.isArray(byEmail) && byEmail.length > 0) return { authorized: true, user };
+      }
+    } catch (err) {
+      console.warn('Aviso al consultar admin_users:', err?.message);
     }
   }
 
-  return { authorized: false, error: 'User lacks admin privileges' };
+  // 3. Misma regla que usa la base de datos (RLS): public.is_admin() con el token del usuario
+  const url = getSupabaseUrl();
+  const anonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  if (url && anonKey) {
+    try {
+      const userClient = createClient(url, anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: { headers: { Authorization: `Bearer ${token}` } }
+      });
+      const { data: isAdminRpc, error: rpcErr } = await userClient.rpc('is_admin');
+      if (!rpcErr && isAdminRpc === true) {
+        return { authorized: true, user };
+      }
+    } catch (err) {
+      console.warn('Aviso al ejecutar is_admin():', err?.message);
+    }
+  }
+
+  return {
+    authorized: false,
+    error: `El usuario ${userEmail || user.id} no tiene permisos de administrador. Agrégalo a la tabla admin_users en Supabase.`
+  };
 }
