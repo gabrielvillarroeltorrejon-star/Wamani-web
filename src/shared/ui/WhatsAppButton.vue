@@ -1,14 +1,20 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { useRoute } from 'vue-router';
+import { useContentStore } from '@/shared/stores/contentStore';
 
 defineProps<{
   hideMobileWhenBar?: boolean;
 }>();
 
 const route = useRoute();
-const phoneNumber = '56985673376';
-const message = 'Hola, me gustaría recibir más información sobre los tours de Wamani.';
-const whatsappUrl = `https://api.whatsapp.com/send/?phone=${phoneNumber}&text=${encodeURIComponent(message)}&type=phone_number&app_absent=0`;
+const contentStore = useContentStore();
+
+const whatsappUrl = computed(() => {
+  const phoneNumber = contentStore.content.contact.whatsappNumber || '56985673376';
+  const message = contentStore.content.contact.whatsappMessage || 'Hola, me gustaría recibir más información sobre los tours de Wamani.';
+  return `https://api.whatsapp.com/send/?phone=${phoneNumber}&text=${encodeURIComponent(message)}&type=phone_number&app_absent=0`;
+});
 </script>
 
 <template>

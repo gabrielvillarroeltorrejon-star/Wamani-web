@@ -102,7 +102,7 @@ const closeModal = () => {
       <!-- Fila 2: 2 Tarjetas Inferiores Centradas -->
       <div class="row g-4 justify-content-center">
         <div 
-          v-for="service in contentStore.content.home.services.items.slice(3, 5)" 
+          v-for="service in contentStore.content.home.services.items.slice(3)" 
           :key="service.id" 
           class="col-12 col-md-6 col-lg-4"
         >
@@ -170,7 +170,7 @@ const closeModal = () => {
           class="btn btn-outline-light rounded-pill px-4 py-3 fw-bold text-uppercase d-inline-flex align-items-center gap-2 shadow-sm transition-all"
           style="border-color: #E7DCC3; color: #E7DCC3; font-size: 0.82rem; letter-spacing: 0.1em;"
         >
-          <span>Conoce Todos los Formatos & Cotiza a Medida</span>
+          <span>{{ contentStore.content.home.services.ctaText || 'Conoce Todos los Formatos & Cotiza a Medida' }}</span>
           <i class="bi bi-arrow-right"></i>
         </router-link>
       </div>

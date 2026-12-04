@@ -373,13 +373,13 @@ const goToWhatsApp = () => {
         <!-- TÍTULO INTEGRADO DENTRO DEL MARCO -->
         <div class="coverflow-header text-center mb-2 z-3 position-relative">
           <span class="badge fw-bold px-3 py-1 mb-2 text-uppercase" style="font-size: 0.75rem; letter-spacing: 0.12em; background-color: #E7DCC3; color: #0D5B57;">
-            <i class="bi bi-stars me-1"></i> Ofertas Especiales
+            <i class="bi bi-stars me-1"></i> {{ contentStore.content.home.packagesSection?.badge || 'Ofertas Especiales' }}
           </span>
           <h2 class="coverflow-section-title font-brush display-3 text-white mb-1" style="font-family: 'Caveat', cursive !important; text-shadow: 0 3px 12px rgba(0,0,0,0.85);">
-            Paquetes & Combos de Expedición
+            {{ contentStore.content.home.packagesSection?.title || 'Paquetes & Combos de Expedición' }}
           </h2>
           <p class="text-white fw-semibold small mb-0 font-sans" style="color: #FFFFFF !important; font-size: 0.95rem; text-shadow: 0 2px 6px rgba(0,0,0,0.85);">
-            Combina múltiples experiencias guiadas y disfruta de tarifas preferenciales exclusivas en el sur de Chile
+            {{ contentStore.content.home.packagesSection?.description || 'Combina múltiples experiencias guiadas y disfruta de tarifas preferenciales exclusivas en Chile Central y la Cordillera' }}
           </p>
         </div>
 

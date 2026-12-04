@@ -1,6 +1,17 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
-import { useContentStore, type ServiceItem, type Advisor, type GalleryImage, type TransportServiceCard } from '@/shared/stores/contentStore';
+import {
+  useContentStore,
+  DEFAULT_TRANSPORT_QUICK_QUOTE,
+  type ServiceItem,
+  type Advisor,
+  type GalleryImage,
+  type TransportServiceCard,
+  type DestinationItem,
+  type ListingPageContent,
+  type FooterContent,
+  type TransportQuickQuoteContent
+} from '@/shared/stores/contentStore';
 import { uploadImageToStorageOrBase64, uploadMultipleImagesToStorage } from '@/shared/lib/supabaseStorage';
 import { formatLanguages } from '@/shared/lib/formatters';
 import type { Experience, ExperienceAvailability } from '@/entities/experience/model/schemas';
@@ -79,8 +90,35 @@ const handleLogout = async () => {
   isAuthenticated.value = false;
 };
 
-// Tabs State
-const activeTab = ref<'services' | 'cards-home' | 'content-home' | 'transport-mgmt' | 'content-about' | 'advisors' | 'contact' | 'crm' | 'gateway' | 'legal' | 'promotions' | 'packages' | 'quote-generator' | 'gallery-mgmt'>('services');
+// Tabs & Workspace Group State
+type SalesTabId = 'crm' | 'quote-generator' | 'services' | 'packages' | 'promotions' | 'gateway';
+type WebsiteTabId = 'content-home' | 'cards-home' | 'destinations-mgmt' | 'listing-page' | 'transport-mgmt' | 'gallery-mgmt' | 'content-about' | 'advisors' | 'contact' | 'legal';
+type AdminTabId = SalesTabId | WebsiteTabId;
+type AdminGroupId = 'sales' | 'website';
+
+const SALES_TABS: SalesTabId[] = ['crm', 'quote-generator', 'services', 'packages', 'promotions', 'gateway'];
+
+const adminGroup = ref<AdminGroupId>('sales');
+const activeTab = ref<AdminTabId>('services');
+const lastTabByGroup = ref<{ sales: SalesTabId; website: WebsiteTabId }>({
+  sales: 'services',
+  website: 'content-home'
+});
+
+const switchAdminGroup = (group: AdminGroupId) => {
+  adminGroup.value = group;
+  activeTab.value = lastTabByGroup.value[group];
+};
+
+watch(activeTab, (tab) => {
+  if ((SALES_TABS as string[]).includes(tab)) {
+    adminGroup.value = 'sales';
+    lastTabByGroup.value.sales = tab as SalesTabId;
+  } else {
+    adminGroup.value = 'website';
+    lastTabByGroup.value.website = tab as WebsiteTabId;
+  }
+});
 
 onMounted(async () => {
   if (!supabase) {
@@ -978,7 +1016,8 @@ const deleteServiceItem = (id: string) => {
 const transportHeaderForm = ref({
   badge: 'MOVILIDAD PRIVADA & CONFORT',
   title: 'Transporte Exclusivo & Traslados Cordilleranos',
-  description: 'Conectamos los principales aeropuertos y destinos del sur de Chile con conductores profesionales, puntualidad rigurosa y vehículos acondicionados para la montaña.'
+  description: 'Conectamos los principales aeropuertos y destinos de Chile Central y la Cordillera con conductores profesionales, puntualidad rigurosa y vehículos acondicionados para la montaña.',
+  quickQuote: { ...DEFAULT_TRANSPORT_QUICK_QUOTE } as TransportQuickQuoteContent
 });
 
 watch(() => contentStore.content.home?.transport, (val) => {
@@ -986,14 +1025,18 @@ watch(() => contentStore.content.home?.transport, (val) => {
     transportHeaderForm.value = {
       badge: val.badge || 'MOVILIDAD PRIVADA & CONFORT',
       title: val.title || 'Transporte Exclusivo & Traslados Cordilleranos',
-      description: val.description || ''
+      description: val.description || '',
+      quickQuote: {
+        ...DEFAULT_TRANSPORT_QUICK_QUOTE,
+        ...(val.quickQuote || {})
+      }
     };
   }
-}, { immediate: true });
+}, { immediate: true, deep: true });
 
-const saveTransportHeader = () => {
-  contentStore.updateTransportHeader({ ...transportHeaderForm.value });
-  triggerToast('¡Encabezado de la sección de Transporte actualizado con éxito!');
+const saveTransportHeader = async () => {
+  await contentStore.updateTransportHeader({ ...transportHeaderForm.value });
+  triggerToast('¡Encabezado y Cotizador de Transporte actualizados con éxito!');
 };
 
 const showTransportModal = ref(false);
@@ -1021,7 +1064,7 @@ const openAddTransportModal = () => {
   editingTransportId.value = null;
   transportCardForm.value = {
     id: `trans-${Date.now()}`,
-    badge: 'Aeropuertos ZCO / PMC',
+    badge: 'Aeropuertos SCL / Viña',
     featuredBadge: '',
     title: '',
     description: '',
@@ -1301,7 +1344,7 @@ const openAddCrmModal = () => {
     customerEmail: '',
     customerPhone: '',
     customerRut: '',
-    experienceTitle: contentStore.experiences[0]?.title || 'Ascenso al Volcán Villarrica',
+    experienceTitle: contentStore.experiences[0]?.title || 'Full Day Cordillera & Farellones',
     bookingDate: new Date().toISOString().split('T')[0],
     pax: 2,
     totalPrice: 120000,
@@ -1379,10 +1422,12 @@ const formatPrice = (val: number) => {
   return new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(val);
 };
 
-// --- 5. SECTIONS FORMS (HOME, ABOUT, CONTACT, GATEWAY) ---
-const homeForm = ref({ ...contentStore.content.home });
+// --- 5. SECTIONS FORMS (HOME, ABOUT, CONTACT, LISTING, FOOTER, DESTINATIONS, GATEWAY) ---
+const homeForm = ref(JSON.parse(JSON.stringify(contentStore.content.home)));
 const aboutForm = ref({ ...contentStore.content.about });
 const contactForm = ref({ ...contentStore.content.contact });
+const listingForm = ref<ListingPageContent>(JSON.parse(JSON.stringify(contentStore.content.listing)));
+const footerForm = ref<FooterContent>({ ...contentStore.content.footer });
 const gatewayForm = ref({ 
   transbank: { ...contentStore.content.gateway.transbank },
   bankTransfer: { ...contentStore.content.gateway.bankTransfer },
@@ -1407,6 +1452,18 @@ watch(() => contentStore.content.contact, (newContact) => {
   }
 }, { deep: true });
 
+watch(() => contentStore.content.listing, (newListing) => {
+  if (newListing) {
+    listingForm.value = JSON.parse(JSON.stringify(newListing));
+  }
+}, { deep: true });
+
+watch(() => contentStore.content.footer, (newFooter) => {
+  if (newFooter) {
+    footerForm.value = { ...newFooter };
+  }
+}, { deep: true });
+
 watch(() => contentStore.content.gateway, (newGateway) => {
   if (newGateway) {
     gatewayForm.value = {
@@ -1416,6 +1473,44 @@ watch(() => contentStore.content.gateway, (newGateway) => {
     };
   }
 }, { deep: true });
+
+const handleHomeHeroPosterUpload = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file) {
+    if (file.size > 10000000) {
+      alert('La imagen supera los 10MB.');
+      return;
+    }
+    try {
+      homeForm.value.hero.posterImage = await uploadImageToStorageOrBase64(file, { maxWidth: 1600, quality: 0.82, folder: 'home' });
+      triggerToast('Imagen de portada del Hero optimizada y cargada.');
+    } catch {
+      alert('No se pudo procesar la imagen.');
+    } finally {
+      input.value = '';
+    }
+  }
+};
+
+const handleListingHeroUpload = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file) {
+    if (file.size > 10000000) {
+      alert('La imagen supera los 10MB.');
+      return;
+    }
+    try {
+      listingForm.value.heroImage = await uploadImageToStorageOrBase64(file, { maxWidth: 1600, quality: 0.82, folder: 'listing' });
+      triggerToast('Imagen de cabecera del Catálogo optimizada y cargada.');
+    } catch {
+      alert('No se pudo procesar la imagen.');
+    } finally {
+      input.value = '';
+    }
+  }
+};
 
 const handleAboutHeroUpload = async (event: Event) => {
   const input = event.target as HTMLInputElement;
@@ -1471,8 +1566,94 @@ const saveAboutContent = async () => {
 };
 
 const saveContactContent = async () => {
-  await contentStore.updateContent({ contact: contactForm.value });
-  triggerToast('¡Información de Contacto guardada!');
+  await contentStore.updateContent({
+    contact: contactForm.value,
+    footer: { ...footerForm.value }
+  });
+  triggerToast('¡Información de Contacto y Footer guardada!');
+};
+
+const saveListingContent = async () => {
+  await contentStore.updateContent({ listing: JSON.parse(JSON.stringify(listingForm.value)) });
+  triggerToast('¡Contenidos de Catálogo & Destinos guardados!');
+};
+
+// --- DESTINATIONS MANAGEMENT ---
+const showDestinationModal = ref(false);
+const destinationMode = ref<'add' | 'edit'>('add');
+const destinationForm = ref<DestinationItem>({
+  id: '',
+  slug: '',
+  name: '',
+  subtitle: '',
+  description: '',
+  image: '',
+  badge: '',
+  showInHome: true
+});
+
+const openAddDestinationModal = () => {
+  destinationMode.value = 'add';
+  destinationForm.value = {
+    id: '',
+    slug: '',
+    name: '',
+    subtitle: '',
+    description: '',
+    image: 'https://images.unsplash.com/photo-1548263594-a71ea65a85b3?auto=format&fit=crop&w=1000&q=80',
+    badge: 'Cordillera',
+    showInHome: true
+  };
+  showDestinationModal.value = true;
+};
+
+const openEditDestinationModal = (dest: DestinationItem) => {
+  destinationMode.value = 'edit';
+  destinationForm.value = {
+    ...dest,
+    showInHome: dest.showInHome !== false
+  };
+  showDestinationModal.value = true;
+};
+
+const handleDestinationImageUpload = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file) {
+    triggerToast('Optimizando imagen del destino...');
+    try {
+      destinationForm.value.image = await uploadImageToStorageOrBase64(file, { maxWidth: 1200, quality: 0.8, folder: 'destinations' });
+      triggerToast('¡Imagen de destino optimizada y cargada!');
+    } catch (err: any) {
+      alert('Error al procesar imagen: ' + (err.message || ''));
+    } finally {
+      input.value = '';
+    }
+  }
+};
+
+const saveDestinationForm = async () => {
+  if (!destinationForm.value.name.trim()) return;
+  const slug = (destinationForm.value.slug || destinationForm.value.name)
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+  const payload: DestinationItem = {
+    ...destinationForm.value,
+    id: destinationForm.value.id || `dest-${slug || Date.now()}`,
+    slug
+  };
+  await contentStore.saveDestinationItem(payload);
+  triggerToast('¡Destino guardado con éxito!');
+  showDestinationModal.value = false;
+};
+
+const deleteDestination = async (id: string) => {
+  if (confirm('¿Deseas eliminar este destino? Las experiencias asociadas mantendrán su registro hasta ser reasignadas.')) {
+    await contentStore.deleteDestinationItem(id);
+    triggerToast('Destino eliminado.');
+  }
 };
 
 const saveGatewayContent = async () => {
@@ -1718,6 +1899,12 @@ const legalForm = ref({
   emergencyPhone: contentStore.content.legal.emergencyPhone,
   insurancePolicy: contentStore.content.legal.insurancePolicy
 });
+
+watch(() => contentStore.content.legal, (newLegal) => {
+  if (newLegal) {
+    legalForm.value = { ...newLegal };
+  }
+}, { deep: true });
 
 const saveLegalContent = () => {
   contentStore.updateContent({ legal: { ...legalForm.value } });
@@ -2402,123 +2589,214 @@ const saveEditGalleryForm = () => {
         </div>
       </div>
 
-      <!-- TABS CONTROL -->
+      <!-- TABS CONTROL: 2-GROUP WORKSPACE SWITCHER -->
       <div class="row mb-4">
         <div class="col-12">
-          <div class="card border-0 shadow-sm p-2 rounded-4 admin-tabs-card overflow-hidden">
-            <ul class="nav nav-pills nav-fill gap-2 flex-nowrap overflow-auto py-1 px-1 custom-scrollbar">
+          <div class="card border-0 shadow-sm p-3 rounded-4 admin-tabs-card">
+            <!-- Nivel 1: Selector de Área -->
+            <div class="admin-group-switcher d-flex flex-column flex-md-row gap-2 mb-3">
+              <button
+                type="button"
+                class="admin-group-btn flex-fill text-start d-flex align-items-center justify-content-between px-3 py-3 rounded-3"
+                :class="{ active: adminGroup === 'sales' }"
+                @click="switchAdminGroup('sales')"
+              >
+                <div class="d-flex align-items-center gap-3">
+                  <span class="admin-group-icon"><i class="bi bi-briefcase-fill"></i></span>
+                  <div>
+                    <div class="fw-bold d-flex align-items-center gap-2">
+                      Ventas & Operaciones
+                      <span v-if="pendingBookingsCount > 0" class="badge bg-warning text-dark rounded-pill">
+                        {{ pendingBookingsCount }} pend.
+                      </span>
+                    </div>
+                    <small class="admin-group-sub">CRM, cotizador oficial, tours, paquetes, cupones y pagos</small>
+                  </div>
+                </div>
+                <i class="bi bi-chevron-right opacity-75"></i>
+              </button>
+
+              <button
+                type="button"
+                class="admin-group-btn flex-fill text-start d-flex align-items-center justify-content-between px-3 py-3 rounded-3"
+                :class="{ active: adminGroup === 'website' }"
+                @click="switchAdminGroup('website')"
+              >
+                <div class="d-flex align-items-center gap-3">
+                  <span class="admin-group-icon"><i class="bi bi-layout-text-window-reverse"></i></span>
+                  <div>
+                    <div class="fw-bold">Edición del Sitio Web</div>
+                    <small class="admin-group-sub">Textos, imágenes, destinos, catálogo, transporte, nosotros y footer</small>
+                  </div>
+                </div>
+                <i class="bi bi-chevron-right opacity-75"></i>
+              </button>
+            </div>
+
+            <!-- Nivel 2: Sub-navegación del grupo activo (sin scroll horizontal) -->
+            <ul v-if="adminGroup === 'sales'" class="nav nav-pills admin-subtabs-wrap d-flex flex-wrap gap-2">
               <li class="nav-item">
-                <button 
-                  class="nav-link py-3 fw-bold rounded-3 transition-all" 
-                  :class="{ active: activeTab === 'services' }"
-                  @click="activeTab = 'services'"
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  :class="{ active: activeTab === 'crm' }"
+                  @click="activeTab = 'crm'"
                 >
-                  <i class="bi bi-compass-fill me-2"></i>Catálogo Tours ({{ contentStore.experiences.length }})
+                  <i class="bi bi-graph-up-arrow"></i>CRM Reservas
+                  <span v-if="pendingBookingsCount > 0" class="badge bg-warning text-dark rounded-pill">{{ pendingBookingsCount }}</span>
                 </button>
               </li>
               <li class="nav-item">
-                <button 
-                  class="nav-link py-3 fw-bold rounded-3 transition-all" 
-                  :class="{ active: activeTab === 'cards-home' }"
-                  @click="activeTab = 'cards-home'"
-                >
-                  <i class="bi bi-grid-3x3-gap-fill me-2"></i>Tarjetas Inicio
-                </button>
-              </li>
-              <li class="nav-item">
-                <button 
-                  class="nav-link py-3 fw-bold rounded-3 transition-all" 
-                  :class="{ active: activeTab === 'content-home' }"
-                  @click="activeTab = 'content-home'"
-                >
-                  <i class="bi bi-house-door-fill me-2"></i>Textos Inicio
-                </button>
-              </li>
-              <li class="nav-item">
-                <button 
-                  class="nav-link py-3 fw-bold rounded-3 transition-all" 
-                  :class="{ active: activeTab === 'transport-mgmt' }"
-                  @click="activeTab = 'transport-mgmt'"
-                >
-                  <i class="bi bi-car-front-fill me-2 text-accent"></i>Transporte & Traslados
-                </button>
-              </li>
-              <li class="nav-item">
-                <button 
-                  class="nav-link py-3 fw-bold rounded-3 transition-all" 
-                  :class="{ active: activeTab === 'content-about' }"
-                  @click="activeTab = 'content-about'"
-                >
-                  <i class="bi bi-building me-2"></i>Nosotros
-                </button>
-              </li>
-              <li class="nav-item">
-                <button 
-                  class="nav-link py-3 fw-bold rounded-3 transition-all" 
-                  :class="{ active: activeTab === 'advisors' }"
-                  @click="activeTab = 'advisors'"
-                >
-                  <i class="bi bi-people-fill me-2"></i>Equipo & Asesores
-                </button>
-              </li>
-              <li class="nav-item">
-                <button 
-                  class="nav-link py-3 fw-bold rounded-3 transition-all" 
-                  :class="{ active: activeTab === 'contact' }"
-                  @click="activeTab = 'contact'"
-                >
-                  <i class="bi bi-telephone-fill me-2"></i>Contacto & Redes
-                </button>
-              </li>
-              <li class="nav-item">
-                <button class="nav-link py-3 fw-bold rounded-3 transition-all" :class="{ active: activeTab === 'crm' }" @click="activeTab = 'crm'">
-                  <i class="bi bi-graph-up-arrow me-2"></i>CRM Reservas
-                </button>
-              </li>
-              <li class="nav-item">
-                <button class="nav-link py-3 fw-bold rounded-3 transition-all" :class="{ active: activeTab === 'promotions' }" @click="activeTab = 'promotions'">
-                  <i class="bi bi-ticket-perforated me-2"></i>Códigos Descuento
-                </button>
-              </li>
-              <li class="nav-item">
-                <button class="nav-link py-3 fw-bold rounded-3 transition-all" :class="{ active: activeTab === 'packages' }" @click="activeTab = 'packages'">
-                  <i class="bi bi-box-seam me-2"></i>Paquetes de Tours ({{ contentStore.tourPackages.length }})
-                </button>
-              </li>
-              <li class="nav-item">
-                <button 
-                  class="nav-link py-3 fw-bold rounded-3 transition-all" 
-                  :class="{ active: activeTab === 'gateway' }"
-                  @click="activeTab = 'gateway'"
-                >
-                  <i class="bi bi-credit-card-2-front-fill me-2"></i>Pasarela & Ajustes
-                </button>
-              </li>
-              <li class="nav-item">
-                <button 
-                  class="nav-link py-3 fw-bold rounded-3 transition-all" 
-                  :class="{ active: activeTab === 'legal' }"
-                  @click="activeTab = 'legal'"
-                >
-                  <i class="bi bi-shield-check me-2"></i>Legal & SERNATUR
-                </button>
-              </li>
-              <li class="nav-item">
-                <button 
-                  class="nav-link py-3 fw-bold rounded-3 transition-all" 
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
                   :class="{ active: activeTab === 'quote-generator' }"
                   @click="activeTab = 'quote-generator'"
                 >
-                  <i class="bi bi-file-earmark-spreadsheet-fill me-2 text-accent"></i>Cotizador Oficial
+                  <i class="bi bi-file-earmark-spreadsheet-fill"></i>Cotizador Oficial
                 </button>
               </li>
               <li class="nav-item">
-                <button 
-                  class="nav-link py-3 fw-bold rounded-3 transition-all" 
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  :class="{ active: activeTab === 'services' }"
+                  @click="activeTab = 'services'"
+                >
+                  <i class="bi bi-compass-fill"></i>Catálogo Tours ({{ contentStore.experiences.length }})
+                </button>
+              </li>
+              <li class="nav-item">
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  :class="{ active: activeTab === 'packages' }"
+                  @click="activeTab = 'packages'"
+                >
+                  <i class="bi bi-box-seam"></i>Paquetes de Tours ({{ contentStore.tourPackages.length }})
+                </button>
+              </li>
+              <li class="nav-item">
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  :class="{ active: activeTab === 'promotions' }"
+                  @click="activeTab = 'promotions'"
+                >
+                  <i class="bi bi-ticket-perforated"></i>Códigos Descuento
+                </button>
+              </li>
+              <li class="nav-item">
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  :class="{ active: activeTab === 'gateway' }"
+                  @click="activeTab = 'gateway'"
+                >
+                  <i class="bi bi-credit-card-2-front-fill"></i>Pasarela & Ajustes
+                </button>
+              </li>
+            </ul>
+
+            <ul v-else class="nav nav-pills admin-subtabs-wrap d-flex flex-wrap gap-2">
+              <li class="nav-item">
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  :class="{ active: activeTab === 'content-home' }"
+                  @click="activeTab = 'content-home'"
+                >
+                  <i class="bi bi-house-door-fill"></i>Inicio & Portada
+                </button>
+              </li>
+              <li class="nav-item">
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  :class="{ active: activeTab === 'cards-home' }"
+                  @click="activeTab = 'cards-home'"
+                >
+                  <i class="bi bi-grid-3x3-gap-fill"></i>Tarjetas Servicio
+                </button>
+              </li>
+              <li class="nav-item">
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  :class="{ active: activeTab === 'destinations-mgmt' }"
+                  @click="activeTab = 'destinations-mgmt'"
+                >
+                  <i class="bi bi-geo-alt-fill"></i>Destinos Web ({{ contentStore.content.destinations.length }})
+                </button>
+              </li>
+              <li class="nav-item">
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  :class="{ active: activeTab === 'listing-page' }"
+                  @click="activeTab = 'listing-page'"
+                >
+                  <i class="bi bi-window-desktop"></i>Catálogo & Banners
+                </button>
+              </li>
+              <li class="nav-item">
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  :class="{ active: activeTab === 'transport-mgmt' }"
+                  @click="activeTab = 'transport-mgmt'"
+                >
+                  <i class="bi bi-car-front-fill"></i>Transporte & Cotizador
+                </button>
+              </li>
+              <li class="nav-item">
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
                   :class="{ active: activeTab === 'gallery-mgmt' }"
                   @click="activeTab = 'gallery-mgmt'"
                 >
-                  <i class="bi bi-images me-2 text-accent"></i>Galería Fotográfica ({{ contentStore.galleryImages.length }})
+                  <i class="bi bi-images"></i>Galería ({{ contentStore.galleryImages.length }})
+                </button>
+              </li>
+              <li class="nav-item">
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  :class="{ active: activeTab === 'content-about' }"
+                  @click="activeTab = 'content-about'"
+                >
+                  <i class="bi bi-building"></i>Nosotros & Calidad
+                </button>
+              </li>
+              <li class="nav-item">
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  :class="{ active: activeTab === 'advisors' }"
+                  @click="activeTab = 'advisors'"
+                >
+                  <i class="bi bi-people-fill"></i>Equipo & Asesores
+                </button>
+              </li>
+              <li class="nav-item">
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  :class="{ active: activeTab === 'contact' }"
+                  @click="activeTab = 'contact'"
+                >
+                  <i class="bi bi-telephone-fill"></i>Contacto, Redes & Footer
+                </button>
+              </li>
+              <li class="nav-item">
+                <button
+                  type="button"
+                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  :class="{ active: activeTab === 'legal' }"
+                  @click="activeTab = 'legal'"
+                >
+                  <i class="bi bi-shield-check"></i>Legal & SERNATUR
                 </button>
               </li>
             </ul>
@@ -2691,7 +2969,7 @@ const saveEditGalleryForm = () => {
           <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-3">
             <div>
               <h3 class="h5 fw-bold mb-1 text-white">Tarjetas de Servicios de la Página de Inicio</h3>
-              <p class="small text-white opacity-85 mb-0">Edita las fotos de portada, características y modales de las 4 tarjetas del Inicio.</p>
+              <p class="small text-white opacity-85 mb-0">Edita las fotos de portada, características y modales de las tarjetas de servicios del Inicio.</p>
             </div>
             <button class="btn btn-accent px-4 py-2 fw-bold text-dark-mountain" @click="openAddServiceItemModal">
               <i class="bi bi-plus-lg me-2"></i>Nueva Tarjeta
@@ -2729,10 +3007,11 @@ const saveEditGalleryForm = () => {
         </div>
       </div>
 
-      <!-- TAB PANEL 3: TEXTOS INICIO -->
+      <!-- TAB PANEL 3: TEXTOS E IMAGENES DEL INICIO -->
       <div v-if="activeTab === 'content-home'" class="tab-pane-content">
         <form @submit.prevent="saveHomeContent" class="row g-4">
-          <div class="col-md-6">
+          <!-- 1. Hero Principal -->
+          <div class="col-lg-6">
             <div class="admin-module-card p-4 rounded-4 h-100 shadow-sm">
               <h4 class="h6 text-accent fw-bold text-uppercase tracking-wider mb-3">
                 <i class="bi bi-camera-video-fill me-2"></i>Hero Principal (Pantalla de Entrada)
@@ -2745,22 +3024,54 @@ const saveEditGalleryForm = () => {
                 <label class="form-label small fw-bold text-white">Subtítulo / Lema</label>
                 <input v-model="homeForm.hero.subtitle" type="text" class="form-control admin-input text-white">
               </div>
+              <div class="row g-2 mb-3">
+                <div class="col-sm-6">
+                  <label class="form-label small fw-bold text-white">Texto Botón Principal (CTA)</label>
+                  <input v-model="homeForm.hero.ctaText" type="text" class="form-control admin-input text-white" placeholder="Explorar Experiencias">
+                </div>
+                <div class="col-sm-6">
+                  <label class="form-label small fw-bold text-white">Enlace Botón (CTA Link)</label>
+                  <input v-model="homeForm.hero.ctaLink" type="text" class="form-control admin-input text-white" placeholder="/experiencias">
+                </div>
+              </div>
               <div class="mb-3">
                 <label class="form-label small fw-bold text-white">URL del Video de Fondo (.mp4)</label>
-                <input v-model="homeForm.hero.videoUrl" type="text" class="form-control admin-input text-white">
+                <input v-model="homeForm.hero.videoUrl" type="text" class="form-control admin-input text-white" placeholder="Opcional: https://... (.mp4)">
               </div>
-              <!-- Previsualización de video si existe -->
-              <div v-if="homeForm.hero.videoUrl" class="mt-3 p-2 rounded-3 border border-secondary border-opacity-25" style="background-color: #0D5B57;">
+              <div v-if="homeForm.hero.videoUrl && homeForm.hero.videoUrl !== '/hero-video.mp4'" class="mb-3 p-2 rounded-3 border border-secondary border-opacity-25" style="background-color: #0D5B57;">
                 <span class="small text-accent d-block mb-1 fw-bold">Vista previa del video:</span>
                 <video :src="homeForm.hero.videoUrl" autoplay muted loop playsinline class="w-100 rounded object-fit-cover" style="max-height: 140px;"></video>
+              </div>
+              <div class="p-3 rounded-3 admin-sub-card">
+                <label class="form-label small fw-bold text-white mb-2">Imagen de Portada / Respaldo Hero</label>
+                <div class="d-flex gap-3 align-items-center">
+                  <img v-if="homeForm.hero.posterImage" :src="homeForm.hero.posterImage" class="rounded-3 object-fit-cover shadow flex-shrink-0" style="width: 96px; height: 64px;" alt="Hero Poster Preview">
+                  <div class="flex-grow-1">
+                    <input type="file" class="form-control form-control-sm mb-2 admin-input text-white" accept="image/*" @change="handleHomeHeroPosterUpload">
+                    <input v-model="homeForm.hero.posterImage" type="text" class="form-control form-control-sm admin-input text-white" placeholder="URL o ruta de portada...">
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
-          <div class="col-md-6">
+          <!-- 2. Experiencias Destacadas (Slider 3D) & Sección Servicios -->
+          <div class="col-lg-6">
             <div class="admin-module-card p-4 rounded-4 h-100 shadow-sm">
               <h4 class="h6 text-accent fw-bold text-uppercase tracking-wider mb-3">
-                <i class="bi bi-card-text me-2"></i>Encabezado de Servicios & Destinos
+                <i class="bi bi-stars me-2"></i>Carrusel 3D Experiencias Destacadas
+              </h4>
+              <div class="mb-3">
+                <label class="form-label small fw-bold text-white">Título Carrusel 3D</label>
+                <input v-model="homeForm.featured.title" type="text" class="form-control admin-input text-white">
+              </div>
+              <div class="mb-4">
+                <label class="form-label small fw-bold text-white">Subtítulo Carrusel 3D</label>
+                <input v-model="homeForm.featured.subtitle" type="text" class="form-control admin-input text-white">
+              </div>
+
+              <h4 class="h6 text-accent fw-bold text-uppercase tracking-wider mb-3 pt-2 border-top border-secondary border-opacity-25">
+                <i class="bi bi-card-text me-2"></i>Encabezado de Servicios
               </h4>
               <div class="mb-3">
                 <label class="form-label small fw-bold text-white">Título de la Sección Servicios</label>
@@ -2770,24 +3081,260 @@ const saveEditGalleryForm = () => {
                 <label class="form-label small fw-bold text-white">Descripción de la Sección Servicios</label>
                 <textarea v-model="homeForm.services.description" class="form-control admin-input text-white" rows="3"></textarea>
               </div>
+              <div>
+                <label class="form-label small fw-bold text-white">Texto Botón de Tarjetas de Servicio</label>
+                <input v-model="homeForm.services.ctaText" type="text" class="form-control admin-input text-white" placeholder="Explorar Experiencia">
+              </div>
+            </div>
+          </div>
 
-              <h4 class="h6 text-accent fw-bold text-uppercase tracking-wider mt-4 mb-3">
-                <i class="bi bi-geo-alt-fill me-2"></i>Sección Destinos & Buscador
+          <!-- 3. Sección Destinos & Banner CTA -->
+          <div class="col-lg-6">
+            <div class="admin-module-card p-4 rounded-4 h-100 shadow-sm">
+              <h4 class="h6 text-accent fw-bold text-uppercase tracking-wider mb-3">
+                <i class="bi bi-geo-alt-fill me-2"></i>Sección Destinos & Banner CTA
               </h4>
-              <div class="mb-3">
-                <label class="form-label small fw-bold text-white">Título Destinos</label>
-                <input v-model="homeForm.destinations.title" type="text" class="form-control admin-input text-white">
+              <div class="row g-2 mb-3">
+                <div class="col-sm-4">
+                  <label class="form-label small fw-bold text-white">Badge Superior</label>
+                  <input v-model="homeForm.destinations.badge" type="text" class="form-control admin-input text-white" placeholder="ZONAS ICÓNICAS">
+                </div>
+                <div class="col-sm-8">
+                  <label class="form-label small fw-bold text-white">Título Destinos</label>
+                  <input v-model="homeForm.destinations.title" type="text" class="form-control admin-input text-white">
+                </div>
               </div>
               <div class="mb-3">
                 <label class="form-label small fw-bold text-white">Descripción Destinos</label>
-                <input v-model="homeForm.destinations.description" type="text" class="form-control admin-input text-white">
+                <textarea v-model="homeForm.destinations.description" class="form-control admin-input text-white" rows="2"></textarea>
+              </div>
+              <div class="p-3 rounded-3 admin-sub-card">
+                <span class="small text-accent fw-bold d-block mb-2">Banner "Explora el Catálogo Completo"</span>
+                <div class="row g-2">
+                  <div class="col-sm-4">
+                    <label class="form-label small fw-bold text-white">Badge Banner</label>
+                    <input v-model="homeForm.destinations.ctaBadge" type="text" class="form-control form-control-sm admin-input text-white">
+                  </div>
+                  <div class="col-sm-8">
+                    <label class="form-label small fw-bold text-white">Título Banner CTA</label>
+                    <input v-model="homeForm.destinations.ctaTitle" type="text" class="form-control form-control-sm admin-input text-white">
+                  </div>
+                  <div class="col-12">
+                    <label class="form-label small fw-bold text-white">Descripción Banner CTA</label>
+                    <input v-model="homeForm.destinations.ctaDescription" type="text" class="form-control form-control-sm admin-input text-white">
+                  </div>
+                  <div class="col-12">
+                    <label class="form-label small fw-bold text-white">Texto Botón CTA</label>
+                    <input v-model="homeForm.destinations.ctaButtonText" type="text" class="form-control form-control-sm admin-input text-white">
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Paquetes, Galería & Reseñas TripAdvisor -->
+          <div class="col-lg-6">
+            <div class="admin-module-card p-4 rounded-4 h-100 shadow-sm">
+              <h4 class="h6 text-accent fw-bold text-uppercase tracking-wider mb-3">
+                <i class="bi bi-box-seam me-2"></i>Encabezados de Paquetes, Galería & Reseñas
+              </h4>
+              <div class="p-3 rounded-3 admin-sub-card mb-3">
+                <span class="small text-accent fw-bold d-block mb-2">Sección Paquetes & Expediciones</span>
+                <div class="row g-2">
+                  <div class="col-sm-4">
+                    <input v-model="homeForm.packagesSection.badge" type="text" class="form-control form-control-sm admin-input text-white" placeholder="Badge">
+                  </div>
+                  <div class="col-sm-8">
+                    <input v-model="homeForm.packagesSection.title" type="text" class="form-control form-control-sm admin-input text-white" placeholder="Título">
+                  </div>
+                  <div class="col-12">
+                    <input v-model="homeForm.packagesSection.description" type="text" class="form-control form-control-sm admin-input text-white" placeholder="Descripción">
+                  </div>
+                </div>
+              </div>
+
+              <div class="p-3 rounded-3 admin-sub-card mb-3">
+                <span class="small text-accent fw-bold d-block mb-2">Sección Galería Fotográfica</span>
+                <div class="row g-2">
+                  <div class="col-sm-4">
+                    <input v-model="homeForm.gallerySection.badge" type="text" class="form-control form-control-sm admin-input text-white" placeholder="Badge">
+                  </div>
+                  <div class="col-sm-8">
+                    <input v-model="homeForm.gallerySection.title" type="text" class="form-control form-control-sm admin-input text-white" placeholder="Título">
+                  </div>
+                  <div class="col-12">
+                    <input v-model="homeForm.gallerySection.description" type="text" class="form-control form-control-sm admin-input text-white" placeholder="Descripción">
+                  </div>
+                </div>
+              </div>
+
+              <div class="p-3 rounded-3 admin-sub-card">
+                <span class="small text-accent fw-bold d-block mb-2">Sección Reseñas & TripAdvisor</span>
+                <div class="mb-2">
+                  <label class="form-label small fw-bold text-white mb-1">Título Sección Reseñas</label>
+                  <input v-model="homeForm.reviews.title" type="text" class="form-control form-control-sm admin-input text-white">
+                </div>
+                <div class="mb-2">
+                  <label class="form-label small fw-bold text-white mb-1">Descripción Sección Reseñas</label>
+                  <textarea v-model="homeForm.reviews.description" class="form-control form-control-sm admin-input text-white" rows="2"></textarea>
+                </div>
+                <div>
+                  <label class="form-label small fw-bold text-white mb-1">ID Widget Elfsight TripAdvisor</label>
+                  <input v-model="homeForm.reviews.elfsightWidgetId" type="text" class="form-control form-control-sm admin-input text-white">
+                </div>
               </div>
             </div>
           </div>
 
           <div class="col-12 text-end">
             <button type="submit" class="btn btn-accent px-5 py-3 fw-bold text-dark-mountain shadow-sm">
-              <i class="bi bi-save me-2"></i>Guardar Textos de Inicio
+              <i class="bi bi-save me-2"></i>Guardar Contenidos del Inicio
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- TAB PANEL: GESTIÓN DE DESTINOS WEB -->
+      <div v-if="activeTab === 'destinations-mgmt'" class="tab-pane-content">
+        <div class="admin-module-card p-4 rounded-4 shadow-sm">
+          <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-3 border-bottom border-secondary border-opacity-25 pb-3">
+            <div>
+              <div class="d-flex align-items-center gap-2 mb-1">
+                <span class="badge bg-accent text-dark-mountain fw-bold px-3 py-1">{{ contentStore.content.destinations.length }} DESTINOS</span>
+                <h3 class="h5 fw-bold mb-0 text-white">Gestor de Destinos Web</h3>
+              </div>
+              <p class="small text-white opacity-85 mb-0">Edita imágenes, nombres y descripciones mostrados en la grilla del Inicio y en las cabeceras del Catálogo.</p>
+            </div>
+            <button type="button" class="btn btn-accent px-4 py-2 fw-bold text-dark-mountain shadow" @click="openAddDestinationModal">
+              <i class="bi bi-plus-lg me-2"></i>Nuevo Destino
+            </button>
+          </div>
+
+          <div class="row g-4">
+            <div v-for="dest in contentStore.content.destinations" :key="dest.id" class="col-12 col-md-6 col-xl-4">
+              <div class="card admin-sub-card rounded-4 shadow-sm overflow-hidden h-100 d-flex flex-column">
+                <div class="position-relative" style="height: 190px;">
+                  <img :src="dest.image" :alt="dest.name" class="w-100 h-100 object-fit-cover">
+                  <span v-if="dest.badge" class="badge bg-accent text-dark-mountain position-absolute top-0 start-0 m-3 px-3 py-1 text-uppercase fw-bold" style="font-size: 0.7rem;">
+                    {{ dest.badge }}
+                  </span>
+                  <span
+                    class="badge position-absolute top-0 end-0 m-3 px-2 py-1 fw-semibold"
+                    :class="dest.showInHome !== false ? 'bg-emerald text-white' : 'bg-dark text-white opacity-85'"
+                    style="font-size: 0.7rem;"
+                  >
+                    {{ dest.showInHome !== false ? 'Visible en Inicio' : 'Solo Catálogo' }}
+                  </span>
+                </div>
+                <div class="card-body p-4 d-flex flex-column justify-content-between flex-grow-1">
+                  <div>
+                    <h4 class="h5 fw-bold text-white mb-1">{{ dest.name }}</h4>
+                    <p class="small text-accent fw-semibold mb-2">{{ dest.subtitle }}</p>
+                    <p class="small text-white opacity-85 lh-sm text-truncate-2 mb-3">{{ dest.description }}</p>
+                  </div>
+                  <div class="d-flex gap-2 pt-3 border-top border-secondary border-opacity-25">
+                    <button type="button" class="btn btn-sm btn-outline-accent w-100 fw-bold py-2" @click="openEditDestinationModal(dest)">
+                      <i class="bi bi-pencil-square me-1"></i> Editar
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-danger px-3 py-2" @click="deleteDestination(dest.id)" title="Eliminar Destino">
+                      <i class="bi bi-trash"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB PANEL: CATÁLOGO & BANNERS (/experiencias) -->
+      <div v-if="activeTab === 'listing-page'" class="tab-pane-content">
+        <form @submit.prevent="saveListingContent" class="row g-4">
+          <div class="col-lg-6">
+            <div class="admin-module-card p-4 rounded-4 h-100 shadow-sm">
+              <h4 class="h6 text-accent fw-bold text-uppercase tracking-wider mb-3">
+                <i class="bi bi-image-fill me-2"></i>Cabecera del Catálogo (/experiencias)
+              </h4>
+              <div class="mb-3 p-3 rounded-3 admin-sub-card">
+                <label class="form-label small fw-bold text-white mb-2">Imagen de Fondo Cabecera (Hero Catálogo)</label>
+                <div class="d-flex gap-3 align-items-center">
+                  <img v-if="listingForm.heroImage" :src="listingForm.heroImage" class="rounded-3 object-fit-cover shadow flex-shrink-0" style="width: 96px; height: 64px;" alt="Listing Hero Preview">
+                  <div class="flex-grow-1">
+                    <input type="file" class="form-control form-control-sm mb-2 admin-input text-white" accept="image/*" @change="handleListingHeroUpload">
+                    <input v-model="listingForm.heroImage" type="text" class="form-control form-control-sm admin-input text-white" placeholder="O pega URL de imagen...">
+                  </div>
+                </div>
+              </div>
+              <div class="mb-3">
+                <label class="form-label small fw-bold text-white">Etiqueta Superior (Badge Hero)</label>
+                <input v-model="listingForm.heroBadge" type="text" class="form-control admin-input text-white">
+              </div>
+              <div class="mb-3">
+                <label class="form-label small fw-bold text-white">Título Hero del Catálogo</label>
+                <input v-model="listingForm.heroTitle" type="text" class="form-control admin-input text-white">
+              </div>
+              <div>
+                <label class="form-label small fw-bold text-white">Subtítulo Hero del Catálogo</label>
+                <textarea v-model="listingForm.heroSubtitle" class="form-control admin-input text-white" rows="2"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-lg-6">
+            <div class="admin-module-card p-4 rounded-4 h-100 shadow-sm">
+              <h4 class="h6 text-accent fw-bold text-uppercase tracking-wider mb-3">
+                <i class="bi bi-layout-text-sidebar-reverse me-2"></i>Encabezados & Banner Corporativo
+              </h4>
+              <div class="row g-2 mb-3">
+                <div class="col-sm-6">
+                  <label class="form-label small fw-bold text-white">Título Sección Destinos</label>
+                  <input v-model="listingForm.destinationsTitle" type="text" class="form-control admin-input text-white">
+                </div>
+                <div class="col-sm-6">
+                  <label class="form-label small fw-bold text-white">Subtítulo Sección Destinos</label>
+                  <input v-model="listingForm.destinationsSubtitle" type="text" class="form-control admin-input text-white">
+                </div>
+                <div class="col-sm-6">
+                  <label class="form-label small fw-bold text-white">Título Catálogo Tours</label>
+                  <input v-model="listingForm.catalogTitle" type="text" class="form-control admin-input text-white">
+                </div>
+                <div class="col-sm-6">
+                  <label class="form-label small fw-bold text-white">Subtítulo Catálogo Tours</label>
+                  <input v-model="listingForm.catalogSubtitle" type="text" class="form-control admin-input text-white">
+                </div>
+              </div>
+
+              <div class="p-3 rounded-3 admin-sub-card">
+                <span class="small text-accent fw-bold d-block mb-2">Banner "Viajes a Medida & Grupos Corporativos"</span>
+                <div class="row g-2">
+                  <div class="col-sm-5">
+                    <label class="form-label small fw-bold text-white">Badge</label>
+                    <input v-model="listingForm.corporateBanner.badge" type="text" class="form-control form-control-sm admin-input text-white">
+                  </div>
+                  <div class="col-sm-7">
+                    <label class="form-label small fw-bold text-white">Título Banner</label>
+                    <input v-model="listingForm.corporateBanner.title" type="text" class="form-control form-control-sm admin-input text-white">
+                  </div>
+                  <div class="col-12">
+                    <label class="form-label small fw-bold text-white">Descripción Banner</label>
+                    <textarea v-model="listingForm.corporateBanner.description" class="form-control form-control-sm admin-input text-white" rows="2"></textarea>
+                  </div>
+                  <div class="col-sm-6">
+                    <label class="form-label small fw-bold text-white">Texto Botón</label>
+                    <input v-model="listingForm.corporateBanner.buttonText" type="text" class="form-control form-control-sm admin-input text-white">
+                  </div>
+                  <div class="col-sm-6">
+                    <label class="form-label small fw-bold text-white">Enlace Botón (Ruta)</label>
+                    <input v-model="listingForm.corporateBanner.ctaLink" type="text" class="form-control form-control-sm admin-input text-white" placeholder="/servicios/experiencias-a-medida">
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-12 text-end">
+            <button type="submit" class="btn btn-accent px-5 py-3 fw-bold text-dark-mountain shadow-sm">
+              <i class="bi bi-save me-2"></i>Guardar Contenidos de Catálogo & Destinos
             </button>
           </div>
         </form>
@@ -2825,11 +3372,36 @@ const saveEditGalleryForm = () => {
               </div>
               <div class="col-12">
                 <label class="form-label small fw-bold text-white mb-1">Descripción / Bajada</label>
-                <textarea v-model="transportHeaderForm.description" rows="2" class="form-control admin-input text-white" placeholder="Describe el servicio de transporte y conectividad en el sur..."></textarea>
+                <textarea v-model="transportHeaderForm.description" rows="2" class="form-control admin-input text-white" placeholder="Describe el servicio de transporte y conectividad en Chile Central y Cordillera..."></textarea>
               </div>
+
+              <div class="col-12 pt-3 mt-2 border-top border-secondary border-opacity-25">
+                <h5 class="h6 fw-bold text-accent mb-3 d-flex align-items-center gap-2">
+                  <i class="bi bi-chat-square-dots-fill"></i> Barra Cotizador Rápido ("Cotiza tu Traslado al Instante")
+                </h5>
+                <div class="row g-3">
+                  <div class="col-12 col-md-4">
+                    <label class="form-label small fw-bold text-white mb-1">Etiqueta Superior (Eyebrow)</label>
+                    <input v-model="transportHeaderForm.quickQuote.eyebrow" type="text" class="form-control admin-input text-white" placeholder="RESERVA DIRECTA">
+                  </div>
+                  <div class="col-12 col-md-4">
+                    <label class="form-label small fw-bold text-white mb-1">Título del Cotizador</label>
+                    <input v-model="transportHeaderForm.quickQuote.title" type="text" class="form-control admin-input text-white" placeholder="Cotiza tu Traslado al Instante">
+                  </div>
+                  <div class="col-12 col-md-4">
+                    <label class="form-label small fw-bold text-white mb-1">Texto del Botón</label>
+                    <input v-model="transportHeaderForm.quickQuote.buttonText" type="text" class="form-control admin-input text-white" placeholder="Cotizar">
+                  </div>
+                  <div class="col-12">
+                    <label class="form-label small fw-bold text-white mb-1">Descripción del Cotizador</label>
+                    <input v-model="transportHeaderForm.quickQuote.description" type="text" class="form-control admin-input text-white">
+                  </div>
+                </div>
+              </div>
+
               <div class="col-12 d-flex justify-content-end">
                 <button type="button" class="btn btn-accent px-4 py-2 fw-bold text-dark-mountain shadow" @click="saveTransportHeader">
-                  <i class="bi bi-check2-circle me-1"></i> Guardar Encabezado de Transporte
+                  <i class="bi bi-check2-circle me-1"></i> Guardar Encabezado y Cotizador
                 </button>
               </div>
             </div>
@@ -2939,9 +3511,9 @@ const saveEditGalleryForm = () => {
                 <i class="bi bi-image me-2"></i>Cabecera (Hero) & Historia
               </h4>
               
-              <!-- Imagen de Cabecera (Hero / Volcán Villarrica) -->
+              <!-- Imagen de Cabecera (Hero) -->
               <div class="mb-4 p-3 rounded-3 admin-sub-card">
-                <label class="form-label small fw-bold text-white mb-2">Imagen de Fondo Cabecera (Volcán Villarrica / Hero)</label>
+                <label class="form-label small fw-bold text-white mb-2">Imagen de Fondo Cabecera (Hero Nosotros)</label>
                 <div class="d-flex gap-3 align-items-center mb-2">
                   <img v-if="aboutForm.heroImage" :src="aboutForm.heroImage" class="rounded-3 object-fit-cover shadow flex-shrink-0" style="width: 90px; height: 60px;" alt="Preview Hero">
                   <div class="flex-grow-1">
@@ -2961,17 +3533,17 @@ const saveEditGalleryForm = () => {
               </div>
 
               <div class="mb-3">
-                <label class="form-label small fw-bold text-white">Título Historia ("Nacidos")</label>
-                <input v-model="aboutForm.historyTitle" type="text" class="form-control admin-input text-white">
+                <label class="form-label small fw-bold text-white">Título Historia</label>
+                <input v-model="aboutForm.historyTitle" type="text" class="form-control admin-input text-white" placeholder="Ej: Nacidos">
               </div>
               <div class="mb-3">
-                <label class="form-label small fw-bold text-white">Subtítulo Historia ("en la Araucanía")</label>
-                <input v-model="aboutForm.historySubtitle" type="text" class="form-control admin-input text-white">
+                <label class="form-label small fw-bold text-white">Subtítulo Historia</label>
+                <input v-model="aboutForm.historySubtitle" type="text" class="form-control admin-input text-white" placeholder="Ej: en la Cordillera de los Andes">
               </div>
 
-              <!-- Imagen de Historia ("Nacidos en la Araucanía") -->
+              <!-- Imagen de Historia -->
               <div class="mb-3 p-3 rounded-3 admin-sub-card">
-                <label class="form-label small fw-bold text-white mb-2">Fotografía Sección Historia ("Nacidos en la Araucanía")</label>
+                <label class="form-label small fw-bold text-white mb-2">Fotografía Sección Historia</label>
                 <div class="d-flex gap-3 align-items-center mb-2">
                   <img v-if="aboutForm.historyImage" :src="aboutForm.historyImage" class="rounded-3 object-fit-cover shadow flex-shrink-0" style="width: 90px; height: 60px;" alt="Preview Historia">
                   <div class="flex-grow-1">
@@ -3003,6 +3575,29 @@ const saveEditGalleryForm = () => {
               <div class="mb-3">
                 <label class="form-label small fw-bold text-white">Nuestra Visión</label>
                 <textarea v-model="aboutForm.vision" class="form-control admin-input text-white" rows="3"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sección Calidad & Estándares -->
+          <div class="col-12">
+            <div class="admin-module-card p-4 rounded-4 shadow-sm">
+              <h4 class="h6 text-accent fw-bold text-uppercase tracking-wider mb-3">
+                <i class="bi bi-shield-fill-check me-2"></i>Calidad & Estándares
+              </h4>
+              <div class="row g-3">
+                <div class="col-md-6">
+                  <label class="form-label small fw-bold text-white">Título Calidad</label>
+                  <input v-model="aboutForm.qualityTitle" type="text" class="form-control admin-input text-white">
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label small fw-bold text-white">Subtítulo Calidad</label>
+                  <input v-model="aboutForm.qualitySubtitle" type="text" class="form-control admin-input text-white">
+                </div>
+                <div class="col-12">
+                  <label class="form-label small fw-bold text-white">Descripción de Estándares & Seguridad</label>
+                  <textarea v-model="aboutForm.qualityText" class="form-control admin-input text-white" rows="2"></textarea>
+                </div>
               </div>
             </div>
           </div>
@@ -3075,14 +3670,19 @@ const saveEditGalleryForm = () => {
           </div>
 
           <!-- Título y subtítulo de la sección Advisors -->
-          <div class="row g-3 mb-4 p-4 admin-sub-card rounded-4">
-            <div class="col-md-6">
+          <div class="row g-3 mb-4 p-4 admin-sub-card rounded-4 align-items-end">
+            <div class="col-md-5">
               <label class="form-label small fw-bold text-white">Título de la Sección Advisors</label>
               <input v-model="aboutForm.advisorsTitle" type="text" class="form-control admin-input text-white" placeholder="Nuestro Equipo & Asesores">
             </div>
-            <div class="col-md-6">
+            <div class="col-md-5">
               <label class="form-label small fw-bold text-white">Subtítulo de la Sección Advisors</label>
               <input v-model="aboutForm.advisorsSubtitle" type="text" class="form-control admin-input text-white" placeholder="Profesionales apasionados...">
+            </div>
+            <div class="col-md-2 d-grid">
+              <button type="button" class="btn btn-outline-accent fw-bold py-2" @click="saveAboutContent">
+                <i class="bi bi-save me-1"></i> Guardar
+              </button>
             </div>
           </div>
 
@@ -3147,7 +3747,7 @@ const saveEditGalleryForm = () => {
           <div class="col-md-6">
             <div class="admin-module-card p-4 rounded-4 h-100 shadow-sm">
               <h4 class="h6 text-accent fw-bold text-uppercase tracking-wider mb-3">
-                <i class="bi bi-share-fill me-2"></i>Redes Sociales & TripAdvisor
+                <i class="bi bi-share-fill me-2"></i>Redes Sociales, Footer & Barra Móvil
               </h4>
               <div class="mb-3">
                 <label class="form-label small fw-bold text-white">URL Instagram</label>
@@ -3158,23 +3758,23 @@ const saveEditGalleryForm = () => {
                 <input v-model="contactForm.tripadvisorUrl" type="url" class="form-control admin-input text-white">
               </div>
               <div class="mb-3">
-                <label class="form-label small fw-bold text-white">ID Widget Elfsight TripAdvisor (Reseñas)</label>
-                <input v-model="homeForm.reviews.elfsightWidgetId" type="text" class="form-control admin-input text-white">
+                <label class="form-label small fw-bold text-white">Descripción de Marca en el Footer</label>
+                <textarea v-model="footerForm.brandDescription" class="form-control admin-input text-white" rows="2"></textarea>
               </div>
               <div class="mb-3">
-                <label class="form-label small fw-bold text-white">Título Sección Reseñas</label>
-                <input v-model="homeForm.reviews.title" type="text" class="form-control admin-input text-white">
+                <label class="form-label small fw-bold text-white">Línea de Operación / Cobertura (Footer)</label>
+                <input v-model="footerForm.operationTagline" type="text" class="form-control admin-input text-white">
               </div>
-              <div class="mb-3">
-                <label class="form-label small fw-bold text-white">Descripción Sección Reseñas</label>
-                <textarea v-model="homeForm.reviews.description" class="form-control admin-input text-white" rows="2"></textarea>
+              <div>
+                <label class="form-label small fw-bold text-white">Texto Barra Móvil Inferior</label>
+                <input v-model="footerForm.mobileTagline" type="text" class="form-control admin-input text-white">
               </div>
             </div>
           </div>
 
           <div class="col-12 text-end">
             <button type="submit" class="btn btn-accent px-5 py-3 fw-bold text-dark-mountain shadow-sm">
-              <i class="bi bi-save me-2"></i>Guardar Contacto y Redes
+              <i class="bi bi-save me-2"></i>Guardar Contacto, Redes y Footer
             </button>
           </div>
         </form>
@@ -3707,15 +4307,15 @@ const saveEditGalleryForm = () => {
                 </div>
                 <div class="col-md-6">
                   <label class="form-label small fw-bold text-white">Domicilio Legal y Comercial *</label>
-                  <input v-model="legalForm.addressLegal" type="text" class="form-control admin-input text-white" required placeholder="Av. Bernardo O'Higgins 425">
+                  <input v-model="legalForm.addressLegal" type="text" class="form-control admin-input text-white" required placeholder="Av. Providencia 1234">
                 </div>
                 <div class="col-md-3">
                   <label class="form-label small fw-bold text-white">Ciudad / Comuna *</label>
-                  <input v-model="legalForm.city" type="text" class="form-control admin-input text-white" required placeholder="Pucón">
+                  <input v-model="legalForm.city" type="text" class="form-control admin-input text-white" required placeholder="Santiago / Providencia">
                 </div>
                 <div class="col-md-3">
                   <label class="form-label small fw-bold text-white">Región y País *</label>
-                  <input v-model="legalForm.region" type="text" class="form-control admin-input text-white" required placeholder="Región de La Araucanía, Chile">
+                  <input v-model="legalForm.region" type="text" class="form-control admin-input text-white" required placeholder="Región Metropolitana, Chile">
                 </div>
               </div>
             </div>
@@ -3743,6 +4343,10 @@ const saveEditGalleryForm = () => {
                 <div class="col-md-6">
                   <label class="form-label small fw-bold text-white">Teléfono de Asistencia y Emergencias 24/7 *</label>
                   <input v-model="legalForm.emergencyPhone" type="text" class="form-control admin-input text-white" required placeholder="+56 9 8567 3376">
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label small fw-bold text-white">Póliza de Seguro / Cobertura Turismo Aventura</label>
+                  <input v-model="legalForm.insurancePolicy" type="text" class="form-control admin-input text-white" placeholder="Póliza RC & Accidentes Turísticos Vigente">
                 </div>
               </div>
             </div>
@@ -4423,37 +5027,6 @@ const saveEditGalleryForm = () => {
       </div>
     </div>
 
-    <!-- MODAL AVISO WHATSAPP PDF DESCARGADO -->
-    <div v-if="showWhatsAppPdfModal" class="modal-backdrop-custom d-flex align-items-center justify-content-center p-3">
-      <div class="modal-card p-4 shadow-lg text-white text-center" style="max-width: 480px; border-radius: 24px;">
-        <div class="mb-3">
-          <div class="d-inline-flex align-items-center justify-content-center rounded-circle p-3 mb-2" style="background: rgba(37, 211, 102, 0.15); border: 2px solid #25D366;">
-            <i class="bi bi-file-earmark-pdf-fill text-accent fs-1"></i>
-          </div>
-          <h4 class="h5 fw-bold text-white mb-1">¡PDF Oficial Listo para WhatsApp!</h4>
-          <p class="small text-white opacity-85 mb-0">
-            El archivo <strong class="text-accent">{{ `Cotizacion-${quoteForm.quoteNumber}.pdf` }}</strong> se ha descargado automáticamente en tu equipo y se abrió el chat de WhatsApp.
-          </p>
-        </div>
-
-        <div class="p-3 rounded-3 text-start mb-3" style="background: rgba(255,255,255,0.06); border: 1px dashed rgba(231,220,195,0.4); font-size: 0.8rem;">
-          <div class="fw-bold text-accent mb-1"><i class="bi bi-info-circle me-1"></i>Paso final:</div>
-          <div class="text-white opacity-85">
-            Solo arrastra o adjunta el archivo PDF descargado desde tu carpeta de <em>Descargas</em> al chat de WhatsApp para que el cliente reciba la cotización formal en 1 página.
-          </div>
-        </div>
-
-        <div class="d-flex justify-content-center gap-2">
-          <button type="button" class="btn btn-sm btn-outline-light px-3 py-2" @click="downloadQuotePdf">
-            <i class="bi bi-arrow-clockwise me-1"></i> Re-descargar PDF
-          </button>
-          <button type="button" class="btn btn-sm btn-accent px-4 py-2 fw-bold text-dark-mountain shadow" @click="showWhatsAppPdfModal = false">
-            <i class="bi bi-check-lg me-1"></i> ¡Entendido!
-          </button>
-        </div>
-      </div>
-    </div>
-
     <!-- TAB PANEL 13: GESTOR DE GALERÍA FOTOGRÁFICA -->
     <div v-if="activeTab === 'gallery-mgmt'" class="tab-pane-content">
       <div class="admin-module-card p-4 rounded-4 shadow-sm mb-4">
@@ -4474,7 +5047,7 @@ const saveEditGalleryForm = () => {
           <div class="row g-3">
             <div class="col-12 col-md-4">
               <label class="form-label small fw-bold text-white mb-1">Título de la Fotografía</label>
-              <input v-model="newGalleryForm.title" type="text" class="form-control admin-input text-white" placeholder="Ej: Cumbre Volcán Villarrica al Atardecer">
+              <input v-model="newGalleryForm.title" type="text" class="form-control admin-input text-white" placeholder="Ej: Cordillera de los Andes al Atardecer">
             </div>
 
             <div class="col-12 col-md-4">
@@ -4491,7 +5064,7 @@ const saveEditGalleryForm = () => {
 
             <div class="col-12 col-md-4">
               <label class="form-label small fw-bold text-white mb-1">Leyenda / Pie de Foto (Opcional)</label>
-              <input v-model="newGalleryForm.caption" type="text" class="form-control admin-input text-white" placeholder="Ej: Expedición guiada en sector Las Peinetas">
+              <input v-model="newGalleryForm.caption" type="text" class="form-control admin-input text-white" placeholder="Ej: Expedición guiada en Farellones y Valle Nevado">
             </div>
 
             <div class="col-12">
@@ -4574,7 +5147,19 @@ const saveEditGalleryForm = () => {
 
           <div>
             <label class="form-label small fw-bold text-white mb-1">Título de la Fotografía</label>
-            <input v-model="editingGalleryForm.title" type="text" class="form-control admin-input text-white" placeholder="Ej: Volcán Villarrica al Amanecer" required>
+            <input v-model="editingGalleryForm.title" type="text" class="form-control admin-input text-white" placeholder="Ej: Cordillera de Santiago al Amanecer" required>
+          </div>
+
+          <div>
+            <label class="form-label small fw-bold text-white mb-1">Categoría</label>
+            <select v-model="editingGalleryForm.category" class="form-select admin-input text-white">
+              <option value="Montaña">Montaña</option>
+              <option value="Bosques">Bosques</option>
+              <option value="Termas">Termas</option>
+              <option value="Lagos">Lagos</option>
+              <option value="Aventura">Aventura</option>
+              <option value="Flora & Fauna">Flora & Fauna</option>
+            </select>
           </div>
 
           <div>
@@ -5986,6 +6571,101 @@ const saveEditGalleryForm = () => {
     </div>
     </div>
 
+    <!-- MODAL GESTIÓN DE DESTINO WEB -->
+    <div v-if="showDestinationModal" class="modal-backdrop-custom d-flex align-items-center justify-content-center p-3">
+      <div class="modal-card p-4 shadow-lg overflow-y-auto text-white" style="width: 100%; max-width: 720px; max-height: 90vh; border-radius: 24px;">
+        <div class="d-flex justify-content-between align-items-center mb-4 border-bottom border-secondary border-opacity-25 pb-3">
+          <h3 class="h5 fw-bold text-white mb-0">
+            <i class="bi bi-geo-alt-fill me-2 text-accent"></i>
+            {{ destinationMode === 'add' ? 'Nuevo Destino Web' : 'Editar Destino Web' }}
+          </h3>
+          <button type="button" class="btn-close btn-close-white" @click="showDestinationModal = false"></button>
+        </div>
+
+        <form @submit.prevent="saveDestinationForm" class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label small fw-bold text-white">Nombre del Destino *</label>
+            <input v-model="destinationForm.name" type="text" class="form-control admin-input text-white" required placeholder="Ej: Cordillera de Santiago">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-bold text-white">Badge / Etiqueta</label>
+            <input v-model="destinationForm.badge" type="text" class="form-control admin-input text-white" placeholder="Ej: Alta Montaña">
+          </div>
+          <div class="col-md-8">
+            <label class="form-label small fw-bold text-white">Subtítulo Corto</label>
+            <input v-model="destinationForm.subtitle" type="text" class="form-control admin-input text-white" placeholder="Ej: Farellones, Valle Nevado y Parques">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-bold text-white">Slug (URL)</label>
+            <input v-model="destinationForm.slug" type="text" class="form-control admin-input text-white" placeholder="Auto si se deja vacío">
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-bold text-white">Descripción del Destino</label>
+            <textarea v-model="destinationForm.description" class="form-control admin-input text-white" rows="3" placeholder="Breve descripción visible en tarjetas y cabecera de destino..."></textarea>
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-bold text-white mb-2">Fotografía de Portada del Destino</label>
+            <div class="d-flex flex-column flex-sm-row gap-3 align-items-sm-center">
+              <div v-if="destinationForm.image" class="rounded-3 border border-secondary border-opacity-25 overflow-hidden flex-shrink-0" style="width: 130px; height: 90px;">
+                <img :src="destinationForm.image" class="w-100 h-100 object-fit-cover" alt="Preview destino">
+              </div>
+              <div class="flex-grow-1">
+                <input type="file" class="form-control mb-2 admin-input text-white" accept="image/*" @change="handleDestinationImageUpload">
+                <input v-model="destinationForm.image" type="text" class="form-control admin-input text-white" placeholder="O pega una URL externa de imagen...">
+              </div>
+            </div>
+          </div>
+          <div class="col-12">
+            <div class="form-check form-switch mt-1">
+              <input id="destShowInHome" v-model="destinationForm.showInHome" class="form-check-input" type="checkbox">
+              <label class="form-check-label small fw-semibold text-white" for="destShowInHome">
+                Mostrar este destino en el mosaico de la Página de Inicio
+              </label>
+            </div>
+          </div>
+          <div class="col-12 d-flex justify-content-end gap-2 pt-3 border-top border-secondary border-opacity-25">
+            <button type="button" class="btn btn-outline-light px-3 py-2 fw-semibold" @click="showDestinationModal = false">
+              Cancelar
+            </button>
+            <button type="submit" class="btn btn-accent px-4 py-2 fw-bold text-dark-mountain shadow">
+              <i class="bi bi-check2-circle me-1"></i> Guardar Destino
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- MODAL AVISO WHATSAPP PDF DESCARGADO -->
+    <div v-if="showWhatsAppPdfModal" class="modal-backdrop-custom d-flex align-items-center justify-content-center p-3">
+      <div class="modal-card p-4 shadow-lg text-white text-center" style="max-width: 480px; border-radius: 24px;">
+        <div class="mb-3">
+          <div class="d-inline-flex align-items-center justify-content-center rounded-circle p-3 mb-2" style="background: rgba(37, 211, 102, 0.15); border: 2px solid #25D366;">
+            <i class="bi bi-file-earmark-pdf-fill text-accent fs-1"></i>
+          </div>
+          <h4 class="h5 fw-bold text-white mb-1">¡PDF Oficial Listo para WhatsApp!</h4>
+          <p class="small text-white opacity-85 mb-0">
+            El archivo <strong class="text-accent">{{ `Cotizacion-${quoteForm.quoteNumber}.pdf` }}</strong> se ha descargado automáticamente en tu equipo y se abrió el chat de WhatsApp.
+          </p>
+        </div>
+
+        <div class="p-3 rounded-3 text-start mb-3" style="background: rgba(255,255,255,0.06); border: 1px dashed rgba(231,220,195,0.4); font-size: 0.8rem;">
+          <div class="fw-bold text-accent mb-1"><i class="bi bi-info-circle me-1"></i>Paso final:</div>
+          <div class="text-white opacity-85">
+            Solo arrastra o adjunta el archivo PDF descargado desde tu carpeta de <em>Descargas</em> al chat de WhatsApp para que el cliente reciba la cotización formal en 1 página.
+          </div>
+        </div>
+
+        <div class="d-flex justify-content-center gap-2">
+          <button type="button" class="btn btn-sm btn-outline-light px-3 py-2" @click="downloadQuotePdf">
+            <i class="bi bi-arrow-clockwise me-1"></i> Re-descargar PDF
+          </button>
+          <button type="button" class="btn btn-sm btn-accent px-4 py-2 fw-bold text-dark-mountain shadow" @click="showWhatsAppPdfModal = false">
+            <i class="bi bi-check-lg me-1"></i> ¡Entendido!
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- FLOATING TOAST NOTIFICATION -->
     <Transition name="slide-fade">
       <div v-if="showToast" class="admin-toast p-3 shadow-lg rounded-4 fw-bold d-flex align-items-center text-white">
@@ -6154,24 +6834,96 @@ $accent-turquoise: #E7DCC3;
   background-color: #EF4444 !important;
 }
 
-/* Tabs */
+/* Tabs & 2-Group Workspace Switcher */
+.admin-group-switcher {
+  border-bottom: 1px solid rgba(231, 220, 195, 0.18);
+  padding-bottom: 12px;
+}
+
+.admin-group-btn {
+  background-color: rgba(13, 91, 87, 0.65);
+  border: 1px solid rgba(231, 220, 195, 0.22);
+  color: #FFFFFF;
+  cursor: pointer;
+  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+
+  &:hover {
+    background-color: rgba(231, 220, 195, 0.14);
+    border-color: rgba(231, 220, 195, 0.45);
+  }
+
+  &:active {
+    transform: scale(0.96);
+  }
+
+  &.active {
+    background-color: $accent-turquoise;
+    border-color: $accent-turquoise;
+    color: #0D5B57;
+    box-shadow: 0 6px 20px -4px rgba(0, 0, 0, 0.22);
+
+    .admin-group-icon {
+      background-color: #0D5B57;
+      color: $accent-turquoise;
+    }
+
+    .admin-group-sub {
+      color: rgba(13, 91, 87, 0.85);
+    }
+  }
+}
+
+.admin-group-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  background-color: rgba(231, 220, 195, 0.14);
+  color: $accent-turquoise;
+  flex-shrink: 0;
+  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.admin-group-sub {
+  display: block;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 0.78rem;
+  line-height: 1.3;
+}
+
+.admin-subtabs-wrap {
+  margin: 0;
+  padding: 4px 0 0;
+  overflow-x: visible;
+}
+
 .nav-pills .nav-link {
   color: #FFFFFF;
-  background-color: transparent;
-  font-size: 0.88rem;
-  letter-spacing: 0.04em;
-  transition: all 0.25s ease;
+  background-color: rgba(13, 91, 87, 0.45);
+  border: 1px solid rgba(231, 220, 195, 0.14);
+  font-size: 0.85rem;
+  letter-spacing: 0.02em;
+  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   
   &:hover {
-    background-color: rgba(231, 220, 195, 0.15);
+    background-color: rgba(231, 220, 195, 0.16);
+    border-color: rgba(231, 220, 195, 0.38);
     color: $accent-turquoise;
+  }
+
+  &:active {
+    transform: scale(0.96);
   }
   
   &.active {
-    color: #4C4C4C !important;
+    color: #0D5B57 !important;
     background-color: $accent-turquoise !important;
+    border-color: $accent-turquoise !important;
     font-weight: 700 !important;
-    box-shadow: 0 4px 15px rgba(231, 220, 195, 0.4);
+    box-shadow: 0 4px 15px rgba(231, 220, 195, 0.35);
   }
 }
 

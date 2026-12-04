@@ -126,14 +126,13 @@ const contentStore = useContentStore();
     <!-- Calidad y Acreditaciones -->
     <section class="quality-section py-5 my-0">
       <div class="container text-center py-5">
-        <h2 class="font-brush display-3 text-white mb-2" style="font-family: 'Caveat', cursive !important;">Excelencia</h2>
-        <h3 class="font-brush display-4 mb-4 text-white" style="font-family: 'Caveat', cursive !important;">Compromiso Total</h3>
+        <h2 class="font-brush display-3 text-white mb-2" style="font-family: 'Caveat', cursive !important;">{{ contentStore.content.about.qualityTitle || 'Excelencia' }}</h2>
+        <h3 class="font-brush display-4 mb-4 text-white" style="font-family: 'Caveat', cursive !important;">{{ contentStore.content.about.qualitySubtitle || 'Compromiso Total' }}</h3>
         
         <div class="row justify-content-center mb-5">
           <div class="col-lg-8">
             <p class="font-sans lead text-white fw-medium lh-lg" style="color: #FFFFFF !important; font-size: 1.15rem;">
-              El enfoque principal de Wamani Experience es destacar por la <strong class="text-white">calidad inigualable de nuestros servicios</strong>. 
-              Cuidamos cada detalle para que tu única preocupación sea disfrutar del paisaje.
+              {{ contentStore.content.about.qualityText || 'El enfoque principal de Wamani Experience es destacar por la calidad inigualable de nuestros servicios. Cuidamos cada detalle para que tu única preocupación sea disfrutar del paisaje.' }}
             </p>
           </div>
         </div>

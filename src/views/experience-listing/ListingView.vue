@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useContentStore, type ServiceItem } from '@/shared/stores/contentStore';
+import { useContentStore, DEFAULT_DESTINATIONS, type ServiceItem } from '@/shared/stores/contentStore';
 import { useServiceCardSlideshow } from '@/shared/lib/serviceGallery';
 import { DESTINATIONS_MAP, formatLanguages } from '@/shared/lib/formatters';
 import type { Experience } from '@/entities/experience/model/schemas';
@@ -48,86 +48,45 @@ interface DestinationMeta {
   altitude: string;
 }
 
-const destinationsMeta: DestinationMeta[] = [
-  {
-    id: 'dest-cordillera-santiago',
-    name: 'Cordillera de Santiago & Farellones',
-    subtitle: 'Miradores panorámicos, nieve y atardeceres andinos',
-    zone: 'Cordillera Central',
-    zoneId: 'centro',
-    coverImage: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=80',
-    description: 'El macizo cordillerano que corona la capital. Pueblos de montaña como Farellones y centros invernales como El Colorado ofrecen desde excursiones panorámicas y atardeceres mágicos hasta esquí, snowboard y diversión en la nieve.',
-    highlights: ['Andes Panorámico y Miradores', 'Atardeceres Sunset con Picnic', 'Centros de Esquí & Snowboard', 'Parque Farellones'],
-    climate: 'Mediterráneo de altura y clima alpino',
-    bestSeason: 'Todo el año (Nieve en invierno, trekking y sunsets en verano)',
-    altitude: '2.300 m - 3.200 m'
-  },
-  {
-    id: 'dest-portillo',
-    name: 'Portillo & Alta Montaña',
-    subtitle: 'El mítico centro de esquí y la laguna color esmeralda',
-    zone: 'Alta Cordillera',
-    zoneId: 'centro',
-    coverImage: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80',
-    description: 'En plena frontera con Argentina, la Cuesta Caracoles conduce a la legendaria Laguna del Inca y al histórico Hotel Portillo, cuna de los deportes de invierno en Sudamérica y rodeado de picos de más de 4.000 metros.',
-    highlights: ['Laguna del Inca y leyenda incaica', 'Hotel Portillo histórico', 'Cuesta de los Caracoles', 'Picnic andino gourmet'],
-    climate: 'Alpino de alta montaña',
-    bestSeason: 'Todo el año',
-    altitude: '2.800 m'
-  },
-  {
-    id: 'dest-cajon-maipo',
-    name: 'Cajón del Maipo',
-    subtitle: 'Aventura, aguas termales volcánicas y cielos limpios',
-    zone: 'Cordillera Central',
-    zoneId: 'centro',
-    coverImage: 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1200&q=80',
-    description: 'El gran cañón cordillerano esculpido por el río Maipo. Un oasis de aventura con pozas termales minerales en Valle de Colina, adrenalina en rápidos clase IV, rutas en motos de nieve y cielos prístinos para la astronomía.',
-    highlights: ['Termas Valle de Colina', 'Rafting en Río Maipo', 'Tour Astronómico', 'Motos de Nieve y Cuatrimotos'],
-    climate: 'Mediterráneo cordillerano',
-    bestSeason: 'Todo el año',
-    altitude: '900 m - 2.500 m'
-  },
-  {
-    id: 'dest-valparaiso-vina',
-    name: 'Valparaíso & Viña del Mar',
-    subtitle: 'Patrimonio de la Humanidad, arte costero y poesía',
-    zone: 'Costa Central',
-    zoneId: 'centro',
-    coverImage: 'https://images.unsplash.com/photo-1589394815804-964ed0be2eb5?auto=format&fit=crop&w=1200&q=80',
-    description: 'El Océano Pacífico en su máxima expresión cultural. Cerros pintorescos con funiculares centenarios y murales en Valparaíso, playas y elegancia en Viña del Mar, y el rincón poético de Isla Negra frente al oleaje.',
-    highlights: ['Cerros Alegre y Concepción', 'Reloj de Flores de Viña del Mar', 'Casa Museo Neruda en Isla Negra', 'Bahía de Algarrobo'],
-    climate: 'Mediterráneo costero templado',
-    bestSeason: 'Todo el año',
-    altitude: '0 m - 120 m'
-  },
-  {
-    id: 'dest-vinas',
-    name: 'Valles Vitivinícolas (Maipo & Casablanca)',
-    subtitle: 'Cuna de grandes reservas, cavas históricas y espumantes',
-    zone: 'Valles Centrales',
-    zoneId: 'centro',
-    coverImage: 'https://images.unsplash.com/photo-1506377247377-2a5b3b417ebb?auto=format&fit=crop&w=1200&q=80',
-    description: 'Las denominaciones de origen más prestigiosas de Chile a minutos de la capital. Desde las legendarias cavas subterráneas de Concha y Toro y Santa Rita en el Valle del Maipo, hasta los blancos y espumantes de clima frío del Valle de Casablanca y fincas familiares boutique como Alyan.',
-    highlights: ['Viña Concha y Toro & Casillero del Diablo', 'Viña Santa Rita y Museo Andino', 'Ruta de tres viñas en Casablanca', 'Atardeceres en Viña Alyan'],
-    climate: 'Mediterráneo con brisas marinas y suelos aluviales',
-    bestSeason: 'Todo el año (Vendimia en marzo y abril)',
-    altitude: '200 m - 600 m'
-  },
-  {
-    id: 'dest-santiago',
-    name: 'Santiago Histórico & Moderno',
-    subtitle: 'Patrimonio colonial, arquitectura contemporánea y miradores',
-    zone: 'Valle Central',
-    zoneId: 'centro',
-    coverImage: 'https://images.unsplash.com/photo-1477959858617-67f30bc75b82?auto=format&fit=crop&w=1200&q=80',
-    description: 'La vibrante capital chilena en toda su dimensión. Recorridos a pie por su casco fundacional, el Palacio de La Moneda, paseos en bus de dos pisos Hop-on Hop-off, vuelos en helicóptero y el icónico Templo Bahá’í con vista panorámica a la cordillera.',
-    highlights: ['Palacio de La Moneda y Cerro Santa Lucía', 'Bus Hop-On Hop-Off', 'Sobrevuelo en Helicóptero', 'Templo Bahá’í & Cousiño Macul'],
-    climate: 'Mediterráneo templado cálido',
-    bestSeason: 'Todo el año',
-    altitude: '570 m'
-  }
-];
+const destinationsMeta = computed<DestinationMeta[]>(() => {
+  const list = (contentStore.content.destinations && contentStore.content.destinations.length > 0)
+    ? contentStore.content.destinations
+    : DEFAULT_DESTINATIONS;
+  return list.map(d => ({
+    id: d.id,
+    name: d.name,
+    subtitle: d.subtitle,
+    zone: d.zone,
+    zoneId: d.zoneId,
+    coverImage: d.image,
+    description: d.description,
+    highlights: d.highlights || [],
+    climate: d.climate,
+    bestSeason: d.bestSeason,
+    altitude: d.altitude
+  }));
+});
+
+const listingContent = computed(() => {
+  const l = contentStore.content.listing;
+  return {
+    heroImage: l?.heroImage || 'https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&w=1920&q=80',
+    heroBadge: l?.heroBadge || 'Catálogo Wamani Experience',
+    heroTitle: l?.heroTitle || 'Expediciones, Destinos & Servicios',
+    heroSubtitle: l?.heroSubtitle || 'Descubre Santiago, la Cordillera de los Andes y la costa central. Selecciona tu territorio, elige tu formato de viaje (grupal, privado o a medida) y cotiza tu aventura en vivo con guías certificados y logística integral.',
+    destinationsBadge: l?.destinationsBadge || 'Territorios Únicos',
+    destinationsTitle: l?.destinationsTitle || 'Nuestros Destinos en Chile',
+    destinationsSubtitle: l?.destinationsSubtitle || 'Haz clic en un destino para explorar sus expediciones y conocer detalles de su geografía y clima.',
+    catalogTitle: l?.catalogTitle || 'Explorar Expediciones',
+    catalogSubtitle: l?.catalogSubtitle || 'Ajusta fecha, pasajeros y dificultad para cotizar en tiempo real',
+    corporateBanner: {
+      badge: l?.corporateBanner?.badge || 'Empresas, Universidades & Grupos Privados',
+      title: l?.corporateBanner?.title || '¿Necesitas una expedición personalizada o a medida?',
+      description: l?.corporateBanner?.description || 'Diseñamos experiencias corporativas, salidas formativas, team building y logística de transporte privado con acompañamiento profesional en cualquier territorio de Chile.',
+      buttonText: l?.corporateBanner?.buttonText || 'Cotizar Salida a Medida'
+    }
+  };
+});
 
 // Macrozonas de Chile
 const macrozones = [
@@ -171,7 +130,7 @@ const closeServiceModal = () => {
 };
 
 const getCityName = (id: string) => {
-  const found = destinationsMeta.find(d => d.id === id);
+  const found = destinationsMeta.value.find(d => d.id === id);
   if (found) return found.name.split('&')[0].trim();
   if (DESTINATIONS_MAP[id]) return DESTINATIONS_MAP[id];
   return id.replace('dest-', '').replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
@@ -180,7 +139,7 @@ const getCityName = (id: string) => {
 // Destino seleccionado actualmente (metadata)
 const currentDestinationMeta = computed(() => {
   if (!selectedCity.value) return null;
-  return destinationsMeta.find(d => d.id === selectedCity.value) || null;
+  return destinationsMeta.value.find(d => d.id === selectedCity.value) || null;
 });
 
 // Helper de correspondencia de destino para soportar clústeres
@@ -190,7 +149,7 @@ const isExperienceInDestination = (expDestinationId: string, targetDestId: strin
     return ['dest-concha-y-toro', 'dest-casablanca', 'dest-santa-rita', 'dest-undurraga', 'dest-alyan'].includes(expDestinationId);
   }
   if (targetDestId === 'dest-cordillera-santiago') {
-    return ['dest-cordillera-santiago'].includes(expDestinationId);
+    return ['dest-cordillera-santiago', 'dest-portillo'].includes(expDestinationId);
   }
   if (targetDestId === 'dest-valparaiso-vina') {
     return ['dest-valparaiso-vina', 'dest-isla-negra'].includes(expDestinationId);
@@ -244,12 +203,42 @@ const filteredExperiences = computed(() => {
   });
 });
 
+const PAGE_SIZE = 9;
+const currentPage = ref(1);
+
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredExperiences.value.length / PAGE_SIZE)));
+
+const paginatedExperiences = computed(() => {
+  const start = (currentPage.value - 1) * PAGE_SIZE;
+  return filteredExperiences.value.slice(start, start + PAGE_SIZE);
+});
+
+const pageNumbers = computed(() => Array.from({ length: totalPages.value }, (_, i) => i + 1));
+
+watch([searchQuery, selectedDifficulty, selectedCity, selectedZone, selectedModality], () => {
+  currentPage.value = 1;
+});
+
+watch(totalPages, (max) => {
+  if (currentPage.value > max) currentPage.value = max;
+});
+
+const goToPage = (page: number) => {
+  const clamped = Math.min(Math.max(1, page), totalPages.value);
+  if (clamped === currentPage.value) return;
+  currentPage.value = clamped;
+  const el = document.getElementById('catalogo');
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+};
+
 const selectDestination = (destinationId: string) => {
   if (selectedCity.value === destinationId) {
     selectedCity.value = '';
   } else {
     selectedCity.value = destinationId;
-    const dest = destinationsMeta.find(d => d.id === destinationId);
+    const dest = destinationsMeta.value.find(d => d.id === destinationId);
     if (dest) {
       selectedZone.value = dest.zoneId;
     }
@@ -259,7 +248,7 @@ const selectDestination = (destinationId: string) => {
 const selectZoneAction = (zoneId: string) => {
   selectedZone.value = zoneId;
   if (selectedCity.value) {
-    const current = destinationsMeta.find(d => d.id === selectedCity.value);
+    const current = destinationsMeta.value.find(d => d.id === selectedCity.value);
     if (current && zoneId !== 'all' && current.zoneId !== zoneId) {
       selectedCity.value = '';
     }
@@ -382,18 +371,21 @@ watch(() => route.query, (newQ) => {
   <div class="portfolio-page">
     
     <!-- 1. HERO INTEGRAL: EXPEDICIONES, DESTINOS & SERVICIOS -->
-    <header class="portfolio-hero position-relative d-flex align-items-center justify-content-center text-center">
+    <header
+      class="portfolio-hero position-relative d-flex align-items-center justify-content-center text-center"
+      :style="{ backgroundImage: `url(${listingContent.heroImage})` }"
+    >
       <div class="hero-overlay"></div>
       <div class="position-relative z-1 text-white px-3 max-w-900 mx-auto">
         <div class="d-inline-flex align-items-center gap-2 px-3 py-2 rounded-pill mb-3 shadow-sm" style="background: rgba(13, 91, 87, 0.85); border: 1px solid rgba(231, 220, 195, 0.5); backdrop-filter: blur(8px);">
           <i class="bi bi-compass" style="color: #E7DCC3; font-size: 0.9rem;"></i>
-          <span class="fw-bold text-white tracking-wide" style="letter-spacing: 0.05em; font-size: 0.82rem;">Catálogo Wamani Experience</span>
+          <span class="fw-bold text-white tracking-wide" style="letter-spacing: 0.05em; font-size: 0.82rem;">{{ listingContent.heroBadge }}</span>
         </div>
         <h1 class="display-3 fw-bold mb-3 font-brush text-white" style="font-family: 'Caveat', cursive !important; text-shadow: 0 4px 16px rgba(0,0,0,0.85);">
-          Expediciones, Destinos & Servicios
+          {{ listingContent.heroTitle }}
         </h1>
         <p class="lead fw-medium text-white mb-4" style="text-shadow: 0 2px 10px rgba(0,0,0,0.85); font-size: 1.18rem; line-height: 1.6;">
-          Descubre Santiago, la Cordillera de los Andes y la costa central. Selecciona tu territorio, elige tu formato de viaje (grupal, privado o a medida) y cotiza tu aventura en vivo con guías certificados y logística integral.
+          {{ listingContent.heroSubtitle }}
         </p>
 
         <!-- Sub-navegación rápida interna estilo píldoras macrozona -->
@@ -418,10 +410,10 @@ watch(() => route.query, (newQ) => {
       <div class="container">
         
         <div class="text-center mb-4">
-          <span class="text-uppercase tracking-wider small fw-bold" style="color: #E7DCC3; letter-spacing: 0.15em;">Territorios Únicos</span>
-          <h2 class="display-5 font-brush fw-bold text-white mb-2" style="font-family: 'Caveat', cursive !important;">Nuestros Destinos en Chile</h2>
+          <span class="text-uppercase tracking-wider small fw-bold" style="color: #E7DCC3; letter-spacing: 0.15em;">{{ listingContent.destinationsBadge }}</span>
+          <h2 class="display-5 font-brush fw-bold text-white mb-2" style="font-family: 'Caveat', cursive !important;">{{ listingContent.destinationsTitle }}</h2>
           <p class="text-white opacity-85 mx-auto max-w-700 small mb-4">
-            Haz clic en un destino para explorar sus expediciones y conocer detalles de su geografía y clima.
+            {{ listingContent.destinationsSubtitle }}
           </p>
 
           <!-- Filtro rápido por Macrozona -->
@@ -525,10 +517,10 @@ watch(() => route.query, (newQ) => {
       <!-- ENCABEZADO Y BUSCADOR CENTRADO ESTILO WAMANI DE LUJO -->
       <div class="catalog-header-container text-center mb-5">
         <h2 class="display-4 font-brush text-white fw-bold mb-2" style="font-family: 'Caveat', cursive !important; text-shadow: 0 3px 10px rgba(0,0,0,0.35);">
-          Explorar Expediciones
+          {{ listingContent.catalogTitle }}
         </h2>
         <p class="lead text-white fw-medium mb-4" style="font-size: 1.15rem; color: #FFFFFF !important; text-shadow: 0 1px 4px rgba(0,0,0,0.3);">
-          Ajusta fecha, pasajeros y dificultad para cotizar en tiempo real
+          {{ listingContent.catalogSubtitle }}
         </p>
 
         <!-- Filtro por Modalidad de Servicio (Pills) -->
@@ -628,7 +620,13 @@ watch(() => route.query, (newQ) => {
           <!-- Contador de Resultados & Configuración de Viaje -->
           <div class="d-flex flex-wrap justify-content-between align-items-center mt-3 pt-3 border-top border-light border-opacity-25 px-1 gap-2">
             <span class="small text-white fw-semibold">
-              <i class="bi bi-compass me-1 text-accent" style="color: #E7DCC3 !important;" aria-hidden="true"></i> Mostrando <strong class="text-white fw-bold">{{ filteredExperiences.length }}</strong> {{ filteredExperiences.length === 1 ? 'expedición disponible' : 'expediciones disponibles' }}
+              <i class="bi bi-compass me-1 text-accent" style="color: #E7DCC3 !important;" aria-hidden="true"></i>
+              <template v-if="totalPages > 1">
+                Mostrando <strong class="text-white fw-bold">{{ paginatedExperiences.length }}</strong> de <strong class="text-white fw-bold">{{ filteredExperiences.length }}</strong> expediciones disponibles (Página {{ currentPage }} de {{ totalPages }})
+              </template>
+              <template v-else>
+                Mostrando <strong class="text-white fw-bold">{{ filteredExperiences.length }}</strong> {{ filteredExperiences.length === 1 ? 'expedición disponible' : 'expediciones disponibles' }}
+              </template>
             </span>
             <div class="d-flex align-items-center gap-2">
               <span class="badge bg-dark bg-opacity-75 text-white border border-secondary border-opacity-50 small px-3 py-1 fw-bold">
@@ -644,7 +642,7 @@ watch(() => route.query, (newQ) => {
 
       <!-- GRID DE TARJETAS DE EXPEDICIÓN -->
       <div class="row g-4 mb-5">
-        <div v-for="exp in filteredExperiences" :key="exp.id" class="col-md-6 col-lg-4">
+        <div v-for="exp in paginatedExperiences" :key="exp.id" class="col-md-6 col-lg-4">
           <WCard
             no-padding
             class="h-100 cursor-pointer catalog-card border-0"
@@ -714,6 +712,49 @@ watch(() => route.query, (newQ) => {
           </button>
         </div>
       </div>
+
+      <!-- PAGINACIÓN 9 EN 9 (3x3) -->
+      <nav v-if="totalPages > 1" aria-label="Paginación de expediciones" class="catalog-pagination d-flex flex-column align-items-center gap-2 mb-5">
+        <div class="d-flex flex-wrap align-items-center justify-content-center gap-2">
+          <button
+            type="button"
+            class="btn btn-sm rounded-pill px-3 py-2 fw-bold d-inline-flex align-items-center gap-1 pagination-pill-btn"
+            :disabled="currentPage === 1"
+            aria-label="Página anterior"
+            @click="goToPage(currentPage - 1)"
+          >
+            <i class="bi bi-chevron-left" aria-hidden="true"></i>
+            <span>Anterior</span>
+          </button>
+
+          <button
+            v-for="page in pageNumbers"
+            :key="page"
+            type="button"
+            class="btn btn-sm rounded-circle fw-bold d-inline-flex align-items-center justify-content-center pagination-pill-btn pagination-num-btn"
+            :class="{ 'is-active': page === currentPage }"
+            :aria-label="`Ir a página ${page}`"
+            :aria-current="page === currentPage ? 'page' : undefined"
+            @click="goToPage(page)"
+          >
+            {{ page }}
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-sm rounded-pill px-3 py-2 fw-bold d-inline-flex align-items-center gap-1 pagination-pill-btn"
+            :disabled="currentPage === totalPages"
+            aria-label="Página siguiente"
+            @click="goToPage(currentPage + 1)"
+          >
+            <span>Siguiente</span>
+            <i class="bi bi-chevron-right" aria-hidden="true"></i>
+          </button>
+        </div>
+        <span class="small text-white opacity-75 fw-medium">
+          Página {{ currentPage }} de {{ totalPages }}
+        </span>
+      </nav>
 
     </div>
 
@@ -791,10 +832,10 @@ watch(() => route.query, (newQ) => {
           </div>
         </div>
 
-        <!-- Fila 2: 2 Tarjetas Centradas -->
+        <!-- Fila 2: Resto de Tarjetas Centradas -->
         <div class="row g-4 justify-content-center">
           <div 
-            v-for="service in contentStore.content.home.services.items.slice(3, 5)" 
+            v-for="service in contentStore.content.home.services.items.slice(3)" 
             :key="service.id" 
             class="col-12 col-md-6 col-lg-4"
           >
@@ -850,11 +891,11 @@ watch(() => route.query, (newQ) => {
         <div class="corporate-banner mt-5 p-4 p-md-5 rounded-4 shadow-lg text-white d-flex flex-column flex-md-row align-items-center justify-content-between gap-4">
           <div class="text-center text-md-start">
             <span class="badge bg-dark bg-opacity-75 text-accent px-3 py-1 rounded-pill mb-2 fw-bold" style="color: #E7DCC3 !important;">
-              <i class="bi bi-buildings me-1"></i> Empresas, Universidades & Grupos Privados
+              <i class="bi bi-buildings me-1"></i> {{ listingContent.corporateBanner.badge }}
             </span>
-            <h3 class="h3 fw-bold mb-2 font-serif text-white">¿Necesitas una expedición personalizada o a medida?</h3>
+            <h3 class="h3 fw-bold mb-2 font-serif text-white">{{ listingContent.corporateBanner.title }}</h3>
             <p class="mb-0 text-white-50 max-w-700" style="color: rgba(255,255,255,0.85) !important;">
-              Diseñamos experiencias corporativas, salidas formativas, team building y logística de transporte privado con acompañamiento profesional en cualquier territorio de Chile.
+              {{ listingContent.corporateBanner.description }}
             </p>
           </div>
           <button 
@@ -862,7 +903,7 @@ watch(() => route.query, (newQ) => {
             @click="contactCustomQuote()"
           >
             <i class="bi bi-whatsapp fs-5"></i>
-            <span>Cotizar Salida a Medida</span>
+            <span>{{ listingContent.corporateBanner.buttonText }}</span>
           </button>
         </div>
 
@@ -1443,6 +1484,44 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .fade-enter-active, .fade-leave-active { transition: opacity 0.3s ease; }
 .fade-enter-from, .fade-leave-to { opacity: 0; }
+
+.catalog-pagination {
+  .pagination-pill-btn {
+    background-color: rgba(13, 91, 87, 0.78);
+    border: 1px solid rgba(231, 220, 195, 0.35);
+    color: #FFFFFF;
+    transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+
+    &:hover:not(:disabled) {
+      background-color: #147E79;
+      border-color: #E7DCC3;
+      color: #E7DCC3;
+      transform: translateY(-2px);
+    }
+
+    &:active:not(:disabled) {
+      transform: scale(0.96);
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    &.is-active {
+      background-color: #E7DCC3 !important;
+      border-color: #E7DCC3 !important;
+      color: #0D5B57 !important;
+      box-shadow: 0 6px 16px rgba(231, 220, 195, 0.35);
+    }
+  }
+
+  .pagination-num-btn {
+    width: 38px;
+    height: 38px;
+    padding: 0;
+  }
+}
 
 @keyframes slideUp {
   from { opacity: 0; transform: translateY(16px); }

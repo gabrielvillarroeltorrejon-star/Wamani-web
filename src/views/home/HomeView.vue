@@ -73,7 +73,11 @@ onUnmounted(() => {
     <!-- 2. TOURS DESTACADOS (SLIDER 3D COVERFLOW) -->
     <section class="featured-3d-section py-4 px-2 px-md-4">
       <div class="container-fluid px-lg-4">
-        <W3DCoverflowSlider :experiences="featuredExperiences" />
+        <W3DCoverflowSlider
+          :experiences="featuredExperiences"
+          :title="contentStore.content.home.featured?.title"
+          :subtitle="contentStore.content.home.featured?.subtitle"
+        />
       </div>
     </section>
 

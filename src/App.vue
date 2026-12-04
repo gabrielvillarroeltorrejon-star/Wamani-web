@@ -525,16 +525,16 @@ onUnmounted(() => {
 
             <div class="d-flex align-items-center gap-3 mb-2 ps-1">
               <a :href="contentStore.content.legal.sernaturUrl" target="_blank" rel="noopener noreferrer" title="Verificar Registro Nacional de Prestadores Turísticos SERNATUR" class="d-inline-flex align-items-center text-decoration-none">
-                <img src="/sernatur.webp" alt="Sernatur" width="105" height="36" loading="lazy" class="object-fit-contain" style="filter: brightness(0) invert(1); opacity: 0.95;" />
+                <img :src="contentStore.content.about.accreditations.sernatur.imageUrl || '/sernatur.webp'" alt="Sernatur" width="105" height="36" loading="lazy" class="object-fit-contain" style="filter: brightness(0) invert(1); opacity: 0.95;" />
               </a>
-              <img src="/Logo_MarcaChile_Caja Roja.webp" alt="Marca Chile" width="82" height="36" loading="lazy" class="object-fit-contain" />
+              <img :src="contentStore.content.about.accreditations.marcaChile.imageUrl || '/Logo_MarcaChile_Caja Roja.webp'" alt="Marca Chile" width="82" height="36" loading="lazy" class="object-fit-contain" />
             </div>
             <p class="small mb-3" style="font-size: 0.8rem; color: #F7F4EC;">
               <i class="bi bi-patch-check-fill me-1" aria-hidden="true"></i>Reg. SERNATUR N° {{ contentStore.content.legal.sernaturRegistry }}
             </p>
 
             <p class="text-white-50 small pe-md-2 lh-lg">
-              Operador turístico oficial en Chile. Expediciones andinas, viñedos, costa central y astroturismo con estándares de seguridad y excelencia.
+              {{ contentStore.content.footer?.brandDescription || 'Operador turístico oficial en Chile. Expediciones andinas, viñedos, costa central y astroturismo con estándares de seguridad y excelencia.' }}
             </p>
           </div>
 
@@ -606,7 +606,7 @@ onUnmounted(() => {
               © 2026 {{ contentStore.content.legal.businessName }} • RUT: {{ contentStore.content.legal.rut }}
             </p>
             <p class="mb-0 small text-white-50" style="font-size: 0.72rem;">
-              Operación Zona Central &amp; Cordillera • Domicilio legal: {{ contentStore.content.legal.addressLegal }}, {{ contentStore.content.legal.city }}. Todos los derechos reservados.
+              {{ contentStore.content.footer?.operationTagline || 'Operación Zona Central & Cordillera' }} • Domicilio legal: {{ contentStore.content.legal.addressLegal }}, {{ contentStore.content.legal.city }}. Todos los derechos reservados.
             </p>
           </div>
           <div class="col-12 col-lg-6 text-center text-lg-end">
@@ -630,7 +630,7 @@ onUnmounted(() => {
         <div class="d-flex align-items-center justify-content-between gap-2">
           <div class="d-flex flex-column text-white text-truncate me-2 notranslate" translate="no">
             <span class="small opacity-90 fw-bold text-truncate" style="font-size: 0.68rem; letter-spacing: 0.08em;">WAMANI EXPERIENCE</span>
-            <span class="fw-semibold text-truncate" style="font-size: 0.8rem; color: #F7F4EC;">Expediciones en Chile</span>
+            <span class="fw-semibold text-truncate" style="font-size: 0.8rem; color: #F7F4EC;">{{ contentStore.content.footer?.mobileTagline || 'Expediciones en Chile' }}</span>
           </div>
           <div class="d-flex align-items-center gap-2 flex-shrink-0">
             <router-link 

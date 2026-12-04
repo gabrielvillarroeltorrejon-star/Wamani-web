@@ -6,8 +6,21 @@ const contentStore = useContentStore();
 const videoRef = ref<HTMLVideoElement | null>(null);
 
 const videoSrc = computed(() => {
-  const url = contentStore.content.home.hero.videoUrl || '';
-  return url.startsWith('https://') ? url : '';
+  const url = (contentStore.content.home.hero.videoUrl || '').trim();
+  if (!url || url === '/hero-video.mp4') return '';
+  return url.startsWith('https://') || url.startsWith('/') ? url : '';
+});
+
+const heroPoster = computed(() => {
+  return contentStore.content.home.hero.posterImage || '/hero-poster.jpg';
+});
+
+const heroCtaText = computed(() => {
+  return contentStore.content.home.hero.ctaText || 'Ver Expediciones';
+});
+
+const heroCtaLink = computed(() => {
+  return contentStore.content.home.hero.ctaLink || '#destinos';
 });
 
 const forcePlay = () => {
@@ -41,7 +54,7 @@ onUnmounted(() => {
   <section class="hero-section position-relative d-flex align-items-center justify-content-center overflow-hidden">
     <!-- Imagen Hero inmediata para LCP óptimo -->
     <img
-      src="/hero-poster.jpg"
+      :src="heroPoster"
       alt="Paisaje andino de expediciones Wamani Experience en Chile"
       width="1280"
       height="720"
@@ -50,7 +63,7 @@ onUnmounted(() => {
       class="hero-video position-absolute top-0 start-0 w-100 h-100 object-fit-cover"
     />
 
-    <!-- Video opcional únicamente si existe URL externa válida -->
+    <!-- Video opcional únicamente si existe URL válida -->
     <video
       v-if="videoSrc"
       ref="videoRef"
@@ -60,7 +73,7 @@ onUnmounted(() => {
       muted
       playsinline
       preload="none"
-      poster="/hero-poster.jpg"
+      :poster="heroPoster"
       class="hero-video position-absolute top-0 start-0 w-100 h-100 object-fit-cover"
       aria-label="Video de fondo de experiencias en la naturaleza"
     >
@@ -85,8 +98,8 @@ onUnmounted(() => {
 
       <!-- CTA Button Principal -->
       <div class="mt-4 slide-up delay-2 d-flex flex-column align-items-center gap-3">
-        <a href="#destinos" class="btn btn-hero-glass px-5 py-3 fs-6 font-sans text-uppercase rounded-pill text-decoration-none shadow-sm fw-bold">
-          Ver Expediciones
+        <a :href="heroCtaLink" class="btn btn-hero-glass px-5 py-3 fs-6 font-sans text-uppercase rounded-pill text-decoration-none shadow-sm fw-bold">
+          {{ heroCtaText }}
         </a>
 
         <a href="#destinos" class="hero-scroll-cue text-white text-decoration-none mt-2 d-inline-flex flex-column align-items-center gap-1" aria-label="Explorar expediciones de Chile">

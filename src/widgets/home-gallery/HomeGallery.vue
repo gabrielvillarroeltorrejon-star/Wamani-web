@@ -90,13 +90,13 @@ onUnmounted(() => {
       <!-- ENCABEZADO EDITORIAL (Sin botones de filtro) -->
       <div class="text-center mb-5">
         <span class="badge px-3 py-2 rounded-pill font-sans text-uppercase tracking-wider fw-bold text-accent mb-3" style="background: rgba(231, 220, 195, 0.15); border: 1px solid rgba(231, 220, 195, 0.3); letter-spacing: 0.15em;">
-          <i class="bi bi-camera-fill me-1"></i> FOTOGRAFÍA & PAISAJES
+          <i class="bi bi-camera-fill me-1"></i> {{ contentStore.content.home.gallerySection?.badge || 'FOTOGRAFÍA & PAISAJES' }}
         </span>
         <h2 class="display-4 font-brush fw-bold mb-3 text-white" style="font-family: 'Caveat', cursive !important; text-shadow: 0 3px 10px rgba(0,0,0,0.35);">
-          Galería Visual de Expediciones
+          {{ contentStore.content.home.gallerySection?.title || 'Galería Visual de Expediciones' }}
         </h2>
         <p class="lead opacity-90 max-w-700 mx-auto mb-0" style="font-size: 1.15rem; color: #FAFAFA !important;">
-          Postales reales capturadas por nuestros guías y viajeros en la cordillera, valles vitivinícolas y costa central de Chile.
+          {{ contentStore.content.home.gallerySection?.description || 'Postales reales capturadas por nuestros guías y viajeros en la cordillera, valles vitivinícolas y costa central de Chile.' }}
         </p>
       </div>
 

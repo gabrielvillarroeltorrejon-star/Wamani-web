@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import WCard from '@/shared/ui/WCard.vue';
+import { useContentStore } from '@/shared/stores/contentStore';
 
+const contentStore = useContentStore();
+const tripadvisorUrl = computed(() => {
+  return contentStore.content.contact.tripadvisorUrl || 'https://www.tripadvisor.cl/Attraction_Review-g294305-d33952297-Reviews-Wamani_experience-Santiago_Santiago_Metropolitan_Region.html';
+});
 const mockReviews = ref<any[]>([]);
 
 // Auto-scroll logic for carousel
@@ -71,7 +76,7 @@ onUnmounted(() => {
             </p>
             
             <!-- Enlace Leer Más en Verde Wamani -->
-            <a href="https://www.tripadvisor.cl/Attraction_Review-g294305-d33952297-Reviews-Wamani_experience-Santiago_Santiago_Metropolitan_Region.html" target="_blank" class="text-decoration-none small fw-bold d-block mb-3" style="color: #147E79 !important;" aria-label="Leer más opiniones reales en TripAdvisor">Leer más en TripAdvisor <i class="bi bi-arrow-up-right-square ms-1"></i></a>
+            <a :href="tripadvisorUrl" target="_blank" rel="noopener noreferrer" class="text-decoration-none small fw-bold d-block mb-3" style="color: #147E79 !important;" aria-label="Leer más opiniones reales en TripAdvisor">Leer más en TripAdvisor <i class="bi bi-arrow-up-right-square ms-1"></i></a>
             
             <!-- Autor y Avatar -->
             <div class="d-flex flex-column align-items-center mt-auto pt-3 border-top border-dark border-opacity-10 w-100">
@@ -93,7 +98,7 @@ onUnmounted(() => {
       <div v-else class="w-100 text-center py-5 text-white">
         <i class="bi bi-chat-square-quote fs-1 text-accent mb-3 d-block"></i>
         <p class="mb-0 fw-medium">Las reseñas están siendo validadas y se sincronizarán pronto.</p>
-        <a href="https://www.tripadvisor.cl/Attraction_Review-g294305-d33952297-Reviews-Wamani_experience-Santiago_Santiago_Metropolitan_Region.html" target="_blank" rel="noopener noreferrer" class="text-accent text-decoration-underline small mt-2 d-inline-block">Ver opiniones directamente en TripAdvisor</a>
+        <a :href="tripadvisorUrl" target="_blank" rel="noopener noreferrer" class="text-accent text-decoration-underline small mt-2 d-inline-block">Ver opiniones directamente en TripAdvisor</a>
       </div>
     </div>
 

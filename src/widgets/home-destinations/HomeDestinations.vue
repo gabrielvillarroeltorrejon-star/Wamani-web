@@ -1,68 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { useContentStore } from '@/shared/stores/contentStore';
+import { useContentStore, DEFAULT_DESTINATIONS, type DestinationItem } from '@/shared/stores/contentStore';
 
 const router = useRouter();
 const contentStore = useContentStore();
 
-interface DestinationSpot {
-  id: string;
-  name: string;
-  subtitle: string;
-  tag: string;
-  image: string;
-  description: string;
-  featured: boolean;
-}
-
-const destinations: DestinationSpot[] = [
-  {
-    id: 'dest-cordillera-santiago',
-    name: 'Cordillera de Santiago & Farellones',
-    subtitle: 'Miradores, Nieve y Atardeceres Andinos',
-    tag: 'Cordillera Central',
-    image: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=80',
-    description: 'Excursiones panorámicas por Farellones, atardeceres mágicos, centros de esquí y diversión en la nieve.',
-    featured: true
-  },
-  {
-    id: 'dest-cajon-maipo',
-    name: 'Cajón del Maipo',
-    subtitle: 'Termas, Rafting y Aventura Andina',
-    tag: 'Aventura & Bienestar',
-    image: 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1200&q=80',
-    description: 'Pozas termales minerales de Colina, rápidos en el río Maipo, motos de nieve y astroturismo bajo cielos limpios.',
-    featured: false
-  },
-  {
-    id: 'dest-valparaiso-vina',
-    name: 'Valparaíso & Costa',
-    subtitle: 'Patrimonio de la Humanidad y Brisa Marina',
-    tag: 'Costa Central',
-    image: 'https://images.unsplash.com/photo-1589394815804-964ed0be2eb5?auto=format&fit=crop&w=1200&q=80',
-    description: 'Cerros pintorescos, funiculares patrimoniales, el Reloj de Flores y la magia poética de Isla Negra.',
-    featured: false
-  },
-  {
-    id: 'dest-vinas',
-    name: 'Valles Vitivinícolas',
-    subtitle: 'Maipo, Casablanca y Cavas Centenarias',
-    tag: 'Vino & Gastronomía',
-    image: 'https://images.unsplash.com/photo-1506377247377-2a5b3b417ebb?auto=format&fit=crop&w=1200&q=80',
-    description: 'Grandes bodegas como Concha y Toro y Santa Rita, cata de espumantes en Casablanca y atardeceres en viñas boutique.',
-    featured: true
-  },
-  {
-    id: 'dest-santiago',
-    name: 'Santiago Capital',
-    subtitle: 'Historia Colonial y Vanguardia Moderna',
-    tag: 'Cultura Urbana',
-    image: 'https://images.unsplash.com/photo-1578852612716-854e527abf50?auto=format&fit=crop&w=1200&q=80',
-    description: 'Palacio de La Moneda, recorridos peatonales históricos, buses panorámicos, sobrevuelos en helicóptero y el Templo Bahá’í.',
-    featured: false
+const destinations = computed<DestinationItem[]>(() => {
+  const list = contentStore.content.destinations;
+  if (Array.isArray(list) && list.length > 0) {
+    const homeItems = list.filter(d => d.showInHome !== false);
+    return homeItems.length > 0 ? homeItems : list;
   }
-];
+  return DEFAULT_DESTINATIONS.filter(d => d.showInHome !== false);
+});
+
+const destSection = computed(() => contentStore.content.home.destinations);
 
 const getExperienceCount = (destId: string) => {
   return contentStore.activeExperiences.filter(e => {
@@ -71,7 +24,7 @@ const getExperienceCount = (destId: string) => {
       return ['dest-concha-y-toro', 'dest-casablanca', 'dest-santa-rita', 'dest-undurraga', 'dest-alyan'].includes(e.destinationId);
     }
     if (destId === 'dest-cordillera-santiago') {
-      return ['dest-cordillera-santiago'].includes(e.destinationId);
+      return ['dest-cordillera-santiago', 'dest-portillo'].includes(e.destinationId);
     }
     if (destId === 'dest-valparaiso-vina') {
       return ['dest-valparaiso-vina', 'dest-isla-negra'].includes(e.destinationId);
@@ -94,21 +47,21 @@ const goToAllExperiences = () => {
       <!-- ENCABEZADO EDITORIAL DE DESTINOS -->
       <div class="text-center mb-5">
         <span class="text-uppercase tracking-wider small fw-bold" style="color: #E7DCC3; letter-spacing: 0.15em;">
-          Territorios de Expedición
+          {{ destSection.badge || 'Territorios de Expedición' }}
         </span>
         <h2 class="display-4 font-brush fw-bold mb-3 text-white" style="font-family: 'Caveat', cursive !important; text-shadow: 0 3px 10px rgba(0,0,0,0.35);">
-          Nuestros Destinos Emblemáticos
+          {{ destSection.title || 'Nuestros Destinos Emblemáticos' }}
         </h2>
         <p class="lead text-white opacity-75 max-w-700 mx-auto" style="font-size: 1.15rem; color: #FFFFFF !important;">
-          Desde la Cordillera de los Andes hasta la costa del Pacífico, recorremos los paisajes más emblemáticos de Chile Central. Elige tu territorio y conoce sus expediciones guiadas.
+          {{ destSection.description || 'Desde la Cordillera de los Andes hasta la costa del Pacífico, recorremos los paisajes más emblemáticos de Chile Central. Elige tu territorio y conoce sus expediciones guiadas.' }}
         </p>
       </div>
 
       <!-- GRILLA VISUAL DE DESTINOS (BENTO MODERNO) -->
       <div class="row g-4 mb-5">
         
-        <!-- Tarjeta Grande 1: Cordillera de Santiago (Destacado) -->
-        <div class="col-12 col-lg-7">
+        <!-- Tarjeta Grande 1 -->
+        <div v-if="destinations[0]" class="col-12 col-lg-7">
           <router-link 
             :to="{ path: '/experiencias', query: { city: destinations[0].id } }"
             class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg h-100" 
@@ -142,8 +95,8 @@ const goToAllExperiences = () => {
           </router-link>
         </div>
 
-        <!-- Tarjeta Grande 2: Valles Vitivinícolas (Destacado) -->
-        <div class="col-12 col-lg-5">
+        <!-- Tarjeta Grande 2 -->
+        <div v-if="destinations[3]" class="col-12 col-lg-5">
           <router-link 
             :to="{ path: '/experiencias', query: { city: destinations[3].id } }"
             class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg h-100" 
@@ -177,8 +130,8 @@ const goToAllExperiences = () => {
           </router-link>
         </div>
 
-        <!-- 3 Tarjetas Inferiores: Cajón del Maipo, Valparaíso, Santiago -->
-        <div class="col-12 col-md-4">
+        <!-- 3 Tarjetas Inferiores -->
+        <div v-if="destinations[1]" class="col-12 col-md-4">
           <router-link 
             :to="{ path: '/experiencias', query: { city: destinations[1].id } }"
             class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg" 
@@ -203,7 +156,7 @@ const goToAllExperiences = () => {
           </router-link>
         </div>
 
-        <div class="col-12 col-md-4">
+        <div v-if="destinations[2]" class="col-12 col-md-4">
           <router-link 
             :to="{ path: '/experiencias', query: { city: destinations[2].id } }"
             class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg" 
@@ -228,7 +181,7 @@ const goToAllExperiences = () => {
           </router-link>
         </div>
 
-        <div class="col-12 col-md-4">
+        <div v-if="destinations[4]" class="col-12 col-md-4">
           <router-link 
             :to="{ path: '/experiencias', query: { city: destinations[4].id } }"
             class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg" 
@@ -253,6 +206,31 @@ const goToAllExperiences = () => {
           </router-link>
         </div>
 
+        <!-- Tarjetas adicionales si se añaden más de 5 destinos en portada -->
+        <div v-for="extra in destinations.slice(5)" :key="extra.id" class="col-12 col-md-4">
+          <router-link 
+            :to="{ path: '/experiencias', query: { city: extra.id } }"
+            class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg" 
+            style="height: 300px;"
+          >
+            <img :src="extra.image" :alt="extra.name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
+            <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
+            <div class="dest-card-content position-relative z-2 p-4 d-flex flex-column justify-content-between h-100 text-white">
+              <div>
+                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-2 py-1 small fw-bold mb-2 border border-secondary border-opacity-50" style="color: #E7DCC3 !important; font-size: 0.68rem;">
+                  {{ extra.tag }}
+                </span>
+                <h3 class="h5 fw-bold font-serif mb-1 text-white">{{ extra.name }}</h3>
+                <span class="small opacity-75 d-block" style="font-size: 0.78rem;">{{ extra.subtitle }}</span>
+              </div>
+              <div class="d-flex justify-content-between align-items-center pt-2 border-top border-white border-opacity-25">
+                <span class="small opacity-75">{{ getExperienceCount(extra.id) }} Tours</span>
+                <span class="small fw-bold text-accent" style="color: #E7DCC3;">Ver destino <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+              </div>
+            </div>
+          </router-link>
+        </div>
+
       </div>
 
       <!-- CTA BANNER INTEGRAL: ACCESO DIRECTO AL CATÁLOGO UNIFICADO -->
@@ -260,13 +238,13 @@ const goToAllExperiences = () => {
         <div class="position-relative z-2 max-w-700 mx-auto">
         <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill mb-3 shadow-sm" style="background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(231, 220, 195, 0.5); backdrop-filter: blur(8px);">
           <i class="bi bi-compass" style="color: #E7DCC3; font-size: 0.85rem;"></i>
-          <span class="fw-bold text-white small" style="letter-spacing: 0.05em; font-size: 0.8rem;">Catálogo Wamani Experience</span>
+          <span class="fw-bold text-white small" style="letter-spacing: 0.05em; font-size: 0.8rem;">{{ destSection.ctaBadge || 'Catálogo Wamani Experience' }}</span>
         </div>
           <h3 class="display-6 fw-bold mb-3 font-brush" style="font-family: 'Caveat', cursive !important;">
-            ¿Buscas una fecha, tour o cotización inmediata?
+            {{ destSection.ctaTitle || '¿Buscas una fecha, tour o cotización inmediata?' }}
           </h3>
           <p class="mb-4 opacity-95 lead" style="font-size: 1.05rem;">
-            Accede a nuestras más de {{ totalExperiences }} expediciones activas. Cotiza según el número de pasajeros, filtra por nivel de dificultad o modalidad privada/grupal y reserva en segundos.
+            {{ destSection.ctaDescription || `Accede a nuestras más de ${totalExperiences} expediciones activas. Cotiza según el número de pasajeros, filtra por nivel de dificultad o modalidad privada/grupal y reserva en segundos.` }}
           </p>
           <div class="d-flex flex-wrap justify-content-center gap-3">
             <button 
@@ -274,7 +252,7 @@ const goToAllExperiences = () => {
               @click="goToAllExperiences"
             >
               <i class="bi bi-grid-3x3-gap-fill"></i>
-              <span>Ver Catálogo Completo & Reservar</span>
+              <span>{{ destSection.ctaButtonText || 'Ver Catálogo Completo & Reservar' }}</span>
             </button>
           </div>
         </div>

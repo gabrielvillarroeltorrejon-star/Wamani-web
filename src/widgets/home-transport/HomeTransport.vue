@@ -20,14 +20,42 @@ const transportServices = computed<TransportServiceCard[]>(() => {
 });
 
 // Formulario interactivo rápido de cotización de traslado
-const transportOrigin = ref('Aeropuerto Internacional de Santiago (SCL)');
-const transportDestination = ref('Santiago Centro / Providencia / Las Condes');
+const todayDate = new Date().toISOString().split('T')[0];
+const transportOrigin = ref('');
+const transportDestination = ref('');
+const transportStops = ref<string[]>([]);
 const transportDate = ref(new Date(Date.now() + 86400000).toISOString().split('T')[0]);
 const transportPax = ref(1);
+const quoteError = ref('');
+const MAX_STOPS = 6;
+
+const addStop = () => {
+  if (transportStops.value.length < MAX_STOPS) {
+    transportStops.value.push('');
+  }
+};
+
+const removeStop = (index: number) => {
+  transportStops.value.splice(index, 1);
+};
 
 const requestTransportWhatsApp = (serviceTitle?: string, customTag?: string) => {
-  const origin = transportOrigin.value;
-  const dest = transportDestination.value;
+  quoteError.value = '';
+  const isDirectQuote = !serviceTitle && !customTag;
+  const rawOrigin = transportOrigin.value.trim();
+  const rawDest = transportDestination.value.trim();
+
+  if (isDirectQuote && (!rawOrigin || !rawDest)) {
+    quoteError.value = 'Por favor ingresa el origen y el destino de tu traslado.';
+    return;
+  }
+
+  const origin = rawOrigin || 'Por definir';
+  const dest = rawDest || 'Por definir';
+  const validStops = transportStops.value.map(s => s.trim()).filter(Boolean);
+  const stopsBlock = validStops.length > 0
+    ? `📌 Puntos intermedios:\n` + validStops.map((s, idx) => `   ${idx + 1}. *${s}*`).join('\n') + '\n'
+    : '';
   const date = transportDate.value;
   const pax = transportPax.value;
   const tag = customTag || serviceTitle || '';
@@ -36,6 +64,7 @@ const requestTransportWhatsApp = (serviceTitle?: string, customTag?: string) => 
   const msg = encodeURIComponent(
     `🚐 *CONSULTA DE TRANSPORTE PRIVADO WAMANI${service}* 🚐\n` +
     `📍 Origen: *${origin}*\n` +
+    stopsBlock +
     `🏁 Destino: *${dest}*\n` +
     `📅 Fecha requerida: *${date}*\n` +
     `👥 Pasajeros: *${pax} ${pax === 1 ? 'persona' : 'personas'}*\n\n` +
@@ -138,58 +167,106 @@ const requestTransportWhatsApp = (serviceTitle?: string, customTag?: string) => 
       <div class="quick-quote-container p-4 p-md-5 rounded-4 shadow-lg border border-secondary border-opacity-25" style="background: rgba(13, 91, 87, 0.45); backdrop-filter: blur(12px);">
         <div class="row align-items-center g-4">
           <div class="col-12 col-lg-4">
-            <span class="text-accent text-uppercase small fw-bold tracking-wider d-block mb-1">Reserva Directa</span>
-            <h3 class="h3 fw-bold text-white mb-2 font-serif">Cotiza tu Traslado al Instante</h3>
+            <span class="text-accent text-uppercase small fw-bold tracking-wider d-block mb-1">{{ transportHeader.quickQuote?.eyebrow || 'Reserva Directa' }}</span>
+            <h3 class="h3 fw-bold text-white mb-2 font-serif">{{ transportHeader.quickQuote?.title || 'Cotiza tu Traslado al Instante' }}</h3>
             <p class="small text-white opacity-75 mb-0">
-              Indícanos tu origen, destino y fecha. Te responderemos en minutos con la mejor tarifa y disponibilidad asegurada.
+              {{ transportHeader.quickQuote?.description || 'Indícanos tu origen, destino y las paradas que necesites. Te responderemos en minutos con la mejor tarifa y disponibilidad asegurada.' }}
             </p>
           </div>
 
           <div class="col-12 col-lg-8">
             <div class="row g-2">
-              <div class="col-12 col-sm-6 col-md-3">
-                <label for="transport-origin" class="form-label small text-white fw-semibold mb-1">Origen</label>
-                <select id="transport-origin" v-model="transportOrigin" class="form-select form-select-sm transport-input">
-                  <option value="Aeropuerto Internacional de Santiago (SCL)">Aeropuerto Santiago (SCL)</option>
-                  <option value="Santiago Centro / Providencia / Las Condes">Santiago / Providencia / Las Condes</option>
-                  <option value="Farellones / Centros de Ski">Farellones / Centros de Ski</option>
-                  <option value="Cajón del Maipo / Termas de Colina">Cajón del Maipo</option>
-                  <option value="Valparaíso / Viña del Mar">Valparaíso / Viña del Mar</option>
-                  <option value="Valles Vitivinícolas (Maipo / Casablanca)">Valles Vitivinícolas</option>
-                </select>
+              <div class="col-12 col-sm-6">
+                <label for="transport-origin" class="form-label small text-white fw-semibold mb-1">
+                  <i class="bi bi-geo-alt-fill text-accent me-1"></i>Origen
+                </label>
+                <input
+                  id="transport-origin"
+                  v-model="transportOrigin"
+                  type="text"
+                  class="form-control form-control-sm transport-input"
+                  placeholder="Ej: Aeropuerto SCL o tu dirección"
+                  @input="quoteError = ''"
+                >
               </div>
 
-              <div class="col-12 col-sm-6 col-md-3">
-                <label for="transport-destination" class="form-label small text-white fw-semibold mb-1">Destino</label>
-                <select id="transport-destination" v-model="transportDestination" class="form-select form-select-sm transport-input">
-                  <option value="Santiago Centro / Providencia / Las Condes">Santiago / Providencia / Las Condes</option>
-                  <option value="Aeropuerto Internacional de Santiago (SCL)">Aeropuerto Santiago (SCL)</option>
-                  <option value="Farellones / Centros de Ski">Farellones / Centros de Ski</option>
-                  <option value="Cajón del Maipo / Termas de Colina">Cajón del Maipo / Termas de Colina</option>
-                  <option value="Valparaíso / Viña del Mar">Valparaíso / Viña del Mar</option>
-                  <option value="Valles Vitivinícolas (Maipo / Casablanca)">Valles Vitivinícolas (Maipo / Casablanca)</option>
-                </select>
+              <div class="col-12 col-sm-6">
+                <label for="transport-destination" class="form-label small text-white fw-semibold mb-1">
+                  <i class="bi bi-flag-fill text-accent me-1"></i>Destino
+                </label>
+                <input
+                  id="transport-destination"
+                  v-model="transportDestination"
+                  type="text"
+                  class="form-control form-control-sm transport-input"
+                  placeholder="Ej: Hotel en Providencia, Farellones..."
+                  @input="quoteError = ''"
+                >
+              </div>
+            </div>
+
+            <!-- PUNTOS INTERMEDIOS DINÁMICOS -->
+            <TransitionGroup v-if="transportStops.length > 0" name="stop-list" tag="div" class="d-flex flex-column gap-2 mt-2">
+              <div v-for="(_, idx) in transportStops" :key="idx" class="d-flex align-items-center gap-2">
+                <span class="transport-stop-pill small fw-bold flex-shrink-0">
+                  <i class="bi bi-signpost-split-fill me-1"></i>Punto {{ idx + 1 }}
+                </span>
+                <input
+                  v-model="transportStops[idx]"
+                  type="text"
+                  class="form-control form-control-sm transport-input"
+                  :placeholder="`Parada intermedia ${idx + 1} (ej: viña, mirador, hotel...)`"
+                  :aria-label="`Punto intermedio ${idx + 1}`"
+                >
+                <button
+                  type="button"
+                  class="btn btn-sm transport-stop-remove-btn flex-shrink-0"
+                  :aria-label="`Eliminar punto ${idx + 1}`"
+                  title="Eliminar parada"
+                  @click="removeStop(idx)"
+                >
+                  <i class="bi bi-x-lg"></i>
+                </button>
+              </div>
+            </TransitionGroup>
+
+            <div class="row g-2 mt-1 align-items-end">
+              <div class="col-12 col-sm-4 col-md-3">
+                <button
+                  type="button"
+                  class="btn btn-sm transport-add-stop-btn w-100 fw-semibold d-flex align-items-center justify-content-center gap-1"
+                  :disabled="transportStops.length >= MAX_STOPS"
+                  @click="addStop"
+                >
+                  <i class="bi bi-plus-circle"></i>
+                  <span>Agregar punto{{ transportStops.length > 0 ? ` (${transportStops.length}/${MAX_STOPS})` : '' }}</span>
+                </button>
               </div>
 
-              <div class="col-6 col-md-2">
+              <div class="col-6 col-sm-4 col-md-3">
                 <label for="transport-date" class="form-label small text-white fw-semibold mb-1">Fecha</label>
-                <input id="transport-date" v-model="transportDate" type="date" class="form-control form-control-sm transport-input">
+                <input id="transport-date" v-model="transportDate" type="date" :min="todayDate" class="form-control form-control-sm transport-input">
               </div>
 
-              <div class="col-6 col-md-2">
+              <div class="col-6 col-sm-4 col-md-3">
                 <label for="transport-pax" class="form-label small text-white fw-semibold mb-1">Pasajeros</label>
-                <input id="transport-pax" v-model="transportPax" type="number" min="1" max="25" class="form-control form-control-sm transport-input">
+                <input id="transport-pax" v-model.number="transportPax" type="number" min="1" max="25" class="form-control form-control-sm transport-input">
               </div>
 
-              <div class="col-12 col-md-2 d-flex align-items-end">
+              <div class="col-12 col-md-3 d-flex align-items-end">
                 <button 
                   type="button" 
                   class="btn btn-accent btn-sm w-100 py-2 fw-bold text-dark-mountain d-flex align-items-center justify-content-center gap-1 shadow"
                   @click="requestTransportWhatsApp()"
                 >
-                  <i class="bi bi-whatsapp"></i> Cotizar
+                  <i class="bi bi-whatsapp"></i> {{ transportHeader.quickQuote?.buttonText || 'Cotizar' }}
                 </button>
               </div>
+            </div>
+
+            <div v-if="quoteError" class="small fw-semibold mt-2 d-flex align-items-center gap-2" style="color: #E7DCC3;" role="alert">
+              <i class="bi bi-exclamation-circle-fill"></i>
+              <span>{{ quoteError }}</span>
             </div>
           </div>
         </div>
@@ -263,8 +340,76 @@ const requestTransportWhatsApp = (serviceTitle?: string, customTag?: string) => 
   box-shadow: 0 0 0 0.25rem rgba(231, 220, 195, 0.25) !important;
 }
 
+.transport-input::placeholder {
+  color: rgba(255, 255, 255, 0.55);
+}
+
 .transport-input option {
   background: #0D5B57;
   color: #FFFFFF;
+}
+
+.transport-stop-pill {
+  background: rgba(231, 220, 195, 0.14);
+  border: 1px solid rgba(231, 220, 195, 0.3);
+  color: #E7DCC3;
+  border-radius: 8px;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.transport-add-stop-btn {
+  background: rgba(231, 220, 195, 0.12);
+  border: 1px dashed rgba(231, 220, 195, 0.55);
+  color: #E7DCC3;
+  border-radius: 8px;
+  padding: 0.42rem 0.75rem;
+  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.transport-add-stop-btn:hover:not(:disabled) {
+  background: rgba(231, 220, 195, 0.22);
+  border-color: #E7DCC3;
+  color: #FFFFFF;
+}
+
+.transport-add-stop-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.transport-stop-remove-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.transport-stop-remove-btn:hover {
+  background: rgba(220, 53, 69, 0.85);
+  border-color: rgba(220, 53, 69, 0.9);
+  color: #FFFFFF;
+}
+
+.transport-stop-remove-btn:active {
+  transform: scale(0.96);
+}
+
+.stop-list-enter-active,
+.stop-list-leave-active {
+  transition: all 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stop-list-enter-from,
+.stop-list-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
 }
 </style>

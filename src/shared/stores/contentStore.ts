@@ -131,11 +131,60 @@ export interface TransportServiceCard {
   whatsAppTag?: string;
 }
 
+export interface TransportQuickQuoteContent {
+  eyebrow: string;
+  title: string;
+  description: string;
+  buttonText: string;
+}
+
 export interface TransportSectionContent {
   badge: string;
   title: string;
   description: string;
+  quickQuote?: TransportQuickQuoteContent;
   services: TransportServiceCard[];
+}
+
+export interface DestinationItem {
+  id: string;
+  name: string;
+  subtitle: string;
+  tag: string;
+  zone: string;
+  zoneId: string;
+  image: string;
+  description: string;
+  highlights: string[];
+  climate: string;
+  bestSeason: string;
+  altitude: string;
+  showInHome?: boolean;
+  featured?: boolean;
+}
+
+export interface ListingPageContent {
+  heroImage: string;
+  heroBadge: string;
+  heroTitle: string;
+  heroSubtitle: string;
+  destinationsBadge: string;
+  destinationsTitle: string;
+  destinationsSubtitle: string;
+  catalogTitle: string;
+  catalogSubtitle: string;
+  corporateBanner: {
+    badge: string;
+    title: string;
+    description: string;
+    buttonText: string;
+  };
+}
+
+export interface FooterContent {
+  brandDescription: string;
+  operationTagline: string;
+  mobileTagline: string;
 }
 
 export interface SectionContent {
@@ -144,13 +193,36 @@ export interface SectionContent {
       title: string;
       subtitle: string;
       videoUrl: string;
+      posterImage?: string;
+      ctaText?: string;
+      ctaLink?: string;
+    };
+    featured?: {
+      title: string;
+      subtitle: string;
     };
     services: {
       title: string;
       description: string;
+      ctaText?: string;
       items: ServiceItem[];
     };
     destinations: {
+      badge?: string;
+      title: string;
+      description: string;
+      ctaBadge?: string;
+      ctaTitle?: string;
+      ctaDescription?: string;
+      ctaButtonText?: string;
+    };
+    packagesSection?: {
+      badge: string;
+      title: string;
+      description: string;
+    };
+    gallerySection?: {
+      badge: string;
       title: string;
       description: string;
     };
@@ -172,6 +244,9 @@ export interface SectionContent {
     historyImage: string;
     mission: string;
     vision: string;
+    qualityTitle?: string;
+    qualitySubtitle?: string;
+    qualityText?: string;
     accreditations: {
       sernatur: {
         text: string;
@@ -188,6 +263,9 @@ export interface SectionContent {
     advisorsSubtitle: string;
     advisors: Advisor[];
   };
+  destinations?: DestinationItem[];
+  listing?: ListingPageContent;
+  footer?: FooterContent;
   contact: {
     phone: string;
     whatsappNumber: string;
@@ -254,12 +332,119 @@ export const DEFAULT_TRANSPORT_SERVICES: TransportServiceCard[] = [
   }
 ];
 
+export const DEFAULT_TRANSPORT_QUICK_QUOTE: TransportQuickQuoteContent = {
+  eyebrow: 'Reserva Directa',
+  title: 'Cotiza tu Traslado al Instante',
+  description: 'Indícanos tu origen, destino y las paradas que necesites. Te responderemos en minutos con la mejor tarifa y disponibilidad asegurada.',
+  buttonText: 'Cotizar'
+};
+
 export const DEFAULT_TRANSPORT_SECTION: TransportSectionContent = {
   badge: 'MOVILIDAD PRIVADA & CONFORT',
   title: 'Transporte Exclusivo & Traslados Cordilleranos',
   description: 'Conectamos el Aeropuerto Internacional de Santiago (SCL) y los principales destinos de Chile Central con conductores profesionales, puntualidad rigurosa y vehículos acondicionados para montaña.',
+  quickQuote: DEFAULT_TRANSPORT_QUICK_QUOTE,
   services: DEFAULT_TRANSPORT_SERVICES
 };
+
+export const DEFAULT_DESTINATIONS: DestinationItem[] = [
+  {
+    id: 'dest-cordillera-santiago',
+    name: 'Cordillera de Santiago & Farellones',
+    subtitle: 'Miradores, Nieve y Atardeceres Andinos',
+    tag: 'Cordillera Central',
+    zone: 'Cordillera Central',
+    zoneId: 'centro',
+    image: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=80',
+    description: 'El macizo cordillerano que corona la capital. Pueblos de montaña como Farellones y centros invernales como El Colorado ofrecen desde excursiones panorámicas y atardeceres mágicos hasta esquí, snowboard y diversión en la nieve.',
+    highlights: ['Andes Panorámico y Miradores', 'Atardeceres Sunset con Picnic', 'Centros de Esquí & Snowboard', 'Parque Farellones'],
+    climate: 'Mediterráneo de altura y clima alpino',
+    bestSeason: 'Todo el año (Nieve en invierno, trekking y sunsets en verano)',
+    altitude: '2.300 m - 3.200 m',
+    showInHome: true,
+    featured: true
+  },
+  {
+    id: 'dest-cajon-maipo',
+    name: 'Cajón del Maipo',
+    subtitle: 'Termas, Rafting y Aventura Andina',
+    tag: 'Aventura & Bienestar',
+    zone: 'Cordillera Central',
+    zoneId: 'centro',
+    image: 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1200&q=80',
+    description: 'El gran cañón cordillerano esculpido por el río Maipo. Un oasis de aventura con pozas termales minerales en Valle de Colina, adrenalina en rápidos clase IV, rutas en motos de nieve y cielos prístinos para la astronomía.',
+    highlights: ['Termas Valle de Colina', 'Rafting en Río Maipo', 'Tour Astronómico', 'Motos de Nieve y Cuatrimotos'],
+    climate: 'Mediterráneo cordillerano',
+    bestSeason: 'Todo el año',
+    altitude: '900 m - 2.500 m',
+    showInHome: true,
+    featured: false
+  },
+  {
+    id: 'dest-valparaiso-vina',
+    name: 'Valparaíso & Costa',
+    subtitle: 'Patrimonio de la Humanidad y Brisa Marina',
+    tag: 'Costa Central',
+    zone: 'Costa Central',
+    zoneId: 'centro',
+    image: 'https://images.unsplash.com/photo-1589394815804-964ed0be2eb5?auto=format&fit=crop&w=1200&q=80',
+    description: 'El Océano Pacífico en su máxima expresión cultural. Cerros pintorescos con funiculares centenarios y murales en Valparaíso, playas y elegancia en Viña del Mar, y el rincón poético de Isla Negra frente al oleaje.',
+    highlights: ['Cerros Alegre y Concepción', 'Reloj de Flores de Viña del Mar', 'Casa Museo Neruda en Isla Negra', 'Bahía de Algarrobo'],
+    climate: 'Mediterráneo costero templado',
+    bestSeason: 'Todo el año',
+    altitude: '0 m - 120 m',
+    showInHome: true,
+    featured: false
+  },
+  {
+    id: 'dest-vinas',
+    name: 'Valles Vitivinícolas',
+    subtitle: 'Maipo, Casablanca y Cavas Centenarias',
+    tag: 'Vino & Gastronomía',
+    zone: 'Valles Centrales',
+    zoneId: 'centro',
+    image: 'https://images.unsplash.com/photo-1506377247377-2a5b3b417ebb?auto=format&fit=crop&w=1200&q=80',
+    description: 'Las denominaciones de origen más prestigiosas de Chile a minutos de la capital. Desde las legendarias cavas subterráneas de Concha y Toro y Santa Rita en el Valle del Maipo, hasta los blancos y espumantes de clima frío del Valle de Casablanca y fincas familiares boutique como Alyan.',
+    highlights: ['Viña Concha y Toro & Casillero del Diablo', 'Viña Santa Rita y Museo Andino', 'Ruta de tres viñas en Casablanca', 'Atardeceres en Viña Alyan'],
+    climate: 'Mediterráneo con brisas marinas y suelos aluviales',
+    bestSeason: 'Todo el año (Vendimia en marzo y abril)',
+    altitude: '200 m - 600 m',
+    showInHome: true,
+    featured: true
+  },
+  {
+    id: 'dest-santiago',
+    name: 'Santiago Capital',
+    subtitle: 'Historia Colonial y Vanguardia Moderna',
+    tag: 'Cultura Urbana',
+    zone: 'Valle Central',
+    zoneId: 'centro',
+    image: 'https://images.unsplash.com/photo-1578852612716-854e527abf50?auto=format&fit=crop&w=1200&q=80',
+    description: 'La vibrante capital chilena en toda su dimensión. Recorridos a pie por su casco fundacional, el Palacio de La Moneda, paseos en bus de dos pisos Hop-on Hop-off, vuelos en helicóptero y el icónico Templo Bahá’í con vista panorámica a la cordillera.',
+    highlights: ['Palacio de La Moneda y Cerro Santa Lucía', 'Bus Hop-On Hop-Off', 'Sobrevuelo en Helicóptero', 'Templo Bahá’í & Cousiño Macul'],
+    climate: 'Mediterráneo templado cálido',
+    bestSeason: 'Todo el año',
+    altitude: '570 m',
+    showInHome: true,
+    featured: false
+  },
+  {
+    id: 'dest-portillo',
+    name: 'Portillo & Alta Montaña',
+    subtitle: 'El mítico centro de esquí y la laguna color esmeralda',
+    tag: 'Alta Cordillera',
+    zone: 'Alta Cordillera',
+    zoneId: 'centro',
+    image: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80',
+    description: 'En plena frontera con Argentina, la Cuesta Caracoles conduce a la legendaria Laguna del Inca y al histórico Hotel Portillo, cuna de los deportes de invierno en Sudamérica y rodeado de picos de más de 4.000 metros.',
+    highlights: ['Laguna del Inca y leyenda incaica', 'Hotel Portillo histórico', 'Cuesta de los Caracoles', 'Picnic andino gourmet'],
+    climate: 'Alpino de alta montaña',
+    bestSeason: 'Todo el año',
+    altitude: '2.800 m',
+    showInHome: false,
+    featured: false
+  }
+];
 
 const PRIVATE_SERVICE_IMAGES = [
   '/images/servicios/privadas/trekking-volcan-privado.jpg',
@@ -360,11 +545,19 @@ const DEFAULT_CONTENT: SectionContent = {
     hero: {
       title: 'WAMANI',
       subtitle: 'Ecoturismo desde Chile',
-      videoUrl: '/hero-video.mp4'
+      videoUrl: '/hero-video.mp4',
+      posterImage: '/hero-poster.jpg',
+      ctaText: 'Ver Expediciones',
+      ctaLink: '#destinos'
+    },
+    featured: {
+      title: 'Tours Destacados',
+      subtitle: 'Explora nuestras experiencias más exclusivas y cotizadas'
     },
     services: {
       title: 'Nuestros Servicios',
       description: 'Ofrecemos diferentes formatos de experiencias diseñadas bajo un estándar común de calidad, seguridad y respeto por el entorno natural y social.',
+      ctaText: 'Conoce Todos los Formatos & Cotiza a Medida',
       items: [
         {
           id: 'privadas',
@@ -464,8 +657,23 @@ const DEFAULT_CONTENT: SectionContent = {
       ]
     },
     destinations: {
-      title: 'Explorar Todas las Experiencias',
-      description: 'Descubre aventuras únicas desde la Cordillera de los Andes hasta la costa central y personaliza tu viaje a medida'
+      badge: 'Territorios de Expedición',
+      title: 'Nuestros Destinos Emblemáticos',
+      description: 'Desde la Cordillera de los Andes hasta la costa del Pacífico, recorremos los paisajes más emblemáticos de Chile Central. Elige tu territorio y conoce sus expediciones guiadas.',
+      ctaBadge: 'Catálogo Wamani Experience',
+      ctaTitle: '¿Buscas una fecha, tour o cotización inmediata?',
+      ctaDescription: 'Accede a nuestras expediciones activas. Cotiza según el número de pasajeros, filtra por nivel de dificultad o modalidad privada/grupal y reserva en segundos.',
+      ctaButtonText: 'Ver Catálogo Completo & Reservar'
+    },
+    packagesSection: {
+      badge: 'Ofertas Especiales',
+      title: 'Paquetes & Combos de Expedición',
+      description: 'Combina múltiples experiencias guiadas y disfruta de tarifas preferenciales exclusivas en Chile Central y la Cordillera'
+    },
+    gallerySection: {
+      badge: 'FOTOGRAFÍA & PAISAJES',
+      title: 'Galería Visual de Expediciones',
+      description: 'Postales reales capturadas por nuestros guías y viajeros en la cordillera, valles vitivinícolas y costa central de Chile.'
     },
     reviews: {
       title: 'Reseñas',
@@ -485,6 +693,9 @@ const DEFAULT_CONTENT: SectionContent = {
     historyImage: 'https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&w=800&q=80',
     mission: 'Proporcionar experiencias de ecoturismo y turismo aventura de excelencia en Chile, conectando a las personas de forma segura y consciente con la naturaleza y las comunidades locales, promoviendo la conservación.',
     vision: 'Ser reconocidos a nivel nacional como la agencia líder en ecoturismo de excelencia en Chile, destacándonos por la seguridad de nuestras operaciones, la calidad humana y técnica de nuestros guías, y nuestro firme compromiso socioambiental.',
+    qualityTitle: 'Excelencia',
+    qualitySubtitle: 'Compromiso Total',
+    qualityText: 'El enfoque principal de Wamani Experience es destacar por la calidad inigualable de nuestros servicios. Cuidamos cada detalle para que tu única preocupación sea disfrutar del paisaje.',
     accreditations: {
       sernatur: {
         text: 'Registro Oficial',
@@ -522,6 +733,29 @@ const DEFAULT_CONTENT: SectionContent = {
         bio: 'Líder en turismo aventura de excelencia, dedicado a crear vivencias auténticas y personalizadas desde Santiago y los Andes Centrales.'
       }
     ]
+  },
+  destinations: DEFAULT_DESTINATIONS,
+  listing: {
+    heroImage: 'https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&w=1920&q=80',
+    heroBadge: 'Catálogo Wamani Experience',
+    heroTitle: 'Expediciones, Destinos & Servicios',
+    heroSubtitle: 'Explora la Cordillera de Santiago, Cajón del Maipo, Valle de Casablanca, Valparaíso y Viña del Mar con operación certificada SERNATUR.',
+    destinationsBadge: 'Territorios Únicos',
+    destinationsTitle: 'Nuestros Destinos en Chile',
+    destinationsSubtitle: 'Haz clic en un territorio para explorar sus expediciones y detalles locales',
+    catalogTitle: 'Explorar Expediciones',
+    catalogSubtitle: 'Ajusta fecha, pasajeros y dificultad para cotizar en tiempo real',
+    corporateBanner: {
+      badge: 'Empresas, Universidades & Grupos Privados',
+      title: '¿Necesitas una expedición personalizada o a medida?',
+      description: 'Diseñamos jornadas de team building, programas educativos al aire libre, incentivos corporativos y rutas exclusivas en todo Chile según los objetivos de tu grupo.',
+      buttonText: 'Cotizar Salida a Medida'
+    }
+  },
+  footer: {
+    brandDescription: 'Operador turístico oficial en Chile. Expediciones andinas, viñedos, costa central y astroturismo con estándares de seguridad y excelencia.',
+    operationTagline: 'Operación Zona Central & Cordillera',
+    mobileTagline: 'Expediciones en Chile'
   },
   contact: {
     phone: '+56 9 8567 3376',
@@ -786,14 +1020,46 @@ export const useContentStore = defineStore('content', () => {
           home: {
             ...DEFAULT_CONTENT.home,
             ...parsed.home,
+            hero: {
+              ...DEFAULT_CONTENT.home.hero,
+              ...(parsed.home?.hero || {})
+            },
+            featured: {
+              ...DEFAULT_CONTENT.home.featured!,
+              ...(parsed.home?.featured || {})
+            },
             services: {
               ...DEFAULT_CONTENT.home.services,
               ...(parsed.home?.services || {}),
+              ctaText: parsed.home?.services?.ctaText || DEFAULT_CONTENT.home.services.ctaText,
               items: upgradeLegacyServiceItems(parsed.home?.services?.items)
+            },
+            destinations: {
+              ...DEFAULT_CONTENT.home.destinations,
+              ...(parsed.home?.destinations || {}),
+              title: (parsed.home?.destinations?.title && parsed.home.destinations.title !== 'Explorar Todas las Experiencias')
+                ? parsed.home.destinations.title
+                : DEFAULT_CONTENT.home.destinations.title
+            },
+            packagesSection: {
+              ...DEFAULT_CONTENT.home.packagesSection!,
+              ...(parsed.home?.packagesSection || {})
+            },
+            gallerySection: {
+              ...DEFAULT_CONTENT.home.gallerySection!,
+              ...(parsed.home?.gallerySection || {})
+            },
+            reviews: {
+              ...DEFAULT_CONTENT.home.reviews,
+              ...(parsed.home?.reviews || {})
             },
             transport: {
               ...DEFAULT_CONTENT.home.transport,
               ...(parsed.home?.transport || {}),
+              quickQuote: {
+                ...DEFAULT_TRANSPORT_QUICK_QUOTE,
+                ...(parsed.home?.transport?.quickQuote || {})
+              },
               services: (Array.isArray(parsed.home?.transport?.services) && parsed.home.transport.services.length > 0)
                 ? parsed.home.transport.services
                 : DEFAULT_TRANSPORT_SECTION.services
@@ -804,6 +1070,9 @@ export const useContentStore = defineStore('content', () => {
             ...parsed.about,
             historyImage: parsed.about?.historyImage || DEFAULT_CONTENT.about.historyImage,
             heroImage: parsed.about?.heroImage || DEFAULT_CONTENT.about.heroImage,
+            qualityTitle: parsed.about?.qualityTitle || DEFAULT_CONTENT.about.qualityTitle,
+            qualitySubtitle: parsed.about?.qualitySubtitle || DEFAULT_CONTENT.about.qualitySubtitle,
+            qualityText: parsed.about?.qualityText || DEFAULT_CONTENT.about.qualityText,
             accreditations: { ...DEFAULT_CONTENT.about.accreditations, ...parsed.about?.accreditations },
             advisorsTitle: (parsed.about?.advisorsTitle && parsed.about.advisorsTitle !== 'Nuestros Guías & Equipo')
               ? parsed.about.advisorsTitle
@@ -814,6 +1083,21 @@ export const useContentStore = defineStore('content', () => {
             advisors: (Array.isArray(parsed.about?.advisors) && parsed.about.advisors.length > 0)
               ? parsed.about.advisors
               : DEFAULT_CONTENT.about.advisors
+          },
+          destinations: (Array.isArray(parsed.destinations) && parsed.destinations.length > 0)
+            ? parsed.destinations
+            : JSON.parse(JSON.stringify(DEFAULT_DESTINATIONS)),
+          listing: {
+            ...DEFAULT_CONTENT.listing!,
+            ...(parsed.listing || {}),
+            corporateBanner: {
+              ...DEFAULT_CONTENT.listing!.corporateBanner,
+              ...(parsed.listing?.corporateBanner || {})
+            }
+          },
+          footer: {
+            ...DEFAULT_CONTENT.footer!,
+            ...(parsed.footer || {})
           },
           contact: { ...DEFAULT_CONTENT.contact, ...parsed.contact },
           legal: { ...DEFAULT_CONTENT.legal, ...parsed.legal },
@@ -1112,23 +1396,51 @@ export const useContentStore = defineStore('content', () => {
           home: {
             ...DEFAULT_CONTENT.home,
             ...cloud.home,
+            hero: {
+              ...DEFAULT_CONTENT.home.hero,
+              ...(cloud.home?.hero || {})
+            },
+            featured: {
+              ...DEFAULT_CONTENT.home.featured!,
+              ...(cloud.home?.featured || {})
+            },
             services: {
               ...DEFAULT_CONTENT.home.services,
               ...(cloud.home?.services || {}),
+              ctaText: cloud.home?.services?.ctaText || DEFAULT_CONTENT.home.services.ctaText,
               items: upgradeLegacyServiceItems(cloud.home?.services?.items)
             },
             destinations: {
               ...DEFAULT_CONTENT.home.destinations,
               ...(cloud.home?.destinations || {}),
+              title: (cloud.home?.destinations?.title && cloud.home.destinations.title !== 'Explorar Todas las Experiencias')
+                ? cloud.home.destinations.title
+                : DEFAULT_CONTENT.home.destinations.title,
               description: isLegacySouthText(cloud.home?.destinations?.description)
                 ? DEFAULT_CONTENT.home.destinations.description
                 : (cloud.home?.destinations?.description || DEFAULT_CONTENT.home.destinations.description)
+            },
+            packagesSection: {
+              ...DEFAULT_CONTENT.home.packagesSection!,
+              ...(cloud.home?.packagesSection || {})
+            },
+            gallerySection: {
+              ...DEFAULT_CONTENT.home.gallerySection!,
+              ...(cloud.home?.gallerySection || {})
+            },
+            reviews: {
+              ...DEFAULT_CONTENT.home.reviews,
+              ...(cloud.home?.reviews || {})
             },
             transport: useDefaultTransport
               ? DEFAULT_TRANSPORT_SECTION
               : {
                   ...DEFAULT_CONTENT.home.transport,
                   ...cloudTransport,
+                  quickQuote: {
+                    ...DEFAULT_TRANSPORT_QUICK_QUOTE,
+                    ...(cloudTransport.quickQuote || {})
+                  },
                   services: (Array.isArray(cloudTransport.services) && cloudTransport.services.length > 0)
                     ? cloudTransport.services
                     : DEFAULT_TRANSPORT_SECTION.services
@@ -1145,6 +1457,9 @@ export const useContentStore = defineStore('content', () => {
               : (cloud.about?.historyText1 || DEFAULT_CONTENT.about.historyText1),
             historyImage: cloud.about?.historyImage || DEFAULT_CONTENT.about.historyImage,
             heroImage: cloud.about?.heroImage || DEFAULT_CONTENT.about.heroImage,
+            qualityTitle: cloud.about?.qualityTitle || DEFAULT_CONTENT.about.qualityTitle,
+            qualitySubtitle: cloud.about?.qualitySubtitle || DEFAULT_CONTENT.about.qualitySubtitle,
+            qualityText: cloud.about?.qualityText || DEFAULT_CONTENT.about.qualityText,
             accreditations: { ...DEFAULT_CONTENT.about.accreditations, ...cloud.about?.accreditations },
             advisorsTitle: (cloud.about?.advisorsTitle && cloud.about.advisorsTitle !== 'Nuestros Guías & Equipo')
               ? cloud.about.advisorsTitle
@@ -1160,6 +1475,23 @@ export const useContentStore = defineStore('content', () => {
                     : adv.bio
                 }))
               : (content.value.about?.advisors || DEFAULT_CONTENT.about.advisors)
+          },
+          destinations: (Array.isArray(cloud.destinations) && cloud.destinations.length > 0)
+            ? cloud.destinations
+            : (content.value.destinations && content.value.destinations.length > 0
+                ? content.value.destinations
+                : JSON.parse(JSON.stringify(DEFAULT_DESTINATIONS))),
+          listing: {
+            ...DEFAULT_CONTENT.listing!,
+            ...(cloud.listing || {}),
+            corporateBanner: {
+              ...DEFAULT_CONTENT.listing!.corporateBanner,
+              ...(cloud.listing?.corporateBanner || {})
+            }
+          },
+          footer: {
+            ...DEFAULT_CONTENT.footer!,
+            ...(cloud.footer || {})
           },
           contact: sanitizedContact,
           legal: sanitizedLegal,
@@ -1462,6 +1794,30 @@ export const useContentStore = defineStore('content', () => {
     }
   };
 
+  // CRUD de Destinos Emblemáticos
+  const saveDestinationItem = async (dest: DestinationItem) => {
+    if (!Array.isArray(content.value.destinations)) {
+      content.value.destinations = JSON.parse(JSON.stringify(DEFAULT_DESTINATIONS));
+    }
+    const list = content.value.destinations!;
+    const idx = list.findIndex(d => d.id === dest.id);
+    if (idx !== -1) {
+      list[idx] = { ...dest, highlights: [...(dest.highlights || [])] };
+    } else {
+      list.push({ ...dest, highlights: [...(dest.highlights || [])] });
+    }
+    await persist();
+  };
+
+  const deleteDestinationItem = async (id: string) => {
+    if (!Array.isArray(content.value.destinations)) return;
+    const idx = content.value.destinations.findIndex(d => d.id === id);
+    if (idx !== -1) {
+      content.value.destinations.splice(idx, 1);
+      await persist();
+    }
+  };
+
   // CRM Reservas / Ventas Actions
   const addBooking = async (booking: Omit<Booking, 'id' | 'createdAt'>) => {
     const newBooking: Booking = {
@@ -1636,11 +1992,14 @@ export const useContentStore = defineStore('content', () => {
   };
 
   // CRUD de Transporte Exclusivo & Traslados
-  const updateTransportHeader = async (header: { badge: string; title: string; description: string }) => {
+  const updateTransportHeader = async (header: { badge: string; title: string; description: string; quickQuote?: TransportQuickQuoteContent }) => {
     const transport = content.value.home.transport ?? (content.value.home.transport = JSON.parse(JSON.stringify(DEFAULT_TRANSPORT_SECTION)));
     transport.badge = header.badge;
     transport.title = header.title;
     transport.description = header.description;
+    if (header.quickQuote) {
+      transport.quickQuote = { ...DEFAULT_TRANSPORT_QUICK_QUOTE, ...(transport.quickQuote || {}), ...header.quickQuote };
+    }
     await persist();
   };
 
@@ -1694,6 +2053,8 @@ export const useContentStore = defineStore('content', () => {
     deleteServiceItem,
     saveAdvisor,
     deleteAdvisor,
+    saveDestinationItem,
+    deleteDestinationItem,
     addBooking,
     updateBookingStatus,
     deleteBooking,
