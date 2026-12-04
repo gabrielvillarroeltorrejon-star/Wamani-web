@@ -261,6 +261,33 @@ export const DEFAULT_TRANSPORT_SECTION: TransportSectionContent = {
   services: DEFAULT_TRANSPORT_SERVICES
 };
 
+const PRIVATE_SERVICE_IMAGES = [
+  '/images/servicios/privadas/trekking-volcan-privado.jpg',
+  '/images/servicios/privadas/valparaiso-privado.jpg',
+  '/images/servicios/privadas/nieve-andes-privado.jpg',
+  '/images/servicios/privadas/vina-privada.jpg'
+];
+
+const upgradeLegacyServiceItems = (items?: ServiceItem[]): ServiceItem[] => {
+  if (!Array.isArray(items) || items.length === 0) {
+    return JSON.parse(JSON.stringify(DEFAULT_CONTENT.home.services.items));
+  }
+  return items.map((item) => {
+    if (item && (item.id === 'privadas' || /experiencias privadas/i.test(item.title || ''))) {
+      const hasLegacyCover = !item.coverImage || item.coverImage.includes('photo-1506744038136-46273834b3fb');
+      const hasLegacyGallery = !Array.isArray(item.gallery) ||
+        item.gallery.length === 0 ||
+        item.gallery.every((u) => typeof u === 'string' && u.includes('images.unsplash.com'));
+      return {
+        ...item,
+        coverImage: hasLegacyCover ? PRIVATE_SERVICE_IMAGES[0] : item.coverImage,
+        gallery: hasLegacyGallery ? [...PRIVATE_SERVICE_IMAGES] : item.gallery
+      };
+    }
+    return item;
+  });
+};
+
 const DEFAULT_CONTENT: SectionContent = {
   home: {
     hero: {
@@ -276,7 +303,7 @@ const DEFAULT_CONTENT: SectionContent = {
           id: 'privadas',
           title: 'Experiencias Privadas',
           subtitle: 'Exclusividad Total',
-          coverImage: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80',
+          coverImage: PRIVATE_SERVICE_IMAGES[0],
           description: [
             'Las Experiencias Privadas WAMANI están orientadas a pasajeros que desean recorrer un destino a su propio ritmo, con un servicio exclusivo para su grupo y una planificación ajustada a sus intereses y tiempos.',
             'Este formato permite una experiencia más personalizada, con mayor libertad en horarios, paradas y enfoque del recorrido, siempre con acompañamiento profesional y coordinación previa.'
@@ -289,11 +316,7 @@ const DEFAULT_CONTENT: SectionContent = {
             'Acompañamiento de guía certificado',
             'Posibilidad de integrar transporte privado'
           ],
-          gallery: [
-            'https://images.unsplash.com/photo-1510798831971-661eb04b3739?auto=format&fit=crop&w=600&q=80',
-            'https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&w=600&q=80',
-            'https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=600&q=80'
-          ]
+          gallery: [...PRIVATE_SERVICE_IMAGES]
         },
         {
           id: 'grupales',
@@ -708,6 +731,11 @@ export const useContentStore = defineStore('content', () => {
           home: {
             ...DEFAULT_CONTENT.home,
             ...parsed.home,
+            services: {
+              ...DEFAULT_CONTENT.home.services,
+              ...(parsed.home?.services || {}),
+              items: upgradeLegacyServiceItems(parsed.home?.services?.items)
+            },
             transport: {
               ...DEFAULT_CONTENT.home.transport,
               ...(parsed.home?.transport || {}),
@@ -1029,6 +1057,11 @@ export const useContentStore = defineStore('content', () => {
           home: {
             ...DEFAULT_CONTENT.home,
             ...cloud.home,
+            services: {
+              ...DEFAULT_CONTENT.home.services,
+              ...(cloud.home?.services || {}),
+              items: upgradeLegacyServiceItems(cloud.home?.services?.items)
+            },
             destinations: {
               ...DEFAULT_CONTENT.home.destinations,
               ...(cloud.home?.destinations || {}),

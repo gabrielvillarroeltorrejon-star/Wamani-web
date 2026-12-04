@@ -27,10 +27,19 @@ const emit = defineEmits<{
 const contentStore = useContentStore();
 const dialogRef = ref<HTMLElement | null>(null);
 const isOpen = computed(() => !!props.service);
+const activePreviewImage = ref('');
 
 const closeModal = () => {
   emit('close');
 };
+
+watch(
+  () => props.service,
+  (newService) => {
+    activePreviewImage.value = newService?.coverImage || '';
+  },
+  { immediate: true }
+);
 
 watch(isOpen, (open) => {
   if (typeof document !== 'undefined') {
@@ -67,7 +76,7 @@ useFocusTrap(dialogRef, isOpen, closeModal);
           </button>
 
           <div class="card-fixed-header position-relative overflow-hidden">
-            <img :src="service.coverImage" :alt="service.title" width="580" height="160" class="w-100 h-100 object-fit-cover">
+            <img :src="activePreviewImage || service.coverImage" :alt="service.title" width="580" height="200" class="w-100 h-100 object-fit-cover transition-all">
             <div class="header-overlay position-absolute top-0 start-0 w-100 h-100"></div>
             <div class="position-absolute bottom-0 start-0 p-3 p-sm-4 w-100 pe-5 z-2">
               <span class="font-sans text-uppercase tracking-wider small mb-1 d-block fw-bold" style="color: #E7DCC3; font-size: 0.74rem;">
@@ -112,10 +121,20 @@ useFocusTrap(dialogRef, isOpen, closeModal);
                 <i class="bi bi-images" aria-hidden="true"></i> Galería
               </h3>
               <div class="row g-2">
-                <div v-for="(img, idx) in service.gallery" :key="idx" class="col-4">
-                  <div class="gallery-img-wrapper rounded-3 overflow-hidden shadow-sm position-relative" style="height: 90px; border: 1px solid rgba(231, 220, 195, 0.3);">
+                <div v-for="(img, idx) in service.gallery" :key="idx" :class="service.gallery.length >= 4 ? 'col-6 col-sm-3' : 'col-4'">
+                  <button
+                    type="button"
+                    class="gallery-img-wrapper w-100 p-0 rounded-3 overflow-hidden shadow-sm position-relative border-0 bg-transparent cursor-pointer transition-all"
+                    :style="{
+                      height: '90px',
+                      outline: (activePreviewImage || service.coverImage) === img ? '2px solid #E7DCC3' : '1px solid rgba(231, 220, 195, 0.3)',
+                      outlineOffset: '-1px'
+                    }"
+                    :aria-label="`Ampliar fotografía ${idx + 1} de ${service.title}`"
+                    @click="activePreviewImage = img"
+                  >
                     <img :src="img" :alt="`${service.title} fotografía ${idx + 1}`" width="160" height="90" loading="lazy" decoding="async" class="w-100 h-100 object-fit-cover">
-                  </div>
+                  </button>
                 </div>
               </div>
             </div>
@@ -213,8 +232,8 @@ useFocusTrap(dialogRef, isOpen, closeModal);
 }
 
 .card-fixed-header {
-  height: 160px;
-  min-height: 160px;
+  height: 200px;
+  min-height: 200px;
   flex-shrink: 0;
   position: relative;
 

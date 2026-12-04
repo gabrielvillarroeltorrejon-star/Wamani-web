@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useContentStore } from '@/shared/stores/contentStore';
+import { useServiceCardSlideshow } from '@/shared/lib/serviceGallery';
 import ServiceDetailModal, { type ServiceModalItem } from '@/widgets/service-modal/ServiceDetailModal.vue';
 
 const contentStore = useContentStore();
+
+const {
+  getServiceSlideImages,
+  getActiveSlideIndex,
+  hoveredCardId
+} = useServiceCardSlideshow(() => contentStore.content.home.services.items);
 
 // Estado del Modal
 const selectedService = ref<ServiceModalItem | null>(null);
@@ -40,13 +47,38 @@ const closeModal = () => {
             tabindex="0"
             role="button"
             :aria-label="`Ver detalles de ${service.title}`"
+            @mouseenter="hoveredCardId = service.id"
+            @mouseleave="hoveredCardId = null"
             @click="openModal(service)"
             @keydown.enter.prevent="openModal(service)"
             @keydown.space.prevent="openModal(service)"
           >
             <div class="card-image-wrapper position-absolute top-0 start-0 w-100 h-100">
-              <img :src="service.coverImage" :alt="service.title" width="400" height="360" loading="lazy" decoding="async" class="w-100 h-100 object-fit-cover transition-all duration-700">
+              <img
+                v-for="(slideUrl, slideIdx) in getServiceSlideImages(service)"
+                :key="`${service.id}-s-${slideIdx}`"
+                :src="slideUrl"
+                :alt="service.title"
+                width="400"
+                height="360"
+                loading="lazy"
+                decoding="async"
+                class="position-absolute top-0 start-0 w-100 h-100 object-fit-cover service-slide-img"
+                :class="getActiveSlideIndex(service) === slideIdx ? 'opacity-100' : 'opacity-0'"
+              >
               <div class="card-overlay position-absolute top-0 start-0 w-100 h-100 transition-all duration-500"></div>
+              <div
+                v-if="getServiceSlideImages(service).length > 1"
+                class="position-absolute top-0 end-0 m-3 z-2 d-flex align-items-center gap-1"
+                aria-hidden="true"
+              >
+                <span
+                  v-for="(_, dotIdx) in getServiceSlideImages(service)"
+                  :key="dotIdx"
+                  class="service-slide-dot"
+                  :class="{ 'is-active': getActiveSlideIndex(service) === dotIdx }"
+                ></span>
+              </div>
             </div>
             <div class="card-content position-relative z-2 d-flex flex-column justify-content-end align-items-center text-center h-100 p-4">
               <span class="font-sans text-uppercase text-white tracking-wide small mb-2 d-block subtitle-anim fw-bold" style="letter-spacing: 0.12em; font-size: 0.8rem; text-shadow: 0 2px 6px rgba(0,0,0,0.5);">
@@ -79,13 +111,38 @@ const closeModal = () => {
             tabindex="0"
             role="button"
             :aria-label="`Ver detalles de ${service.title}`"
+            @mouseenter="hoveredCardId = service.id"
+            @mouseleave="hoveredCardId = null"
             @click="openModal(service)"
             @keydown.enter.prevent="openModal(service)"
             @keydown.space.prevent="openModal(service)"
           >
             <div class="card-image-wrapper position-absolute top-0 start-0 w-100 h-100">
-              <img :src="service.coverImage" :alt="service.title" width="400" height="360" loading="lazy" decoding="async" class="w-100 h-100 object-fit-cover transition-all duration-700">
+              <img
+                v-for="(slideUrl, slideIdx) in getServiceSlideImages(service)"
+                :key="`${service.id}-s-${slideIdx}`"
+                :src="slideUrl"
+                :alt="service.title"
+                width="400"
+                height="360"
+                loading="lazy"
+                decoding="async"
+                class="position-absolute top-0 start-0 w-100 h-100 object-fit-cover service-slide-img"
+                :class="getActiveSlideIndex(service) === slideIdx ? 'opacity-100' : 'opacity-0'"
+              >
               <div class="card-overlay position-absolute top-0 start-0 w-100 h-100 transition-all duration-500"></div>
+              <div
+                v-if="getServiceSlideImages(service).length > 1"
+                class="position-absolute top-0 end-0 m-3 z-2 d-flex align-items-center gap-1"
+                aria-hidden="true"
+              >
+                <span
+                  v-for="(_, dotIdx) in getServiceSlideImages(service)"
+                  :key="dotIdx"
+                  class="service-slide-dot"
+                  :class="{ 'is-active': getActiveSlideIndex(service) === dotIdx }"
+                ></span>
+              </div>
             </div>
             <div class="card-content position-relative z-2 d-flex flex-column justify-content-end align-items-center text-center h-100 p-4">
               <span class="font-sans text-uppercase text-white tracking-wide small mb-2 d-block subtitle-anim fw-bold" style="letter-spacing: 0.12em; font-size: 0.8rem; text-shadow: 0 2px 6px rgba(0,0,0,0.5);">
@@ -178,6 +235,23 @@ const closeModal = () => {
   transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.4s cubic-bezier(0.22, 1, 0.36, 1);
   display: flex;
   flex-direction: column;
+}
+
+.service-slide-img {
+  transition: opacity 0.8s cubic-bezier(0.22, 1, 0.36, 1), transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.service-slide-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.45);
+  transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
+
+  &.is-active {
+    width: 18px;
+    background: #E7DCC3;
+  }
 }
 
 .rounded-custom {
