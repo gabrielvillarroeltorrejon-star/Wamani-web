@@ -268,6 +268,29 @@ const PRIVATE_SERVICE_IMAGES = [
   '/images/servicios/privadas/vina-privada.jpg'
 ];
 
+const GROUP_SERVICE_IMAGES = [
+  '/images/servicios/grupales/ski-andes-grupal.jpg',
+  '/images/servicios/grupales/vina-grupal.jpg',
+  '/images/servicios/grupales/rafting-rio-grupal.jpg',
+  '/images/servicios/grupales/santiago-city-tour-grupal.jpg'
+];
+
+const CUSTOM_SERVICE_IMAGES = [
+  '/images/servicios/medida/planificacion-ruta-medida.jpg',
+  '/images/servicios/medida/team-building-araucarias.jpg',
+  '/images/servicios/medida/paddleboard-lago-volcan.jpg'
+];
+
+const ALLY_SERVICE_IMAGES = [
+  '/images/servicios/aliados/cuatrimotos-andes-aliado.jpg',
+  '/images/servicios/aliados/helicoptero-santiago-aliado.jpg',
+  '/images/servicios/aliados/navegacion-volcan-aliado.jpg'
+];
+
+const TRANSPORT_SERVICE_IMAGES = [
+  '/images/servicios/transporte/flota-transporte-privado.jpg'
+];
+
 const upgradeLegacyServiceItems = (items?: ServiceItem[]): ServiceItem[] => {
   if (!Array.isArray(items) || items.length === 0) {
     return JSON.parse(JSON.stringify(DEFAULT_CONTENT.home.services.items));
@@ -282,6 +305,50 @@ const upgradeLegacyServiceItems = (items?: ServiceItem[]): ServiceItem[] => {
         ...item,
         coverImage: hasLegacyCover ? PRIVATE_SERVICE_IMAGES[0] : item.coverImage,
         gallery: hasLegacyGallery ? [...PRIVATE_SERVICE_IMAGES] : item.gallery
+      };
+    }
+    if (item && (item.id === 'grupales' || /experiencias grupales/i.test(item.title || ''))) {
+      const hasLegacyCover = !item.coverImage || item.coverImage.includes('photo-1510798831971-661eb04b3739') || item.coverImage.includes('images.unsplash.com');
+      const hasLegacyGallery = !Array.isArray(item.gallery) ||
+        item.gallery.length === 0 ||
+        item.gallery.every((u) => typeof u === 'string' && u.includes('images.unsplash.com'));
+      return {
+        ...item,
+        coverImage: hasLegacyCover ? GROUP_SERVICE_IMAGES[0] : item.coverImage,
+        gallery: hasLegacyGallery ? [...GROUP_SERVICE_IMAGES] : item.gallery
+      };
+    }
+    if (item && (item.id === 'medida' || /experiencias a medida/i.test(item.title || ''))) {
+      const hasLegacyCover = !item.coverImage || item.coverImage.includes('photo-1454496522488-7a8e488e8606') || item.coverImage.includes('images.unsplash.com');
+      const hasLegacyGallery = !Array.isArray(item.gallery) ||
+        item.gallery.length === 0 ||
+        item.gallery.every((u) => typeof u === 'string' && u.includes('images.unsplash.com'));
+      return {
+        ...item,
+        coverImage: hasLegacyCover ? CUSTOM_SERVICE_IMAGES[0] : item.coverImage,
+        gallery: hasLegacyGallery ? [...CUSTOM_SERVICE_IMAGES] : item.gallery
+      };
+    }
+    if (item && (item.id === 'aliado' || /experiencias con aliados/i.test(item.title || ''))) {
+      const hasLegacyCover = !item.coverImage || item.coverImage.includes('photo-1501785888041-af3ef285b470') || item.coverImage.includes('images.unsplash.com');
+      const hasLegacyGallery = !Array.isArray(item.gallery) ||
+        item.gallery.length === 0 ||
+        item.gallery.every((u) => typeof u === 'string' && u.includes('images.unsplash.com'));
+      return {
+        ...item,
+        coverImage: hasLegacyCover ? ALLY_SERVICE_IMAGES[0] : item.coverImage,
+        gallery: hasLegacyGallery ? [...ALLY_SERVICE_IMAGES] : item.gallery
+      };
+    }
+    if (item && (item.id === 'transporte' || /transporte personalizado|transporte privado/i.test(item.title || ''))) {
+      const hasLegacyCover = !item.coverImage || item.coverImage.includes('photo-1464822759023-fed622ff2c3b') || item.coverImage.includes('images.unsplash.com');
+      const hasLegacyGallery = !Array.isArray(item.gallery) ||
+        item.gallery.length === 0 ||
+        item.gallery.every((u) => typeof u === 'string' && u.includes('images.unsplash.com'));
+      return {
+        ...item,
+        coverImage: hasLegacyCover ? TRANSPORT_SERVICE_IMAGES[0] : item.coverImage,
+        gallery: hasLegacyGallery ? [...TRANSPORT_SERVICE_IMAGES] : item.gallery
       };
     }
     return item;
@@ -322,7 +389,7 @@ const DEFAULT_CONTENT: SectionContent = {
           id: 'grupales',
           title: 'Experiencias Grupales',
           subtitle: 'Aventuras Compartidas',
-          coverImage: 'https://images.unsplash.com/photo-1510798831971-661eb04b3739?auto=format&fit=crop&w=1200&q=80',
+          coverImage: GROUP_SERVICE_IMAGES[0],
           description: [
             'Las Experiencias Grupales WAMANI están orientadas a viajeros que desean conocer destinos relevantes en compañía de otros pasajeros, manteniendo un estándar de organización, ritmo adecuado y acompañamiento profesional.',
             'Cada salida es planificada con anticipación y operada con grupos reducidos, priorizando la calidad de la experiencia, la interpretación del entorno y una coordinación clara durante toda la jornada.',
@@ -335,16 +402,13 @@ const DEFAULT_CONTENT: SectionContent = {
             'Guía certificado durante la experiencia',
             'Coordinación antes, durante y después del servicio'
           ],
-          gallery: [
-            'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=600&q=80',
-            'https://images.unsplash.com/photo-1576082761138-0cc8404a3487?auto=format&fit=crop&w=600&q=80'
-          ]
+          gallery: [...GROUP_SERVICE_IMAGES]
         },
         {
           id: 'medida',
           title: 'Experiencias a Medida',
           subtitle: 'Tu Propia Ruta',
-          coverImage: 'https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&w=1200&q=80',
+          coverImage: CUSTOM_SERVICE_IMAGES[0],
           description: [
             'Las Experiencias a Medida WAMANI están orientadas principalmente a empresas, organizaciones, universidades y establecimientos educacionales que requieren experiencias planificadas en función de objetivos claros, perfiles de grupo y contextos específicos.',
             'Diseñamos propuestas personalizadas que integran naturaleza, territorio y actividades colaborativas, adecuando el formato, duración y contenidos según las necesidades de cada institución.',
@@ -358,16 +422,13 @@ const DEFAULT_CONTENT: SectionContent = {
             'Salidas académicas y formativas en terreno',
             'Programas educativos al aire libre'
           ],
-          gallery: [
-            'https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=600&q=80',
-            'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=600&q=80'
-          ]
+          gallery: [...CUSTOM_SERVICE_IMAGES]
         },
         {
           id: 'aliado',
           title: 'Experiencias con Aliados',
           subtitle: 'Red de Excelencia',
-          coverImage: 'https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=1200&q=80',
+          coverImage: ALLY_SERVICE_IMAGES[0],
           description: [
             'Las Experiencias con Aliados WAMANI corresponden a una red de propuestas desarrolladas junto a emprendedores, proyectos locales y proveedores especializados que ofrecen experiencias de alto valor en ámbitos culturales, artísticos, naturales y territoriales.',
             'Cada aliado forma parte de WAMANI tras un proceso de evaluación y validación, asegurando coherencia con nuestros estándares de calidad, profesionalismo y experiencia del usuario.',
@@ -380,16 +441,13 @@ const DEFAULT_CONTENT: SectionContent = {
             'Posibilidad de experiencias combinadas',
             'Coordinación y respaldo operativo'
           ],
-          gallery: [
-            'https://images.unsplash.com/photo-1510798831971-661eb04b3739?auto=format&fit=crop&w=600&q=80',
-            'https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&w=600&q=80'
-          ]
+          gallery: [...ALLY_SERVICE_IMAGES]
         },
         {
           id: 'transporte',
           title: 'Transporte Personalizado',
           subtitle: 'Confort en Movimiento',
-          coverImage: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=80',
+          coverImage: TRANSPORT_SERVICE_IMAGES[0],
           description: [
             'El Transporte Personalizado WAMANI está orientado a pasajeros que requieren movilidad segura, puntual y correctamente coordinada, ya sea para traslados específicos o para jornadas completas.',
             'Este servicio puede operar de manera independiente o como complemento a otras experiencias WAMANI, asegurando una logística clara y un desplazamiento sin contratiempos.'
@@ -401,10 +459,7 @@ const DEFAULT_CONTENT: SectionContent = {
             'Jornadas completas de transporte',
             'Transporte con o sin servicio de guía'
           ],
-          gallery: [
-            'https://images.unsplash.com/photo-1576082761138-0cc8404a3487?auto=format&fit=crop&w=600&q=80',
-            'https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=600&q=80'
-          ]
+          gallery: [...TRANSPORT_SERVICE_IMAGES]
         }
       ]
     },

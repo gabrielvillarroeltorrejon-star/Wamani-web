@@ -14,6 +14,10 @@ export function getServiceSlideImages(service?: Partial<ServiceItem> | null): st
 
   const hasCustomGallery =
     service.id === 'privadas' ||
+    service.id === 'grupales' ||
+    service.id === 'medida' ||
+    service.id === 'aliado' ||
+    service.id === 'transporte' ||
     unique.some((url) => !url.includes('images.unsplash.com'));
 
   return hasCustomGallery ? unique : [unique[0]];
