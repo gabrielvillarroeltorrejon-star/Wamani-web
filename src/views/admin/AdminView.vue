@@ -3091,7 +3091,7 @@ const saveEditGalleryForm = () => {
               <div class="card admin-sub-card rounded-4 shadow-sm p-4 h-100 d-flex flex-column justify-content-between">
                 <div>
                   <div class="d-flex gap-3 align-items-center mb-3">
-                    <img :src="adv.image" :alt="adv.name" class="rounded-circle object-fit-cover flex-shrink-0 shadow" style="width: 75px; height: 75px; border: 2px solid #E7DCC3;">
+                    <img :src="adv.image" :alt="adv.name" class="rounded-circle object-fit-cover flex-shrink-0 shadow" style="width: 75px; height: 75px; border: 2px solid #E7DCC3; object-position: center 20%;">
                     <div>
                       <h4 class="h5 fw-bold text-white mb-1">{{ adv.name }}</h4>
                       <span class="badge bg-accent text-dark-mountain fw-bold px-2 py-1" style="font-size: 0.72rem;">{{ adv.role }}</span>

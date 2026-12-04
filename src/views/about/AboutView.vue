@@ -97,20 +97,26 @@ const contentStore = useContentStore();
 
         <div class="row g-4 justify-content-center">
           <div v-for="adv in contentStore.content.about.advisors" :key="adv.id" class="col-12 col-md-6 col-lg-4">
-            <div class="advisor-card h-100 rounded-4 overflow-hidden shadow-lg position-relative d-flex flex-column">
-              <div class="advisor-img-wrapper position-relative overflow-hidden" style="height: 290px;">
-                <img :src="adv.image" :alt="adv.name" width="400" height="290" loading="lazy" decoding="async" class="w-100 h-100 object-fit-cover transition-all hover-scale" />
-                <div class="position-absolute top-0 start-0 w-100 h-100" style="background: linear-gradient(to top, rgba(13, 91, 87, 0.95) 0%, rgba(13, 91, 87, 0.25) 50%, transparent 100%);"></div>
-                <div class="position-absolute bottom-0 start-0 p-4 w-100">
-                  <h3 class="font-brush display-5 text-white mb-0 text-shadow" style="font-family: 'Caveat', cursive !important; color: #FFFFFF !important;">{{ adv.name }}</h3>
-                  <span class="font-sans text-uppercase text-accent tracking-wide small d-block mt-1 fw-bold" style="font-size: 0.78rem; color: #E7DCC3 !important; letter-spacing: 0.08em;">{{ adv.role }}</span>
+            <div class="advisor-card h-100 rounded-4 overflow-hidden shadow-lg p-4 p-md-4 d-flex flex-column align-items-center text-center">
+              <div class="advisor-avatar-frame mb-3">
+                <div class="advisor-avatar-inner w-100 h-100 rounded-circle overflow-hidden">
+                  <img
+                    :src="adv.image"
+                    :alt="adv.name"
+                    width="162"
+                    height="162"
+                    loading="lazy"
+                    decoding="async"
+                    class="advisor-avatar-img w-100 h-100"
+                  />
                 </div>
               </div>
-              <div class="p-4 flex-grow-1 d-flex flex-column justify-content-between" style="background: linear-gradient(145deg, #147E79 0%, #0D5B57 100%);">
-                <p class="font-sans text-white fw-medium lh-lg mb-0" style="font-size: 0.95rem; color: #FFFFFF !important;">
-                  {{ adv.bio }}
-                </p>
-              </div>
+              <h3 class="advisor-name font-brush text-white mb-1">{{ adv.name }}</h3>
+              <span class="advisor-role font-sans text-uppercase fw-bold d-block">{{ adv.role }}</span>
+              <div class="advisor-divider"></div>
+              <p class="advisor-bio font-sans fw-medium mb-0">
+                {{ adv.bio }}
+              </p>
             </div>
           </div>
         </div>
@@ -284,21 +290,66 @@ const contentStore = useContentStore();
 
 /* Tarjetas de Asesores */
 .advisor-card {
-  border: 1px solid rgba(231, 220, 195, 0.3);
-  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.4s ease, box-shadow 0.4s ease;
+  background: linear-gradient(155deg, #147E79 0%, #0D5B57 100%);
+  border: 1px solid rgba(231, 220, 195, 0.32);
+  border-radius: 22px;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.3s ease, box-shadow 0.3s ease;
 }
 
 .advisor-card:hover {
-  transform: translateY(-8px);
+  transform: translateY(-6px);
   border-color: rgba(231, 220, 195, 0.7);
   box-shadow: 0 25px 60px rgba(0, 0, 0, 0.45) !important;
 }
 
-.hover-scale {
-  transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+.advisor-avatar-frame {
+  width: 172px;
+  height: 172px;
+  border-radius: 50%;
+  padding: 5px;
+  background: rgba(231, 220, 195, 0.14);
+  border: 1.5px solid rgba(231, 220, 195, 0.55);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+  flex-shrink: 0;
 }
 
-.advisor-card:hover .hover-scale {
-  transform: scale(1.08);
+.advisor-avatar-inner {
+  background-color: #0D5B57;
+}
+
+.advisor-avatar-img {
+  object-fit: cover;
+  object-position: center 20%;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.advisor-card:hover .advisor-avatar-img {
+  transform: scale(1.04);
+}
+
+.advisor-name {
+  font-family: 'Caveat', cursive !important;
+  font-size: 2.15rem;
+  line-height: 1.15;
+  color: #FFFFFF !important;
+}
+
+.advisor-role {
+  color: #E7DCC3 !important;
+  font-size: 0.76rem;
+  letter-spacing: 0.09em;
+}
+
+.advisor-divider {
+  width: 48px;
+  height: 2px;
+  margin: 1.1rem auto;
+  background: linear-gradient(90deg, transparent, rgba(231, 220, 195, 0.65), transparent);
+}
+
+.advisor-bio {
+  font-size: 0.94rem;
+  line-height: 1.7;
+  color: rgba(255, 255, 255, 0.92) !important;
 }
 </style>
