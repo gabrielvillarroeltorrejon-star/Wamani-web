@@ -1,221 +1,44 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
+import { Check, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, ChevronDown } from 'lucide-vue-next';
 import { useContentStore, type TourPackage } from '@/shared/stores/contentStore';
 import { useCartStore } from '@/shared/stores/cartStore';
+import { useEditorialReveal } from '@/shared/composables/useEditorialReveal';
 
 const contentStore = useContentStore();
 const cartStore = useCartStore();
 const router = useRouter();
+const sectionRef = ref<HTMLElement | null>(null);
+const carouselRef = ref<HTMLElement | null>(null);
+const activeSlide = ref(0);
+const isCarouselPaused = ref(false);
+let autoplayTimer: ReturnType<typeof setInterval> | null = null;
+useEditorialReveal(sectionRef);
+
+const packagesHeader = computed(() => {
+  return contentStore.content.home.packagesSection || {
+    badge: 'Ofertas Especiales',
+    title: 'Paquetes & Combos de Expedición',
+    description:
+      'Combina múltiples experiencias guiadas y disfruta de tarifas preferenciales exclusivas en Chile Central y la Cordillera'
+  };
+});
 
 // Paquetes activos
 const activePackages = computed(() => {
-  return contentStore.tourPackages.filter(p => {
+  return contentStore.tourPackages.filter((p) => {
     if (!p.isActive) return false;
-    const hasPausedTour = (p.includedTourIds || []).some(id => {
-      const tour = contentStore.experiences.find(e => e.id === id || e.slug === id);
+    const hasPausedTour = (p.includedTourIds || []).some((id) => {
+      const tour = contentStore.experiences.find((e) => e.id === id || e.slug === id);
       return Boolean(tour && tour.status !== 'active');
     });
     return !hasPausedTour;
   });
 });
 
-const totalPackages = computed(() => activePackages.value.length);
-
-// 3D Coverflow State
-const currentIndex = ref(0);
-const isHovered = ref(false);
-let autoPlayTimer: ReturnType<typeof setInterval> | null = null;
-
-// Touch Swipe State
-let touchStartX = 0;
-let touchEndX = 0;
-
-const activePackage = computed(() => {
-  if (!activePackages.value.length) return null;
-  return activePackages.value[currentIndex.value] || activePackages.value[0];
-});
-
-const nextSlide = () => {
-  if (totalPackages.value === 0) return;
-  currentIndex.value = (currentIndex.value + 1) % totalPackages.value;
-};
-
-const prevSlide = () => {
-  if (totalPackages.value === 0) return;
-  currentIndex.value = (currentIndex.value - 1 + totalPackages.value) % totalPackages.value;
-};
-
-const goToSlide = (index: number) => {
-  currentIndex.value = index;
-};
-
-const handleCardClick = (index: number, pkg: TourPackage) => {
-  if (currentIndex.value === index) {
-    // Si ya está activa en el centro, abrir modal de detalles
-    openPackageModal(pkg);
-  } else {
-    // Si es lateral, traer al centro con animación 3D
-    goToSlide(index);
-  }
-};
-
-// Touch Handlers
-const onTouchStart = (e: TouchEvent) => {
-  touchStartX = e.touches[0].clientX;
-  isHovered.value = true;
-};
-
-const onTouchMove = (e: TouchEvent) => {
-  touchEndX = e.touches[0].clientX;
-};
-
-const onTouchEnd = () => {
-  isHovered.value = false;
-  const swipeDistance = touchEndX - touchStartX;
-  if (Math.abs(swipeDistance) > 35) {
-    if (swipeDistance > 0) {
-      prevSlide();
-    } else {
-      nextSlide();
-    }
-  }
-  touchStartX = 0;
-  touchEndX = 0;
-};
-
-// Helper para calcular posición y transformaciones 3D idénticas a Tours Destacados
-const getCardStyle = (index: number) => {
-  const total = totalPackages.value;
-  if (total === 0) return {};
-
-  if (total === 1) {
-    return {
-      transform: 'translateX(0px) translateZ(100px) rotateY(0deg) scale(1.08)',
-      zIndex: 10,
-      opacity: 1,
-      filter: 'brightness(1)',
-      cursor: 'pointer',
-      visibility: 'visible' as const
-    };
-  }
-
-  if (total === 2) {
-    if (index === currentIndex.value) {
-      return {
-        transform: 'translateX(0px) translateZ(100px) rotateY(0deg) scale(1.08)',
-        zIndex: 10,
-        opacity: 1,
-        filter: 'brightness(1)',
-        cursor: 'pointer',
-        visibility: 'visible' as const
-      };
-    } else {
-      return {
-        transform: 'translateX(clamp(140px, 25vw, 300px)) translateZ(-40px) rotateY(-32deg) scale(0.9)',
-        zIndex: 8,
-        opacity: 0.85,
-        filter: 'brightness(0.72)',
-        cursor: 'pointer',
-        visibility: 'visible' as const
-      };
-    }
-  }
-
-  let diff = (index - currentIndex.value) % total;
-  if (diff > total / 2) diff -= total;
-  if (diff < -total / 2) diff += total;
-
-  if (diff === 0) {
-    // Centro Activo
-    return {
-      transform: 'translateX(0px) translateZ(100px) rotateY(0deg) scale(1.08)',
-      zIndex: 10,
-      opacity: 1,
-      filter: 'brightness(1)',
-      cursor: 'pointer',
-      visibility: 'visible' as const
-    };
-  } else if (diff === 1) {
-    // Inmediata Derecha
-    return {
-      transform: 'translateX(clamp(140px, 25vw, 300px)) translateZ(-40px) rotateY(-36deg) scale(0.88)',
-      zIndex: 8,
-      opacity: 0.85,
-      filter: 'brightness(0.68)',
-      cursor: 'pointer',
-      visibility: 'visible' as const
-    };
-  } else if (diff === -1) {
-    // Inmediata Izquierda
-    return {
-      transform: 'translateX(clamp(-300px, -25vw, -140px)) translateZ(-40px) rotateY(36deg) scale(0.88)',
-      zIndex: 8,
-      opacity: 0.85,
-      filter: 'brightness(0.68)',
-      cursor: 'pointer',
-      visibility: 'visible' as const
-    };
-  } else if (diff === 2) {
-    // Extrema Derecha
-    return {
-      transform: 'translateX(clamp(250px, 45vw, 550px)) translateZ(-140px) rotateY(-46deg) scale(0.72)',
-      zIndex: 6,
-      opacity: 0.55,
-      filter: 'brightness(0.45)',
-      cursor: 'pointer',
-      visibility: 'visible' as const
-    };
-  } else if (diff === -2) {
-    // Extrema Izquierda
-    return {
-      transform: 'translateX(clamp(-550px, -45vw, -250px)) translateZ(-140px) rotateY(46deg) scale(0.72)',
-      zIndex: 6,
-      opacity: 0.55,
-      filter: 'brightness(0.45)',
-      cursor: 'pointer',
-      visibility: 'visible' as const
-    };
-  } else {
-    // Ocultas fuera de vista
-    const direction = diff > 0 ? 1 : -1;
-    return {
-      transform: `translateX(${direction * 700}px) translateZ(-250px) scale(0.5)`,
-      zIndex: 1,
-      opacity: 0,
-      pointerEvents: 'none' as const,
-      visibility: 'hidden' as const
-    };
-  }
-};
-
-const startAutoPlay = () => {
-  stopAutoPlay();
-  autoPlayTimer = setInterval(() => {
-    if (!isHovered.value) {
-      nextSlide();
-    }
-  }, 4000);
-};
-
-const stopAutoPlay = () => {
-  if (autoPlayTimer) {
-    clearInterval(autoPlayTimer);
-    autoPlayTimer = null;
-  }
-};
-
-onMounted(() => {
-  startAutoPlay();
-});
-
-onUnmounted(() => {
-  stopAutoPlay();
-});
-
-// Helper para obtener tour completo por ID
 const getTourById = (tourId: string) => {
-  return contentStore.experiences.find(e => e.id === tourId || e.slug === tourId);
+  return contentStore.experiences.find((e) => e.id === tourId || e.slug === tourId);
 };
 
 const formatCurrency = (val: number, currency = 'CLP') => {
@@ -226,14 +49,108 @@ const formatCurrency = (val: number, currency = 'CLP') => {
   }).format(val);
 };
 
-// Modal State y Acciones
+const getPackageSavings = (pkg: TourPackage) => {
+  return Math.max(0, (pkg.originalPrice || 0) - (pkg.bundlePrice || 0));
+};
+
+const handleCarouselScroll = () => {
+  const el = carouselRef.value;
+  if (!el) return;
+  const items = Array.from(el.querySelectorAll('.packages-carousel-item')) as HTMLElement[];
+  if (!items.length) return;
+  const center = el.scrollLeft + el.clientWidth / 2;
+  let closestIdx = 0;
+  let closestDist = Infinity;
+  items.forEach((item, idx) => {
+    const itemCenter = item.offsetLeft + item.offsetWidth / 2;
+    const dist = Math.abs(center - itemCenter);
+    if (dist < closestDist) {
+      closestDist = dist;
+      closestIdx = idx;
+    }
+  });
+  activeSlide.value = closestIdx;
+};
+
+const scrollCarousel = (direction: -1 | 1) => {
+  const total = activePackages.value.length;
+  if (total <= 1) return;
+  const nextIndex = (activeSlide.value + direction + total) % total;
+  scrollToSlide(nextIndex);
+  resetAutoplay();
+};
+
+const scrollToSlide = (index: number, fromUser = true) => {
+  const el = carouselRef.value;
+  if (!el) return;
+  const items = el.querySelectorAll('.packages-carousel-item');
+  const target = items[index] as HTMLElement | undefined;
+  if (target) {
+    const isMobile = window.innerWidth < 768;
+    const left = isMobile
+      ? Math.max(0, target.offsetLeft - (el.clientWidth - target.offsetWidth) / 2)
+      : target.offsetLeft;
+    el.scrollTo({ left, behavior: 'smooth' });
+    activeSlide.value = index;
+  }
+  if (fromUser) {
+    resetAutoplay();
+  }
+};
+
+const startAutoplay = () => {
+  stopAutoplay();
+  const prefersReduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (prefersReduced || activePackages.value.length <= 1) return;
+
+  autoplayTimer = setInterval(() => {
+    if (isCarouselPaused.value || selectedPackage.value) return;
+    const total = activePackages.value.length;
+    if (total <= 1) return;
+    const nextIndex = (activeSlide.value + 1) % total;
+    scrollToSlide(nextIndex, false);
+  }, 3000);
+};
+
+const stopAutoplay = () => {
+  if (autoplayTimer) {
+    clearInterval(autoplayTimer);
+    autoplayTimer = null;
+  }
+};
+
+const resetAutoplay = () => {
+  startAutoplay();
+};
+
+const pauseCarousel = () => {
+  isCarouselPaused.value = true;
+};
+
+const resumeCarousel = () => {
+  isCarouselPaused.value = false;
+};
+
+onMounted(() => {
+  startAutoplay();
+});
+
+onUnmounted(() => {
+  stopAutoplay();
+});
+
+// Modal State y Acciones (100% preservado)
 const selectedPackage = ref<TourPackage | null>(null);
+const expandedTourIds = ref<Record<string, boolean>>({});
 const modalDate = ref(new Date().toISOString().split('T')[0]);
 const todayDate = new Date().toISOString().split('T')[0];
 const modalPax = ref(1);
 
 const openPackageModal = (pkg: TourPackage) => {
   selectedPackage.value = pkg;
+  expandedTourIds.value = {};
   modalPax.value = 1;
   modalDate.value = new Date().toISOString().split('T')[0];
   document.body.style.overflow = 'hidden';
@@ -241,7 +158,12 @@ const openPackageModal = (pkg: TourPackage) => {
 
 const closePackageModal = () => {
   selectedPackage.value = null;
+  expandedTourIds.value = {};
   document.body.style.overflow = '';
+};
+
+const toggleTourDetails = (tourId: string) => {
+  expandedTourIds.value[tourId] = !expandedTourIds.value[tourId];
 };
 
 const incrementPax = () => {
@@ -272,20 +194,22 @@ const totalModalPriceBRL = computed(() => totalModalPriceCLP.value * 0.0055);
 
 const addToCartAction = () => {
   if (!selectedPackage.value) return;
-  
+
   cartStore.addToCart({
     tourId: selectedPackage.value.id,
     tourTitle: selectedPackage.value.title,
     scheduleId: `pkg-${modalDate.value}`,
     scheduleDate: modalDate.value,
     scheduleTime: '08:00',
-    tickets: [{
-      type: 'adult',
-      quantity: modalPax.value,
-      unitPrice: selectedPackage.value.bundlePrice
-    }]
+    tickets: [
+      {
+        type: 'adult',
+        quantity: modalPax.value,
+        unitPrice: selectedPackage.value.bundlePrice
+      }
+    ]
   });
-  
+
   closePackageModal();
   cartStore.openCart();
 };
@@ -329,18 +253,20 @@ const goToWhatsApp = () => {
     passengers: []
   });
 
-  const toursList = pkg.includedTourIds.map((id, idx) => {
-    const t = getTourById(id);
-    return `   ${idx + 1}. ${t ? t.title : id}`;
-  }).join('\n');
+  const toursList = pkg.includedTourIds
+    .map((id, idx) => {
+      const t = getTourById(id);
+      return `   ${idx + 1}. ${t ? t.title : id}`;
+    })
+    .join('\n');
 
   const msg = encodeURIComponent(
     `Hola Wamani Experience, deseo reservar el paquete promocional:\n*${pkg.title}*\n\n` +
-    `🎁 *Tours incluidos:*\n${toursList}\n\n` +
-    `📅 Fecha de inicio deseada: *${modalDate.value}*\n` +
-    `👥 Pasajeros: *${modalPax.value} personas*\n` +
-    `💰 Monto Total Estimado: *${formattedTotal}*\n\n` +
-    `¿Me podrían confirmar disponibilidad para coordinar las fechas de las excursiones? ¡Muchas gracias!`
+      `🎁 *Tours incluidos:*\n${toursList}\n\n` +
+      `📅 Fecha de inicio deseada: *${modalDate.value}*\n` +
+      `👥 Pasajeros: *${modalPax.value} personas*\n` +
+      `💰 Monto Total Estimado: *${formattedTotal}*\n\n` +
+      `¿Me podrían confirmar disponibilidad para coordinar las fechas de las excursiones? ¡Muchas gracias!`
   );
   const wa = contentStore.content.contact.whatsappNumber || '56985673376';
   window.open(`https://wa.me/${wa}?text=${msg}`, '_blank');
@@ -348,225 +274,396 @@ const goToWhatsApp = () => {
 </script>
 
 <template>
-  <section v-if="activePackages.length > 0" id="paquetes" class="packages-3d-section py-5 px-2 px-md-4">
-    <div class="container-fluid px-lg-4">
-      
-      <!-- CONTENEDOR COVERFLOW 3D EN MARCO VERDE OSCURO (IDÉNTICO A TOURS DESTACADOS) -->
-      <div 
-        class="coverflow-3d-wrapper position-relative"
-        @mouseenter="isHovered = true"
-        @mouseleave="isHovered = false"
-        @touchstart="onTouchStart"
-        @touchmove="onTouchMove"
-        @touchend="onTouchEnd"
-      >
-        <!-- Fondo Ambiental Difuminado Dinámico -->
-        <div class="coverflow-ambient-bg" v-if="activePackage">
-          <img 
-            :src="activePackage.imageUrl" 
-            :alt="activePackage.title"
-            class="ambient-img"
-          >
-          <div class="ambient-overlay"></div>
-        </div>
+  <section
+    v-if="activePackages.length > 0"
+    id="paquetes"
+    ref="sectionRef"
+    class="packages-editorial-section editorial-section-ivory py-4 py-lg-5"
+  >
+    <div class="container py-2 py-lg-3">
+      <!-- Encabezado directo en H2 -->
+      <div class="text-center mb-5" data-reveal>
+        <h2 class="editorial-heading display-5 mb-3">
+          {{ packagesHeader.title }}
+        </h2>
+        <p class="editorial-lead max-w-700 mx-auto mb-0">
+          {{ packagesHeader.description }}
+        </p>
+      </div>
 
-        <!-- TÍTULO INTEGRADO DENTRO DEL MARCO -->
-        <div class="coverflow-header text-center mb-2 z-3 position-relative">
-          <span class="badge fw-bold px-3 py-1 mb-2 text-uppercase" style="font-size: 0.75rem; letter-spacing: 0.12em; background-color: #E7DCC3; color: #0D5B57;">
-            <i class="bi bi-stars me-1"></i> {{ contentStore.content.home.packagesSection?.badge || 'Ofertas Especiales' }}
-          </span>
-          <h2 class="coverflow-section-title font-brush display-3 text-white mb-1" style="font-family: 'Caveat', cursive !important; text-shadow: 0 3px 12px rgba(0,0,0,0.85);">
-            {{ contentStore.content.home.packagesSection?.title || 'Paquetes & Combos de Expedición' }}
-          </h2>
-          <p class="text-white fw-semibold small mb-0 font-sans" style="color: #FFFFFF !important; font-size: 0.95rem; text-shadow: 0 2px 6px rgba(0,0,0,0.85);">
-            {{ contentStore.content.home.packagesSection?.description || 'Combina múltiples experiencias guiadas y disfruta de tarifas preferenciales exclusivas en Chile Central y la Cordillera' }}
-          </p>
-        </div>
-
-        <!-- Escenario 3D Central con Despliegue Sincronizado -->
-        <div class="coverflow-stage">
-          <div 
-            v-for="(pkg, idx) in activePackages" 
-            :key="pkg.id"
-            class="coverflow-card"
-            :style="getCardStyle(idx)"
-            @click="handleCardClick(idx, pkg)"
+      <!-- Vitrina Carrusel de Paquetes & Combos -->
+      <div v-if="activePackages.length === 1" class="row justify-content-center" data-reveal-group>
+        <div class="col-12 col-lg-10" data-reveal-item>
+          <article
+            class="package-editorial-card h-100 d-flex overflow-hidden cursor-pointer flex-column flex-lg-row"
+            tabindex="0"
+            role="button"
+            :aria-label="`Ver detalles del paquete ${activePackages[0].title}`"
+            @click="openPackageModal(activePackages[0])"
+            @keydown.enter.prevent="openPackageModal(activePackages[0])"
+            @keydown.space.prevent="openPackageModal(activePackages[0])"
           >
-            <!-- Badge Superior -->
-            <div class="position-absolute top-0 start-0 m-3 z-3 d-flex flex-wrap gap-2">
-              <span v-if="pkg.badgeText" class="badge px-3 py-2 fw-bold text-uppercase rounded-pill shadow-sm" style="font-size: 0.72rem; letter-spacing: 0.08em; background-color: #E7DCC3; color: #0D5B57;">
-                <i class="bi bi-tag-fill me-1"></i> {{ pkg.badgeText }}
-              </span>
-              <span class="badge bg-dark bg-opacity-75 text-white px-2 py-1 fw-semibold rounded-pill border border-secondary border-opacity-25 shadow-sm" style="font-size: 0.7rem;">
-                {{ pkg.includedTourIds.length }} Tours
-              </span>
+            <div class="package-media position-relative overflow-hidden package-media--split">
+              <img
+                :src="activePackages[0].imageUrl"
+                :alt="activePackages[0].title"
+                width="720"
+                height="450"
+                loading="lazy"
+                decoding="async"
+                class="w-100 h-100 object-fit-cover package-img"
+                @error="($event.target as HTMLImageElement).src = '/hero-poster.jpg'"
+              />
             </div>
 
-            <!-- Imagen de Portada -->
-            <img 
-              :src="pkg.imageUrl" 
-              :alt="pkg.title"
-              class="coverflow-card-img"
-              loading="lazy"
-            >
+            <div class="p-4 p-xl-4 d-flex flex-column flex-grow-1 justify-content-between">
+              <div>
+                <div class="pkg-meta-line mb-2">
+                  <span v-if="activePackages[0].badgeText">{{ activePackages[0].badgeText }}</span>
+                  <span v-if="activePackages[0].badgeText" class="mx-2 opacity-50">·</span>
+                  <span class="tabular-nums">{{ activePackages[0].includedTourIds.length }} tours combinados</span>
+                </div>
+                <h3 class="pkg-title h4 mb-2">{{ activePackages[0].title }}</h3>
+                <p v-if="activePackages[0].description" class="pkg-desc mb-3">
+                  {{ activePackages[0].description }}
+                </p>
 
-            <!-- Contenido y Textos Inferiores -->
-            <div class="coverflow-info">
-              <h3 class="coverflow-title font-brush">{{ pkg.title }}</h3>
-              
-              <!-- Tours Incluidos Mini Resumen -->
-              <div class="included-mini-list mb-2 text-white opacity-75 small">
-                <div 
-                  v-for="tId in pkg.includedTourIds.slice(0, 2)" 
-                  :key="tId"
-                  class="d-flex align-items-center gap-1 text-truncate"
-                  style="font-size: 0.78rem;"
-                >
-                  <i class="bi bi-check2" style="color: #E7DCC3;"></i>
-                  <span class="text-truncate">{{ getTourById(tId)?.title || tId }}</span>
+                <div class="pkg-included-list pt-3 mb-4">
+                  <span class="d-block pkg-included-label mb-2">Expediciones incluidas</span>
+                  <ul class="list-unstyled mb-0 d-flex flex-column gap-2">
+                    <li
+                      v-for="tId in activePackages[0].includedTourIds.slice(0, 3)"
+                      :key="tId"
+                      class="d-flex align-items-center gap-2 pkg-included-item"
+                    >
+                      <Check :size="14" :stroke-width="2" class="flex-shrink-0 text-brand-teal" aria-hidden="true" />
+                      <span class="text-truncate">{{ getTourById(tId)?.title || tId }}</span>
+                    </li>
+                  </ul>
                 </div>
               </div>
 
-              <!-- Precios y Llamado a la Acción -->
-              <div class="d-flex justify-content-between align-items-end pt-2 border-top border-secondary border-opacity-25">
-                <div>
-                  <span class="text-decoration-line-through text-white opacity-50 small d-block" style="font-size: 0.75rem;">
-                    {{ formatCurrency(pkg.originalPrice) }}
-                  </span>
+              <div class="pt-3 d-flex justify-content-between align-items-end gap-3 pkg-footer-border">
+                <div class="tabular-nums">
+                  <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+                    <span class="text-decoration-line-through pkg-original-price notranslate" translate="no">
+                      {{ formatCurrency(activePackages[0].originalPrice) }}
+                    </span>
+                    <span v-if="getPackageSavings(activePackages[0]) > 0" class="pkg-savings-text notranslate" translate="no">
+                      Ahorras {{ formatCurrency(getPackageSavings(activePackages[0])) }}
+                    </span>
+                  </div>
                   <div class="d-flex align-items-baseline gap-1">
-                    <span class="fs-4 fw-bold lh-1" style="color: #E7DCC3;">{{ formatCurrency(pkg.bundlePrice) }}</span>
-                    <span class="text-white opacity-75 small" style="font-size: 0.75rem;">p/p</span>
+                    <strong class="pkg-bundle-price notranslate" translate="no">
+                      {{ formatCurrency(activePackages[0].bundlePrice) }}
+                    </strong>
+                    <span class="pkg-per-pax">por persona</span>
                   </div>
                 </div>
-                
-                <span class="btn btn-sm btn-secondary fw-bold rounded-pill px-3 py-1 shadow-sm" style="font-size: 0.72rem;">
-                  Ver Combo <i class="bi bi-arrow-right ms-1"></i>
+
+                <span class="pkg-text-link d-inline-flex align-items-center gap-1 flex-shrink-0">
+                  <span>Ver combo</span>
+                  <ArrowUpRight :size="15" :stroke-width="1.9" class="cta-arrow" aria-hidden="true" />
                 </span>
               </div>
             </div>
+          </article>
+        </div>
+      </div>
 
-            <!-- Borde sutil de brillo -->
-            <div class="coverflow-glow-border"></div>
+      <div
+        v-else
+        class="position-relative"
+        data-reveal-group
+        @mouseenter="pauseCarousel"
+        @mouseleave="resumeCarousel"
+        @touchstart.passive="pauseCarousel"
+        @touchend.passive="resumeCarousel"
+      >
+        <div
+          ref="carouselRef"
+          class="packages-carousel-track"
+          role="region"
+          aria-label="Carrusel de paquetes y combos"
+          @scroll.passive="handleCarouselScroll"
+        >
+          <div
+            v-for="pkg in activePackages"
+            :key="pkg.id"
+            class="packages-carousel-item"
+            :class="{ 'packages-carousel-item--two': activePackages.length === 2 }"
+            data-reveal-item
+          >
+            <article
+              class="package-editorial-card h-100 d-flex flex-column overflow-hidden cursor-pointer"
+              tabindex="0"
+              role="button"
+              :aria-label="`Ver detalles del paquete ${pkg.title}`"
+              @click="openPackageModal(pkg)"
+              @keydown.enter.prevent="openPackageModal(pkg)"
+              @keydown.space.prevent="openPackageModal(pkg)"
+            >
+              <!-- Fotografía Limpia 4:3 igual que Tours Individuales -->
+              <div class="package-media position-relative overflow-hidden">
+                <img
+                  :src="pkg.imageUrl"
+                  :alt="pkg.title"
+                  width="640"
+                  height="480"
+                  loading="lazy"
+                  decoding="async"
+                  class="w-100 h-100 object-fit-cover package-img"
+                  @error="($event.target as HTMLImageElement).src = '/hero-poster.jpg'"
+                />
+              </div>
+
+              <!-- Contenido Estandarizado -->
+              <div class="p-3 p-md-4 d-flex flex-column flex-grow-1">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2 pkg-meta-line">
+                  <span v-if="pkg.badgeText">{{ pkg.badgeText }}</span>
+                  <span v-if="pkg.badgeText" class="meta-dot" aria-hidden="true">·</span>
+                  <span class="tabular-nums">{{ pkg.includedTourIds.length }} tours combinados</span>
+                </div>
+
+                <h3 class="pkg-title mb-2">{{ pkg.title }}</h3>
+                <p v-if="pkg.description" class="pkg-desc mb-3">
+                  {{ pkg.description }}
+                </p>
+
+                <!-- Tours Incluidos (compacto y limpio) -->
+                <ul class="list-unstyled mb-0 d-flex flex-column gap-1 pkg-included-list pt-2">
+                  <li
+                    v-for="tId in pkg.includedTourIds.slice(0, 3)"
+                    :key="tId"
+                    class="d-flex align-items-center gap-2 pkg-included-item"
+                  >
+                    <Check :size="13" :stroke-width="2" class="flex-shrink-0 text-brand-teal" aria-hidden="true" />
+                    <span class="text-truncate">{{ getTourById(tId)?.title || tId }}</span>
+                  </li>
+                </ul>
+
+                <!-- Precios y CTA idénticos a Tours Individuales -->
+                <div class="pt-3 mt-auto d-flex justify-content-between align-items-end gap-2 pkg-footer-border">
+                  <div class="min-w-0 tabular-nums">
+                    <span class="d-block pkg-per-pax">Desde por persona</span>
+                    <div class="d-flex align-items-baseline gap-2 flex-wrap">
+                      <strong class="pkg-bundle-price notranslate" translate="no">
+                        {{ formatCurrency(pkg.bundlePrice) }}
+                      </strong>
+                      <span class="text-decoration-line-through pkg-original-price notranslate" translate="no">
+                        {{ formatCurrency(pkg.originalPrice) }}
+                      </span>
+                    </div>
+                    <div v-if="getPackageSavings(pkg) > 0" class="pkg-savings-text mt-1 notranslate" translate="no">
+                      Ahorras {{ formatCurrency(getPackageSavings(pkg)) }}
+                    </div>
+                  </div>
+
+                  <span class="pkg-text-link d-inline-flex align-items-center gap-1 flex-shrink-0">
+                    <span>Ver combo</span>
+                    <ArrowUpRight :size="15" :stroke-width="1.9" class="cta-arrow" aria-hidden="true" />
+                  </span>
+                </div>
+              </div>
+            </article>
           </div>
         </div>
 
-        <!-- Flechas Circulares de Navegación (< y >) -->
-        <button 
-          class="coverflow-nav-btn prev-btn" 
-          @click.stop="prevSlide" 
-          aria-label="Paquete anterior"
-        >
-          <i class="bi bi-chevron-left"></i>
-        </button>
-        
-        <button 
-          class="coverflow-nav-btn next-btn" 
-          @click.stop="nextSlide" 
-          aria-label="Siguiente paquete"
-        >
-          <i class="bi bi-chevron-right"></i>
-        </button>
+        <!-- Controles e Indicadores del Carrusel -->
+        <div class="d-flex align-items-center justify-content-center gap-3 mt-3 mt-md-4">
+          <button
+            type="button"
+            class="pkg-carousel-btn d-inline-flex align-items-center justify-content-center"
+            aria-label="Paquete anterior"
+            @click="scrollCarousel(-1)"
+          >
+            <ChevronLeft :size="18" :stroke-width="1.9" aria-hidden="true" />
+          </button>
 
-        <!-- Indicadores de Puntos Inferiores -->
-        <div class="coverflow-indicators d-flex justify-content-center gap-2 mt-2 z-3">
-          <button 
-            v-for="(_, index) in activePackages" 
-            :key="`dot-${index}`"
-            class="coverflow-dot"
-            :class="{ active: index === currentIndex }"
-            @click="goToSlide(index)"
-            :aria-label="`Ir a paquete ${index + 1}`"
-          ></button>
+          <div class="d-flex align-items-center gap-2">
+            <button
+              v-for="(pkg, idx) in activePackages"
+              :key="`dot-${pkg.id}`"
+              type="button"
+              class="pkg-carousel-dot"
+              :class="{ 'is-active': activeSlide === idx }"
+              :aria-label="`Ir al paquete ${idx + 1}`"
+              @click="scrollToSlide(idx)"
+            ></button>
+          </div>
+
+          <button
+            type="button"
+            class="pkg-carousel-btn d-inline-flex align-items-center justify-content-center"
+            aria-label="Siguiente paquete"
+            @click="scrollCarousel(1)"
+          >
+            <ChevronRight :size="18" :stroke-width="1.9" aria-hidden="true" />
+          </button>
         </div>
       </div>
     </div>
 
-    <!-- MODAL DETALLADO DE PAQUETE (TELEPORT AL BODY) -->
+    <!-- MODAL DETALLADO DE PAQUETE (TELEPORT AL BODY — FUNCIONALIDAD 100% INTACTA) -->
     <Teleport to="body">
       <Transition name="fade">
-        <div v-if="selectedPackage" class="custom-modal-backdrop" @click="closePackageModal">
-          <div class="custom-modal-content" @click.stop>
-            
+        <div v-if="selectedPackage" class="custom-modal-backdrop" data-lenis-prevent @click="closePackageModal">
+          <div class="custom-modal-content" data-lenis-prevent @click.stop>
             <!-- BOTÓN CERRAR -->
             <button class="modal-close-btn" @click="closePackageModal" aria-label="Cerrar ventana">
               <i class="bi bi-x-lg"></i>
             </button>
 
             <div class="modal-single-flow">
-              
               <!-- SECCIÓN 1: DETALLES DE LOS TOURS INCLUIDOS -->
               <div class="custom-modal-info p-4 p-md-5" style="background-color: #FFFFFF !important; color: #147E79 !important;">
-                
-                <!-- Encabezado del Paquete -->
                 <div class="mb-4">
                   <div class="d-flex flex-wrap gap-2 mb-2">
-                    <span v-if="selectedPackage.badgeText" class="badge fw-bold px-3 py-1 text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.1em; background-color: #E7DCC3; color: #0D5B57;">
+                    <span v-if="selectedPackage.badgeText" class="badge fw-bold px-3 py-1 text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.1em; background-color: #CFE6E3; color: #0D5B57;">
                       {{ selectedPackage.badgeText }}
                     </span>
                     <span class="badge fw-bold px-3 py-1 text-uppercase" style="font-size: 0.72rem; background-color: #147E79; color: #FFFFFF;">
                       Combo Multitour
                     </span>
                   </div>
-                  <h2 class="display-6 fw-bold mb-2" style="color: #147E79 !important;">{{ selectedPackage.title }}</h2>
+                  <h2 class="display-6 fw-bold mb-2 font-serif" style="color: #0D5B57 !important;">{{ selectedPackage.title }}</h2>
                   <p class="lead fw-normal mb-3" style="font-size: 1.05rem; color: #4C4C4C !important;">{{ selectedPackage.description }}</p>
 
                   <!-- BANNER DE AHORRO DESTACADO -->
-                  <div class="p-3 rounded-4 d-flex align-items-center gap-3 mb-4" style="background: rgba(231, 220, 195, 0.25); border: 1px solid rgba(20, 126, 121, 0.3);">
+                  <div class="p-3 rounded-4 d-flex align-items-center gap-3 mb-4" style="background: rgba(207, 230, 227, 0.35); border: 1px solid rgba(20, 126, 121, 0.25);">
                     <i class="bi bi-piggy-bank-fill fs-2" style="color: #147E79;"></i>
                     <div>
-                      <div class="fw-bold mb-0" style="color: #147E79;">¡Ahorras {{ formatCurrency(totalSavingsCLP) }} en total!</div>
+                      <div class="fw-bold mb-0" style="color: #0D5B57;">¡Ahorras {{ formatCurrency(totalSavingsCLP) }} en total!</div>
                       <div class="small" style="color: #4C4C4C;">Tarifa combinada preferencial para {{ modalPax }} {{ modalPax === 1 ? 'persona' : 'personas' }}.</div>
                     </div>
                   </div>
                 </div>
 
                 <!-- LISTA DETALLADA DE TOURS INCLUIDOS -->
-                <h4 class="h5 fw-bold mb-3 d-flex align-items-center" style="color: #147E79 !important;">
-                  <i class="bi bi-card-checklist me-2" style="color: #E7DCC3;"></i>
+                <h4 class="h5 fw-bold mb-3 d-flex align-items-center font-serif" style="color: #0D5B57 !important;">
+                  <i class="bi bi-card-checklist me-2" style="color: #147E79;"></i>
                   Detalle de los {{ selectedPackage.includedTourIds.length }} Tours Incluidos:
                 </h4>
 
                 <div class="d-flex flex-column gap-3 mb-4">
-                  <div 
-                    v-for="(tourId, idx) in selectedPackage.includedTourIds" 
+                  <div
+                    v-for="(tourId, idx) in selectedPackage.includedTourIds"
                     :key="tourId"
-                    class="p-3 rounded-4 border d-flex flex-column flex-sm-row gap-3 align-items-start transition-all"
-                    style="border-color: rgba(20, 126, 121, 0.15) !important; background: #FAFAFA;"
+                    class="pkg-included-tour-card p-3 rounded-4 border cursor-pointer"
+                    :class="{ 'is-expanded': expandedTourIds[tourId] }"
+                    role="button"
+                    tabindex="0"
+                    :aria-expanded="Boolean(expandedTourIds[tourId])"
+                    @click="toggleTourDetails(tourId)"
+                    @keydown.enter.prevent="toggleTourDetails(tourId)"
+                    @keydown.space.prevent="toggleTourDetails(tourId)"
                   >
-                    <!-- Miniatura del Tour -->
-                    <div class="flex-shrink-0 rounded-3 overflow-hidden" style="width: 100px; height: 80px;">
-                      <img 
-                        :src="getTourById(tourId)?.coverImage?.url || selectedPackage.imageUrl" 
-                        :alt="getTourById(tourId)?.title || tourId"
-                        class="w-100 h-100 object-fit-cover"
-                      >
+                    <div class="d-flex flex-column flex-sm-row gap-3 align-items-start">
+                      <div class="flex-shrink-0 rounded-3 overflow-hidden" style="width: 100px; height: 80px;">
+                        <img
+                          :src="getTourById(tourId)?.coverImage?.url || selectedPackage.imageUrl"
+                          :alt="getTourById(tourId)?.title || tourId"
+                          class="w-100 h-100 object-fit-cover"
+                        >
+                      </div>
+
+                      <div class="flex-grow-1 w-100">
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                          <span class="badge fw-bold px-2 py-0 small" style="font-size: 0.68rem; background-color: #CFE6E3; color: #0D5B57;">
+                            Tour #{{ idx + 1 }}
+                          </span>
+                          <span class="fw-bold small" style="color: #147E79;">
+                            Valor regular: {{ formatCurrency(getTourById(tourId)?.pricing.basePrice || 0) }}
+                          </span>
+                        </div>
+                        <h5 class="h6 fw-bold mb-1" style="color: #1C1C1E !important;">
+                          {{ getTourById(tourId)?.title || tourId }}
+                        </h5>
+                        <p
+                          class="small mb-2"
+                          :class="{ 'pkg-tour-summary': !expandedTourIds[tourId] }"
+                          style="font-size: 0.82rem; color: #4C4C4C !important;"
+                        >
+                          {{ expandedTourIds[tourId] ? (getTourById(tourId)?.description || getTourById(tourId)?.summary) : (getTourById(tourId)?.summary || getTourById(tourId)?.description || 'Experiencia guiada con traslados y equipamiento.') }}
+                        </p>
+
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                          <span v-if="getTourById(tourId)?.duration" class="badge bg-light text-dark border px-2 py-1" style="font-size: 0.68rem;">
+                            <i class="bi bi-clock me-1" style="color: #147E79;"></i>{{ getTourById(tourId)?.duration.value }} {{ getTourById(tourId)?.duration.unit === 'hours' ? 'horas' : 'días' }}
+                          </span>
+                          <span class="d-inline-flex align-items-center gap-1 fw-semibold small" style="font-size: 0.78rem; color: #0D5B57;">
+                            <span>{{ expandedTourIds[tourId] ? 'Ocultar detalles' : 'Ver detalles del tour' }}</span>
+                            <ChevronDown
+                              :size="15"
+                              :stroke-width="2"
+                              class="pkg-tour-chevron"
+                              :class="{ 'is-rotated': expandedTourIds[tourId] }"
+                              aria-hidden="true"
+                            />
+                          </span>
+                        </div>
+                      </div>
                     </div>
 
-                    <!-- Datos del Tour -->
-                    <div class="flex-grow-1">
-                      <div class="d-flex justify-content-between align-items-start mb-1">
-                        <span class="badge fw-bold px-2 py-0 small" style="font-size: 0.68rem; background-color: #E7DCC3; color: #0D5B57;">
-                          Tour #{{ idx + 1 }}
-                        </span>
-                        <span class="fw-bold small" style="color: #147E79;">
-                          Valor regular: {{ formatCurrency(getTourById(tourId)?.pricing.basePrice || 0) }}
-                        </span>
+                    <!-- Detalle expandible del tour -->
+                    <div
+                      v-if="expandedTourIds[tourId] && getTourById(tourId)"
+                      class="mt-3 pt-3 border-top"
+                      style="border-color: rgba(20, 126, 121, 0.16) !important;"
+                      @click.stop
+                    >
+                      <div class="row g-2 mb-3 small" style="color: #364B49;">
+                        <div v-if="getTourById(tourId)?.meetingPoint" class="col-12 col-sm-6">
+                          <strong class="d-block" style="color: #0D5B57; font-size: 0.76rem;">Punto de encuentro</strong>
+                          <span style="font-size: 0.8rem;">{{ getTourById(tourId)?.meetingPoint }}</span>
+                        </div>
+                        <div v-if="getTourById(tourId)?.languages?.length" class="col-12 col-sm-6">
+                          <strong class="d-block" style="color: #0D5B57; font-size: 0.76rem;">Idiomas</strong>
+                          <span style="font-size: 0.8rem;">{{ getTourById(tourId)?.languages.join(', ') }}</span>
+                        </div>
                       </div>
-                      <h5 class="h6 fw-bold mb-1" style="color: #232323 !important;">
-                        {{ getTourById(tourId)?.title || tourId }}
-                      </h5>
-                      <p class="small mb-2 pkg-tour-summary" style="font-size: 0.82rem; color: #4C4C4C !important;">
-                        {{ getTourById(tourId)?.summary || getTourById(tourId)?.description || 'Experiencia guiada con traslados y equipamiento.' }}
-                      </p>
 
-                      <!-- Tags del tour -->
-                      <div class="d-flex flex-wrap gap-2">
-                        <span v-if="getTourById(tourId)?.duration" class="badge bg-light text-dark border px-2 py-1" style="font-size: 0.68rem;">
-                          <i class="bi bi-clock me-1" style="color: #147E79;"></i>{{ getTourById(tourId)?.duration.value }} {{ getTourById(tourId)?.duration.unit === 'hours' ? 'horas' : 'días' }}
-                        </span>
-                        <span v-if="getTourById(tourId)?.difficulty" class="badge bg-light text-dark border px-2 py-1" style="font-size: 0.68rem;">
-                          <i class="bi bi-activity me-1" style="color: #147E79;"></i>Dificultad: {{ getTourById(tourId)?.difficulty }}
-                        </span>
+                      <div v-if="getTourById(tourId)?.included?.length" class="mb-3">
+                        <strong class="d-block mb-1" style="color: #0D5B57; font-size: 0.78rem;">Qué incluye</strong>
+                        <ul class="list-unstyled mb-0 row g-1">
+                          <li
+                            v-for="inc in getTourById(tourId)?.included.slice(0, 6)"
+                            :key="inc"
+                            class="col-12 col-sm-6 d-flex align-items-start gap-1 small"
+                            style="font-size: 0.78rem; color: #2D3D3B;"
+                          >
+                            <Check :size="13" :stroke-width="2.2" class="flex-shrink-0 mt-1 text-brand-teal" aria-hidden="true" />
+                            <span>{{ inc }}</span>
+                          </li>
+                        </ul>
+                      </div>
+
+                      <div v-if="getTourById(tourId)?.itinerary?.length" class="mb-3">
+                        <strong class="d-block mb-1" style="color: #0D5B57; font-size: 0.78rem;">Itinerario</strong>
+                        <ul class="list-unstyled mb-0 d-flex flex-column gap-1">
+                          <li
+                            v-for="step in getTourById(tourId)?.itinerary.slice(0, 5)"
+                            :key="`${step.dayOrTime}-${step.title}`"
+                            class="small"
+                            style="font-size: 0.78rem; color: #2D3D3B;"
+                          >
+                            <span class="fw-semibold" style="color: #147E79;">{{ step.dayOrTime }}</span>
+                            <span class="mx-1">·</span>
+                            <span>{{ step.title }}</span>
+                          </li>
+                        </ul>
+                      </div>
+
+                      <div class="d-flex justify-content-end">
+                        <router-link
+                          :to="`/experiencias/${getTourById(tourId)!.slug}`"
+                          class="pkg-text-link d-inline-flex align-items-center gap-1 text-decoration-none"
+                          style="font-size: 0.8rem;"
+                          @click="closePackageModal"
+                        >
+                          <span>Ver ficha completa del tour</span>
+                          <ArrowRight :size="14" :stroke-width="1.8" aria-hidden="true" />
+                        </router-link>
                       </div>
                     </div>
                   </div>
@@ -585,48 +682,42 @@ const goToWhatsApp = () => {
                     </div>
                   </div>
                 </div>
-
               </div>
 
-              <!-- COLUMNA DERECHA: SIDEBAR DE RESERVA DIRECTA -->
-              <div class="custom-modal-sidebar p-4 p-md-5" style="background-color: #147E79 !important; color: #FFFFFF !important;">
-                
+              <!-- COLUMNA INFERIOR: SIDEBAR DE RESERVA DIRECTA -->
+              <div class="custom-modal-sidebar p-4 p-md-5" style="background-color: #0D5B57 !important; color: #FFFFFF !important;">
                 <div>
-                  <span class="badge fw-bold px-3 py-1 mb-2 text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.1em; background-color: #E7DCC3; color: #0D5B57;">
+                  <span class="badge fw-bold px-3 py-1 mb-2 text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.1em; background-color: #CFE6E3; color: #0D5B57;">
                     Reserva de Paquete
                   </span>
-                  <h3 class="font-brush fw-bold display-6 mb-3 text-white" style="font-family: 'Caveat', cursive !important; color: #FFFFFF !important;">Configura tu Viaje</h3>
+                  <h3 class="font-serif fw-bold display-6 mb-3 text-white" style="color: #FFFFFF !important;">Configura tu Viaje</h3>
 
-                  <!-- CONTROLES Y PRECIO EN FILA RESPONSIVA -->
                   <div class="row g-3 g-md-4 mb-4 align-items-stretch">
-                    <!-- Columna Izquierda: Fecha y Pasajeros -->
                     <div class="col-md-6 d-flex flex-column gap-3">
-                      <!-- Selector de Fecha inicial -->
-                      <div class="p-3 rounded-4" style="background-color: #0A4744; border: 1px solid rgba(231, 220, 195, 0.35);">
+                      <div class="p-3 rounded-4" style="background-color: #1E4B48; border: 1px solid rgba(207, 230, 227, 0.3);">
                         <label class="form-label small fw-bold text-white mb-1 d-flex align-items-center" style="color: #FFFFFF !important;">
-                          <i class="bi bi-calendar-event me-2" style="color: #E7DCC3;"></i>Fecha Estimada de Inicio
+                          <i class="bi bi-calendar-event me-2" style="color: #CFE6E3;"></i>Fecha Estimada de Inicio
                         </label>
-                        <input 
-                          v-model="modalDate" 
-                          type="date" 
-                          :min="todayDate" 
-                          class="form-control text-white fw-bold" 
-                          style="background-color: #073330; border-color: rgba(231, 220, 195, 0.4); color: #FFFFFF !important;"
+                        <input
+                          v-model="modalDate"
+                          type="date"
+                          :min="todayDate"
+                          class="form-control text-white fw-bold"
+                          style="background-color: #1B4441; border-color: rgba(207, 230, 227, 0.4); color: #FFFFFF !important;"
                           required
                         >
-                        <span class="small opacity-75 d-block mt-2" style="font-size: 0.72rem; color: #E7DCC3 !important;">* La fecha de cada excursión la coordinamos según el clima.</span>
+                        <span class="small opacity-75 d-block mt-2" style="font-size: 0.72rem; color: #CFE6E3 !important;">* La fecha de cada excursión la coordinamos según el clima.</span>
                       </div>
 
-                      <!-- Selector de Pasajeros (+ / -) -->
-                      <div class="p-3 rounded-4" style="background-color: #0A4744; border: 1px solid rgba(231, 220, 195, 0.35);">
+                      <div class="p-3 rounded-4" style="background-color: #1E4B48; border: 1px solid rgba(207, 230, 227, 0.3);">
                         <label class="form-label small fw-bold text-white mb-2 d-flex justify-content-between align-items-center" style="color: #FFFFFF !important;">
-                          <span><i class="bi bi-people-fill me-2" style="color: #E7DCC3;"></i>Número de Pasajeros</span>
-                          <span class="badge fw-bold" style="background-color: #E7DCC3; color: #0D5B57;">{{ modalPax }} {{ modalPax === 1 ? 'persona' : 'personas' }}</span>
+                          <span><i class="bi bi-people-fill me-2" style="color: #CFE6E3;"></i>Número de Pasajeros</span>
+                          <span class="badge fw-bold" style="background-color: #CFE6E3; color: #0D5B57;">{{ modalPax }} {{ modalPax === 1 ? 'persona' : 'personas' }}</span>
                         </label>
                         <div class="d-flex align-items-center justify-content-between gap-2">
-                          <button 
-                            type="button" 
-                            class="btn btn-outline-light rounded-circle fw-bold d-flex align-items-center justify-content-center shadow-sm" 
+                          <button
+                            type="button"
+                            class="btn btn-outline-light rounded-circle fw-bold d-flex align-items-center justify-content-center shadow-sm"
                             style="width: 44px; height: 44px;"
                             @click="decrementPax"
                             :disabled="modalPax <= 1"
@@ -638,9 +729,9 @@ const goToWhatsApp = () => {
                             <span class="fs-2 fw-bold text-white lh-1">{{ modalPax }}</span>
                             <span class="d-block small text-white text-opacity-75" style="font-size: 0.75rem;">{{ modalPax === 1 ? 'viajero' : 'viajeros' }}</span>
                           </div>
-                          <button 
-                            type="button" 
-                            class="btn btn-outline-light rounded-circle fw-bold d-flex align-items-center justify-content-center shadow-sm" 
+                          <button
+                            type="button"
+                            class="btn btn-outline-light rounded-circle fw-bold d-flex align-items-center justify-content-center shadow-sm"
                             style="width: 44px; height: 44px;"
                             @click="incrementPax"
                             aria-label="Aumentar pasajeros"
@@ -651,9 +742,8 @@ const goToWhatsApp = () => {
                       </div>
                     </div>
 
-                    <!-- Columna Derecha: Tarifa y Ahorros -->
                     <div class="col-md-6">
-                      <div class="price-box-card rounded-4 p-4 shadow-sm h-100 d-flex flex-column justify-content-between" style="background-color: #0D5B57; border: 1px solid rgba(231, 220, 195, 0.35);">
+                      <div class="price-box-card rounded-4 p-4 shadow-sm h-100 d-flex flex-column justify-content-between" style="background-color: #1E4B48; border: 1px solid rgba(207, 230, 227, 0.35);">
                         <div>
                           <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-25">
                             <span class="small text-white fw-semibold">Tarifa Combo por persona</span>
@@ -661,14 +751,14 @@ const goToWhatsApp = () => {
                           </div>
                           <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-25">
                             <span class="small text-white fw-semibold">Cantidad de viajeros</span>
-                            <span class="fw-bold" style="color: #E7DCC3;">× {{ modalPax }}</span>
+                            <span class="fw-bold" style="color: #CFE6E3;">× {{ modalPax }}</span>
                           </div>
                           <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-25">
                             <span class="small text-white opacity-75">Ahorro total combo</span>
-                            <span class="badge fw-bold" style="background-color: #E7DCC3; color: #0D5B57;">- {{ formatCurrency(totalSavingsCLP, 'CLP') }}</span>
+                            <span class="badge fw-bold" style="background-color: #CFE6E3; color: #0D5B57;">- {{ formatCurrency(totalSavingsCLP, 'CLP') }}</span>
                           </div>
                         </div>
-                        
+
                         <div class="d-flex justify-content-between align-items-end mt-3 pt-2 border-top border-white border-opacity-25">
                           <div>
                             <span class="d-block text-white small text-uppercase tracking-wide fw-bold" style="font-size: 0.72rem;">Total a Pagar</span>
@@ -676,7 +766,7 @@ const goToWhatsApp = () => {
                           </div>
                           <div class="text-end">
                             <span class="d-block small text-white fw-semibold" style="font-size: 0.78rem;">USD {{ formatCurrency(totalModalPriceUSD, 'USD') }}</span>
-                            <span class="d-block small fw-bold" style="font-size: 0.78rem; color: #E7DCC3;">BRL {{ formatCurrency(totalModalPriceBRL, 'BRL') }}</span>
+                            <span class="d-block small fw-bold" style="font-size: 0.78rem; color: #CFE6E3;">BRL {{ formatCurrency(totalModalPriceBRL, 'BRL') }}</span>
                           </div>
                         </div>
                       </div>
@@ -693,18 +783,21 @@ const goToWhatsApp = () => {
                     <span class="text-white">Pagar con</span>
                     <img src="/webpay-logo-transparent.png" alt="Webpay.cl Transbank" style="height: 28px; width: auto; object-fit: contain;" />
                   </button>
-                  <button class="btn btn-whatsapp-custom w-100 py-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm" @click="goToWhatsApp">
-                    <i class="bi bi-whatsapp fs-5"></i> Reservar vía Transferencia / WhatsApp
+                  <button
+                    class="btn btn-whatsapp-custom w-100 py-3 px-4 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm rounded-pill"
+                    style="background: linear-gradient(135deg, #178F89 0%, #0F736E 100%); border: 1px solid rgba(207, 230, 227, 0.5);"
+                    @click="goToWhatsApp"
+                  >
+                    <i class="bi bi-whatsapp fs-5" aria-hidden="true"></i>
+                    <span>Reservar vía Transferencia</span>
                   </button>
                   <div class="d-flex align-items-center justify-content-center gap-2 text-white small mt-1 fw-medium">
-                    <i class="bi bi-shield-lock-fill" style="color: #E7DCC3;"></i>
+                    <i class="bi bi-shield-lock-fill" style="color: #CFE6E3;"></i>
                     <span>Transacción protegida por cifrado SSL 256-bit</span>
                   </div>
                 </div>
-
               </div>
             </div>
-
           </div>
         </div>
       </Transition>
@@ -713,258 +806,266 @@ const goToWhatsApp = () => {
 </template>
 
 <style scoped lang="scss">
-@import '@/assets/styles/variables';
-
-.packages-3d-section {
-  background-color: transparent;
+.max-w-700 {
+  max-width: 700px;
 }
 
-// Marco 3D Verde Wamani
-.coverflow-3d-wrapper {
-  width: 100%;
-  min-height: 85vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 3rem 1.5rem 2rem 1.5rem;
-  border-radius: 28px;
-  overflow: hidden;
-  position: relative;
-  background: rgba($verde-wamani, 0.45);
-  backdrop-filter: blur(18px);
-  border: 1px solid rgba($beige-tierra, 0.3);
-  box-shadow: 0 25px 60px rgba(13, 91, 87, 0.45);
-  user-select: none;
-
-  @media (max-width: 768px) {
-    min-height: 75vh;
-    padding: 2rem 0.75rem 1.5rem 0.75rem;
-    border-radius: 20px;
-  }
-}
-
-.coverflow-header {
-  .coverflow-section-title {
-    font-size: clamp(2.2rem, 4vw, 3.8rem);
-    text-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
-    letter-spacing: 0.02em;
-    color: $blanco-andino !important;
-  }
-}
-
-// Fondo Dinámico Suave
-.coverflow-ambient-bg {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 1;
-  overflow: hidden;
-  pointer-events: none;
-
-  .ambient-img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    filter: blur(45px) brightness(0.4);
-    transform: scale(1.2);
-    transition: all 0.8s ease;
-  }
-
-  .ambient-overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: radial-gradient(circle at center, rgba($verde-wamani, 0.35) 0%, rgba($verde-wamani-dark, 0.9) 100%);
-  }
-}
-
-// Escenario 3D Central
-.coverflow-stage {
-  position: relative;
-  height: clamp(400px, 56vh, 540px);
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  perspective: 1400px;
-  perspective-origin: 50% 50%;
-  transform-style: preserve-3d;
-  z-index: 5;
-  margin: 1rem 0;
-
-  @media (max-width: 768px) {
-    height: 360px;
-    margin: 0.5rem 0;
-  }
-}
-
-// Tarjetas 3D
-.coverflow-card {
-  position: absolute;
-  width: clamp(230px, 25vw, 330px);
-  height: clamp(350px, 51vh, 490px);
-  border-radius: 20px;
-  overflow: hidden;
-  background-color: $verde-wamani-dark;
-  box-shadow: 0 25px 50px rgba(0, 0, 0, 0.5);
-  transform-origin: center center;
-  transition: transform 0.45s cubic-bezier(0.25, 1, 0.5, 1),
-              opacity 0.45s cubic-bezier(0.25, 1, 0.5, 1),
-              filter 0.45s cubic-bezier(0.25, 1, 0.5, 1),
-              box-shadow 0.45s ease;
-  will-change: transform, opacity;
-  touch-action: pan-y;
-
-  @media (max-width: 768px) {
-    width: clamp(200px, 60vw, 250px);
-    height: 340px;
-    border-radius: 16px;
-  }
-
-  .coverflow-card-img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    pointer-events: none;
-  }
-
-  // Gradiente y Textos Inferiores
-  .coverflow-info {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    padding: 3rem 1.75rem 1.75rem 1.75rem;
-    background: linear-gradient(
-      to top,
-      rgba($verde-wamani-dark, 0.98) 0%,
-      rgba($verde-wamani-dark, 0.8) 50%,
-      rgba($verde-wamani-dark, 0.2) 75%,
-      transparent 100%
-    );
-    z-index: 2;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-
-    @media (max-width: 768px) {
-      padding: 1.5rem 1rem 1rem 1rem;
-    }
-
-    .coverflow-title {
-      font-size: clamp(1.4rem, 2vw, 1.9rem);
-      line-height: 1.15;
-      color: $blanco-andino !important;
-      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
-      margin-bottom: 0.4rem;
-
-      @media (max-width: 768px) {
-        font-size: 1.3rem;
-        margin-bottom: 0.2rem;
-      }
-    }
-  }
-
-  .coverflow-glow-border {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    border: 1px solid rgba($beige-tierra, 0.3);
-    border-radius: inherit;
-    pointer-events: none;
-    transition: border-color 0.4s ease;
-  }
-
-  &:hover {
-    .coverflow-glow-border {
-      border-color: $beige-tierra;
-    }
-  }
-}
-
-// Botones de Navegación (< y >)
-.coverflow-nav-btn {
-  position: absolute;
-  top: 52%;
-  transform: translateY(-50%);
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  background: rgba($verde-wamani-dark, 0.85);
-  border: 1px solid rgba($beige-tierra, 0.5);
-  color: $blanco-andino;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.35rem;
-  z-index: 20;
+.cursor-pointer {
   cursor: pointer;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
-  transition: all 0.3s ease;
-  backdrop-filter: blur(10px);
+}
 
-  &.prev-btn {
-    left: 2rem;
-  }
+.package-editorial-card {
+  background-color: #FFFFFF;
+  border: 1px solid rgba(13, 91, 87, 0.14);
+  border-radius: 18px;
+  overflow: hidden;
+  color: inherit;
+  box-shadow: 0 10px 28px -16px rgba(9, 47, 45, 0.18);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 
-  &.next-btn {
-    right: 2rem;
+  .package-img {
+    display: block;
+    transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   &:hover {
-    background: $beige-tierra;
-    color: $gris-piedra;
-    border-color: $beige-tierra;
-    box-shadow: 0 0 20px rgba($beige-tierra, 0.7);
-    transform: translateY(-50%) scale(1.1);
+    transform: translateY(-4px);
+    border-color: rgba(13, 91, 87, 0.36);
+    box-shadow: 0 22px 44px -18px rgba(9, 47, 45, 0.24);
+
+    .package-img {
+      transform: scale(1.04);
+    }
+
+    .pkg-text-link {
+      color: #1D4B48;
+    }
+
+    .cta-arrow {
+      transform: translate(2px, -2px);
+    }
   }
 
-  @media (max-width: 768px) {
-    width: 40px;
-    height: 40px;
-    font-size: 1.1rem;
-
-    &.prev-btn { left: 0.5rem; }
-    &.next-btn { right: 0.5rem; }
+  @media (max-width: 767.98px) {
+    border-radius: 14px;
   }
 }
 
-// Puntos Indicadores
-.coverflow-indicators {
+.package-media {
   position: relative;
-  z-index: 10;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  flex-shrink: 0;
+  background-color: #DCECE9;
 
-  .coverflow-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 20px;
-    background: rgba(255, 255, 255, 0.3);
-    border: none;
-    padding: 0;
-    cursor: pointer;
-    transition: all 0.3s ease;
-
-    &.active {
-      width: 36px;
-      background: $beige-tierra;
-      box-shadow: 0 0 12px rgba($beige-tierra, 0.8);
-    }
-
-    &:hover:not(.active) {
-      background: rgba(255, 255, 255, 0.6);
+  &.package-media--split {
+    @media (min-width: 992px) {
+      width: 46%;
+      aspect-ratio: auto;
+      min-height: 320px;
     }
   }
 }
+
+.pkg-meta-line {
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #0D5B57;
+}
+
+.meta-dot {
+  color: rgba(13, 91, 87, 0.45);
+}
+
+.pkg-title {
+  font-family: var(--font-display);
+  font-size: 1.55rem;
+  font-weight: 600;
+  color: #0F1C1B;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+}
+
+.pkg-desc {
+  font-size: 0.9375rem;
+  color: #464B4A;
+  line-height: 1.62;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pkg-included-list {
+  border-top: 1px solid rgba(13, 91, 87, 0.12);
+}
+
+.pkg-included-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #0D5B57;
+}
+
+.pkg-included-item {
+  font-size: 0.82rem;
+  color: #364B49;
+}
+
+.text-brand-teal {
+  color: #147E79;
+}
+
+.pkg-footer-border {
+  margin-top: 1.15rem;
+  border-top: 1px solid rgba(13, 91, 87, 0.12);
+}
+
+.pkg-original-price {
+  font-size: 0.8125rem;
+  color: #555D5B;
+}
+
+.pkg-savings-text {
+  color: #0D5B57;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.pkg-bundle-price {
+  font-family: var(--font-sans);
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #1D4B48;
+  line-height: 1.1;
+}
+
+.pkg-per-pax {
+  font-size: 0.78rem;
+  color: #555D5B;
+  font-weight: 500;
+}
+
+.pkg-text-link {
+  color: #0D5B57;
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+  border-bottom: 1px solid rgba(13, 91, 87, 0.35);
+  padding-bottom: 2px;
+  white-space: nowrap;
+  transition: color 0.2s ease, border-color 0.2s ease;
+
+  .cta-arrow {
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
 .pkg-tour-summary {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.pkg-included-tour-card {
+  background: #F6FAF9;
+  border-color: rgba(20, 126, 121, 0.16) !important;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+
+  &:hover {
+    border-color: rgba(20, 126, 121, 0.36) !important;
+  }
+
+  &.is-expanded {
+    background: #FFFFFF;
+    border-color: rgba(20, 126, 121, 0.4) !important;
+    box-shadow: 0 10px 24px -14px rgba(8, 52, 50, 0.2);
+  }
+}
+
+.pkg-tour-chevron {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+
+  &.is-rotated {
+    transform: rotate(180deg);
+  }
+}
+
+.packages-carousel-track {
+  display: flex;
+  gap: 0.85rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  padding: 0.25rem 9% 0.75rem;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+
+  @media (min-width: 768px) {
+    gap: 1.25rem;
+    padding: 0.25rem 0.125rem 0.75rem;
+  }
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.packages-carousel-item {
+  flex: 0 0 82%;
+  scroll-snap-align: center;
+
+  @media (min-width: 576px) {
+    flex: 0 0 72%;
+  }
+
+  @media (min-width: 768px) {
+    flex: 0 0 calc(50% - 0.625rem);
+    scroll-snap-align: start;
+  }
+
+  @media (min-width: 992px) {
+    flex: 0 0 calc(33.3333% - 0.85rem);
+
+    &.packages-carousel-item--two {
+      flex: 0 0 calc(50% - 0.625rem);
+    }
+  }
+}
+
+.pkg-carousel-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 126, 121, 0.24);
+  background-color: #F6FAF9;
+  color: #0D5B57;
+  box-shadow: 0 6px 16px -8px rgba(8, 52, 50, 0.22);
+  transition: background-color 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+
+  &:hover {
+    background-color: #D5E8E5;
+    border-color: rgba(20, 126, 121, 0.45);
+  }
+
+  &:active {
+    transform: scale(0.94);
+  }
+}
+
+.pkg-carousel-dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background-color: rgba(20, 126, 121, 0.26);
+  transition: width 0.25s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s ease;
+
+  &.is-active {
+    width: 24px;
+    background-color: #147E79;
+  }
 }
 </style>

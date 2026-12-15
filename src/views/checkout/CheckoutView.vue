@@ -868,20 +868,20 @@ const printVoucher = () => {
 </script>
 
 <template>
-  <div class="checkout-page min-vh-100 py-5 font-sans" style="padding-top: 130px !important;">
+  <div class="checkout-page checkout-editorial-page min-vh-100 py-5 font-sans" style="padding-top: 130px !important;">
     <div class="container py-4">
       
       <!-- PANTALLA DE COMPRA EXITOSA (VOUCHER / COMPROBANTE OFICIAL) -->
       <div v-if="purchaseCompleted && completedBooking" class="row justify-content-center">
         <div class="col-12 col-lg-8">
-          <div class="voucher-card p-4 p-md-5 rounded-4 shadow-lg text-white" style="background: linear-gradient(145deg, #147E79 0%, #0D5B57 100%); border: 1px solid rgba(231, 220, 195, 0.45);">
+          <div class="voucher-card p-4 p-md-5 rounded-4 shadow-lg text-white" style="background: linear-gradient(145deg, #147E79 0%, #0D5B57 100%); border: 1px solid rgba(207, 230, 227, 0.45);">
             
             <!-- Encabezado del Voucher -->
             <div class="text-center mb-4 pb-4 border-bottom border-secondary border-opacity-25">
               <div class="d-inline-flex align-items-center justify-content-center rounded-circle p-3 mb-3 shadow" :class="completedBooking.status === 'confirmed' ? 'bg-success text-white' : 'bg-warning text-dark'" style="width: 70px; height: 70px;">
                 <i class="bi fs-1" :class="completedBooking.status === 'confirmed' ? 'bi-check-lg' : 'bi-hourglass-split'"></i>
               </div>
-              <h2 class="display-6 font-brush fw-bold text-white mb-1" style="font-family: 'Caveat', cursive !important;">
+              <h2 class="display-6 editorial-serif fw-bold text-white mb-1">
                 {{ completedBooking.status === 'confirmed' ? '¡Reserva Confirmada Exitosamente!' : '¡Reserva Generada con Éxito!' }}
               </h2>
               <p class="text-white opacity-85 mb-0">
@@ -890,7 +890,7 @@ const printVoucher = () => {
             </div>
 
             <!-- Resumen de Transacción / Voucher -->
-            <div class="p-4 rounded-4 mb-4" style="background-color: #0D5B57; border: 1px solid rgba(231, 220, 195, 0.3);">
+            <div class="p-4 rounded-4 mb-4" style="background-color: #0D5B57; border: 1px solid rgba(207, 230, 227, 0.3);">
               <div class="row g-3">
                 <div class="col-sm-6">
                   <span class="small text-white opacity-75 d-block">Número de Orden (Buy Order)</span>
@@ -955,7 +955,7 @@ const printVoucher = () => {
 
                     <!-- Token de Transacción Transbank (Para Validación Técnica / Comprobante) -->
                     <div v-if="completedBooking.transbankToken || lastTransbankToken" class="col-12 border-top border-secondary border-opacity-25 pt-3 mt-2">
-                      <div class="p-3 rounded-3 d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2" style="background: rgba(231, 220, 195, 0.15); border: 1px dashed #E7DCC3;">
+                      <div class="p-3 rounded-3 d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2" style="background: rgba(207, 230, 227, 0.15); border: 1px dashed #CFE6E3;">
                         <div class="overflow-hidden">
                           <span class="badge bg-accent text-dark-mountain fw-bold mb-1" style="font-size: 0.68rem;">TOKEN WEBPAY (token_ws)</span>
                           <div class="font-monospace small text-white text-truncate" style="font-size: 0.78rem;">
@@ -1015,7 +1015,7 @@ const printVoucher = () => {
             </div>
 
             <!-- Datos Bancarios Dinámicos en caso de Transferencia -->
-            <div v-if="completedBooking.paymentMethod === 'transfer'" class="p-4 rounded-4 mb-4" style="background-color: #0D5B57; border: 1px dashed rgba(231, 220, 195, 0.5);">
+            <div v-if="completedBooking.paymentMethod === 'transfer'" class="p-4 rounded-4 mb-4" style="background-color: #0D5B57; border: 1px dashed rgba(207, 230, 227, 0.5);">
               <h4 class="h6 text-accent fw-bold text-uppercase mb-3"><i class="bi bi-bank2 me-2"></i>Datos para Transferencia Bancaria</h4>
               <ul class="list-unstyled mb-0 small text-white lh-lg">
                 <li><strong>Banco:</strong> {{ contentStore.content.gateway.bankTransfer.bankName || 'Banco Santander Chile' }}</li>
@@ -1077,7 +1077,7 @@ const printVoucher = () => {
             </div>
 
             <!-- Token de Transacción para Formulario de Validación de Transbank -->
-            <div v-if="rejectedDetails.token" class="p-3 rounded-3 mb-4 d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2" style="background: rgba(231, 220, 195, 0.15); border: 1px dashed #E7DCC3;">
+            <div v-if="rejectedDetails.token" class="p-3 rounded-3 mb-4 d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2" style="background: rgba(207, 230, 227, 0.15); border: 1px dashed #CFE6E3;">
               <div class="overflow-hidden">
                 <span class="badge bg-accent text-dark-mountain fw-bold mb-1" style="font-size: 0.68rem;">
                   TOKEN TRANSBANK ({{ rejectedDetails.status === 'ABORTED' ? 'TBK_TOKEN - Cancelada' : 'token_ws - Rechazada' }})
@@ -1104,13 +1104,13 @@ const printVoucher = () => {
         </div>
       </div>
 
-      <!-- ESTADO INVÁLIDO / SIN ÍTEMS --><div v-else-if="isInvalidCheckoutItem" class="row justify-content-center py-5"><div class="col-12 col-md-7 text-center"><div class="p-5 rounded-4 shadow-lg text-white" style="background-color: #0D5B57; border: 1px solid rgba(231, 220, 195, 0.35);"><i class="bi fs-1 text-accent d-block mb-3" :class="isPausedCheckoutItem ? 'bi-pause-circle-fill' : 'bi-bag-x'"></i><h1 class="h3 fw-bold mb-2">{{ isPausedCheckoutItem ? 'Experiencia fuera de temporada' : 'No hay experiencias seleccionadas' }}</h1><p class="text-white opacity-75 mb-4">{{ isPausedCheckoutItem ? 'Este tour fue pausado temporalmente y no admite nuevas reservas en línea. Explora otras salidas disponibles.' : 'Selecciona un tour, paquete o agrega experiencias a tu carrito para continuar con la reserva.' }}</p><router-link to="/experiencias" class="btn btn-accent px-4 py-3 fw-bold rounded-pill">Explorar Experiencias</router-link></div></div></div><!-- FORMULARIO PRINCIPAL DE CHECKOUT -->
+      <!-- ESTADO INVÁLIDO / SIN ÍTEMS --><div v-else-if="isInvalidCheckoutItem" class="row justify-content-center py-5"><div class="col-12 col-md-7 text-center"><div class="p-5 rounded-4 shadow-lg text-white" style="background-color: #0D5B57; border: 1px solid rgba(207, 230, 227, 0.35);"><i class="bi fs-1 text-accent d-block mb-3" :class="isPausedCheckoutItem ? 'bi-pause-circle-fill' : 'bi-bag-x'"></i><h1 class="h3 fw-bold mb-2">{{ isPausedCheckoutItem ? 'Experiencia fuera de temporada' : 'No hay experiencias seleccionadas' }}</h1><p class="text-white opacity-75 mb-4">{{ isPausedCheckoutItem ? 'Este tour fue pausado temporalmente y no admite nuevas reservas en línea. Explora otras salidas disponibles.' : 'Selecciona un tour, paquete o agrega experiencias a tu carrito para continuar con la reserva.' }}</p><router-link to="/experiencias" class="btn btn-accent px-4 py-3 fw-bold rounded-pill">Explorar Experiencias</router-link></div></div></div><!-- FORMULARIO PRINCIPAL DE CHECKOUT -->
       <div v-else class="row g-4">
         
         <!-- ENCABEZADO -->
         <div class="col-12 text-center mb-2">
-          <h1 class="display-4 fw-bold text-white font-brush mb-1" style="font-family: 'Caveat', cursive !important;">Finalizar Reserva</h1>
-          <p class="text-white opacity-75">Estás a un solo paso de asegurar tus cupos para esta gran aventura desde Santiago hacia los paisajes de Chile Central.</p>
+          <h1 class="display-4 fw-semibold editorial-serif mb-2" style="color: #1C1C1E;">Finalizar reserva</h1>
+          <p class="mb-0" style="color: #4C4C4C; max-width: 620px; margin: 0 auto;">Estás a un solo paso de asegurar tus cupos para esta aventura desde Santiago hacia los paisajes de Chile Central.</p>
         </div>
 
         <!-- ALERTA INLINE DE VALIDACIÓN / PAGO -->
@@ -1126,39 +1126,39 @@ const printVoucher = () => {
 
         <!-- STEPPER VISUAL EN 2 PASOS (CRO) -->
         <div class="col-12 mb-2">
-          <div class="checkout-stepper-container p-3 rounded-4 shadow-sm" style="background-color: #0D5B57; border: 1px solid rgba(231, 220, 195, 0.35);">
+          <div class="checkout-stepper-container checkout-stepper-editorial p-3 rounded-4 shadow-sm">
             <div class="d-flex align-items-center justify-content-center gap-3 gap-md-5">
               <!-- Paso 1 Tab -->
               <div 
-                class="step-badge-item d-flex align-items-center gap-2 cursor-pointer transition-all"
-                :class="{ 'text-accent': currentStep === 1, 'text-white opacity-85': currentStep !== 1 }"
+                class="step-badge-item d-flex align-items-center gap-2 cursor-pointer"
+                :class="currentStep === 1 ? 'text-accent' : 'text-ink-muted'"
                 @click="goToStep1"
               >
                 <div 
-                  class="rounded-circle d-flex align-items-center justify-content-center fw-bold font-monospace shadow-sm"
-                  :style="currentStep === 1 ? 'width: 32px; height: 32px; background-color: #E7DCC3; color: #4C4C4C;' : 'width: 32px; height: 32px; background-color: rgba(231,220,195,0.25); color: #E7DCC3;'"
+                  class="rounded-circle d-flex align-items-center justify-content-center fw-bold tabular-nums shadow-sm"
+                  :style="currentStep === 1 ? 'width: 32px; height: 32px; background-color: #0D5B57; color: #FFFFFF;' : 'width: 32px; height: 32px; background-color: #CFE6E3; color: #0D5B57;'"
                 >
                   <i v-if="currentStep === 2" class="bi bi-check-lg fs-5"></i>
                   <span v-else>1</span>
                 </div>
-                <span class="fw-bold small text-uppercase" style="letter-spacing: 0.05em; font-size: 0.78rem;">1. Nómina de Pasajeros</span>
+                <span class="fw-semibold" style="font-size: 0.875rem; color: #0D5B57;">Nómina de pasajeros</span>
               </div>
 
               <!-- Separador -->
-              <div class="step-line-divider" style="width: 50px; height: 2px; background-color: rgba(231, 220, 195, 0.4);"></div>
+              <div class="step-line-divider" style="width: 50px; height: 2px; background-color: #C8DDD9;"></div>
 
               <!-- Paso 2 Tab -->
               <div 
-                class="step-badge-item d-flex align-items-center gap-2 transition-all"
-                :class="{ 'text-accent': currentStep === 2, 'text-white opacity-60': currentStep !== 2 }"
+                class="step-badge-item d-flex align-items-center gap-2"
+                :class="currentStep === 2 ? 'text-accent' : 'text-ink-muted'"
               >
                 <div 
-                  class="rounded-circle d-flex align-items-center justify-content-center fw-bold font-monospace shadow-sm"
-                  :style="currentStep === 2 ? 'width: 32px; height: 32px; background-color: #E7DCC3; color: #4C4C4C;' : 'width: 32px; height: 32px; background-color: rgba(255,255,255,0.15); color: #fff;'"
+                  class="rounded-circle d-flex align-items-center justify-content-center fw-bold tabular-nums"
+                  :style="currentStep === 2 ? 'width: 32px; height: 32px; background-color: #0D5B57; color: #FFFFFF;' : 'width: 32px; height: 32px; background-color: #F1F7F6; color: #4C4C4C; border: 1px solid #C8DDD9;'"
                 >
                   <span>2</span>
                 </div>
-                <span class="fw-bold small text-uppercase" style="letter-spacing: 0.05em; font-size: 0.78rem;">2. Seguridad & Pago</span>
+                <span class="fw-semibold" style="font-size: 0.875rem;" :style="{ color: currentStep === 2 ? '#0D5B57' : '#4C4C4C' }">Seguridad y pago</span>
               </div>
             </div>
           </div>
@@ -1166,14 +1166,14 @@ const printVoucher = () => {
 
         <!-- RESUMEN COMPACTO MÓVIL (d-lg-none) -->
         <div class="col-12 d-lg-none mb-2">
-          <div class="p-3 rounded-4 shadow-sm text-white" style="background-color: #0D5B57; border: 1px solid rgba(231, 220, 195, 0.35);">
+          <div class="p-3 rounded-4 shadow-sm text-white" style="background-color: #0D5B57; border: 1px solid rgba(207, 230, 227, 0.35);">
             <div class="d-flex align-items-center gap-3">
-              <img :src="experience?.coverImage.url" alt="Tour" class="rounded-3 object-fit-cover shadow-sm flex-shrink-0" style="width: 65px; height: 65px; border: 1px solid rgba(231, 220, 195, 0.3);">
+              <img v-if="experience?.coverImage?.url" :src="experience.coverImage.url" alt="Tour" class="rounded-3 object-fit-cover shadow-sm flex-shrink-0" style="width: 65px; height: 65px; border: 1px solid rgba(207, 230, 227, 0.3);">
               <div class="flex-grow-1">
                 <h4 class="h6 fw-bold text-white mb-1" style="font-size: 0.95rem;">{{ resolvedExperienceTitle }}</h4>
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-1">
                   <span class="small text-white opacity-85" style="font-size: 0.78rem;"><i class="bi bi-calendar3 me-1 text-accent"></i>{{ travelDate }} • {{ effectivePaxCount }} {{ effectivePaxCount === 1 ? 'viajero' : 'viajeros' }}</span>
-                  <strong class="text-accent fs-6 font-monospace">{{ formatPrice(totalPrice) }}</strong>
+                  <strong class="text-accent fs-6 tabular-nums">{{ formatPrice(totalPrice) }}</strong>
                 </div>
               </div>
             </div>
@@ -1185,7 +1185,7 @@ const printVoucher = () => {
           <form @submit.prevent="handleInitiatePayment" novalidate class="d-flex flex-column gap-4">
             
             <!-- PASO 1: DATOS DE LOS PASAJEROS -->
-            <div v-show="currentStep === 1" class="checkout-card p-4 p-md-5 rounded-4 shadow-sm text-white" style="background: linear-gradient(145deg, #147E79 0%, #0D5B57 100%); border: 1px solid rgba(231, 220, 195, 0.35);">
+            <div v-show="currentStep === 1" class="checkout-card checkout-editorial-card p-4 p-md-5 rounded-4">
               <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
                 <h3 class="h5 fw-bold text-accent mb-0 d-flex align-items-center gap-2">
                   <i class="bi bi-person-circle fs-4"></i> 1. Pasajero Titular (Responsable de la Reserva)
@@ -1300,7 +1300,7 @@ const printVoucher = () => {
                       v-for="(comp, idx) in accompanyingPassengers" 
                       :key="idx" 
                       class="p-3 p-md-4 rounded-4" 
-                      style="background-color: #0D5B57; border: 1px solid rgba(231, 220, 195, 0.35);"
+                      style="background-color: #0D5B57; border: 1px solid rgba(207, 230, 227, 0.35);"
                     >
                       <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom border-secondary border-opacity-25 flex-wrap gap-2">
                         <div class="d-flex align-items-center gap-2">
@@ -1355,32 +1355,32 @@ const printVoucher = () => {
                         </div>
 
                         <div class="col-sm-4">
-                          <label class="form-label small fw-bold text-white mb-1">Edad *</label>
+                          <label class="form-label small fw-bold mb-1">Edad *</label>
                           <input 
                             v-model.number="comp.age" 
                             type="number" 
                             min="1" 
                             max="110" 
-                            class="form-control admin-input text-dark fw-medium" 
+                            class="form-control checkout-input text-dark fw-medium" 
                             placeholder="Ej: 28"
                           >
                         </div>
                         <div class="col-sm-8">
-                          <label class="form-label small fw-bold text-white mb-1">Teléfono Móvil (Opcional)</label>
+                          <label class="form-label small fw-bold mb-1">Teléfono Móvil (Opcional)</label>
                           <input 
                             v-model="comp.phone" 
                             type="tel" 
-                            class="form-control admin-input text-dark fw-medium" 
+                            class="form-control checkout-input text-dark fw-medium" 
                             placeholder="+56 9 8765 4321 (o mismo del titular)"
                           >
                         </div>
 
                         <div class="col-12">
-                          <label class="form-label small fw-bold text-white mb-1">Ficha Médica / Alergias Relevantes (Opcional)</label>
+                          <label class="form-label small fw-bold mb-1">Ficha Médica / Alergias Relevantes (Opcional)</label>
                           <input 
                             v-model="comp.medicalConditions" 
                             type="text" 
-                            class="form-control admin-input text-dark fw-medium" 
+                            class="form-control checkout-input text-dark fw-medium" 
                             placeholder="Alergias severas, medicación o 'Ninguna'"
                           >
                         </div>
@@ -1390,17 +1390,17 @@ const printVoucher = () => {
                 </div>
 
                 <div class="col-12">
-                  <label class="form-label small fw-bold text-white">Observaciones / Requerimientos Especiales (Opcional)</label>
-                  <textarea v-model="notes" class="form-control admin-input text-dark fw-medium" rows="2" placeholder="Talla de calzado para trekking, nivel de experiencia previa, preferencias particulares..."></textarea>
+                  <label class="form-label small fw-bold">Observaciones / Requerimientos Especiales (Opcional)</label>
+                  <textarea v-model="notes" class="form-control checkout-input text-dark fw-medium" rows="2" placeholder="Talla de calzado para trekking, nivel de experiencia previa, preferencias particulares..."></textarea>
                 </div>
 
                 <!-- Botón de Transición a Paso 2 -->
-                <div class="col-12 mt-4 pt-3 border-top border-secondary border-opacity-25">
-                  <button type="button" class="btn btn-accent w-100 py-3 fw-bold fs-5 text-dark-mountain shadow-lg d-flex align-items-center justify-content-center gap-2" @click="goToStep2">
+                <div class="col-12 mt-4 pt-3 border-top" style="border-color: #C8DDD9 !important;">
+                  <button type="button" class="btn btn-teal-editorial w-100 py-3 fw-semibold fs-5 d-flex align-items-center justify-content-center gap-2" @click="goToStep2">
                     <span>Continuar a Seguridad y Pago (Paso 2)</span>
                     <i class="bi bi-arrow-right-circle-fill fs-5"></i>
                   </button>
-                  <p class="small text-white opacity-75 text-center mt-2 mb-0" style="font-size: 0.78rem;">
+                  <p class="small text-center mt-2 mb-0" style="font-size: 0.8rem; color: #6B6B6B;">
                     Tus cupos quedan precargados temporalmente para evitar que se agoten.
                   </p>
                 </div>
@@ -1412,52 +1412,52 @@ const printVoucher = () => {
               
               <!-- Botón Volver a Paso 1 -->
               <div class="d-flex justify-content-between align-items-center">
-                <button type="button" class="btn btn-outline-light btn-sm d-inline-flex align-items-center gap-2" @click="goToStep1">
+                <button type="button" class="btn btn-outline-teal-editorial btn-sm d-inline-flex align-items-center gap-2 rounded-pill px-3 py-2" @click="goToStep1">
                   <i class="bi bi-arrow-left"></i> Modificar datos del pasajero
                 </button>
-                <span class="badge bg-dark text-accent border border-secondary border-opacity-25 small">Paso 2 de 2</span>
+                <span class="badge rounded-pill px-3 py-2 fw-semibold" style="background-color: #F1F7F6; color: #0D5B57; border: 1px solid #C8DDD9;">Paso 2 de 2</span>
               </div>
 
               <!-- 2. CONTACTO DE EMERGENCIA -->
-              <div class="checkout-card p-4 p-md-5 rounded-4 shadow-sm text-white" style="background: linear-gradient(145deg, #147E79 0%, #0D5B57 100%); border: 1px solid rgba(231, 220, 195, 0.35);">
-                <h3 class="h5 fw-bold text-accent mb-2 d-flex align-items-center gap-2">
-                  <i class="bi bi-telephone-plus-fill fs-4"></i> 2. Contacto de Emergencia
+              <div class="checkout-card checkout-editorial-card p-4 p-md-5 rounded-4">
+                <h3 class="h5 fw-bold editorial-serif mb-2 d-flex align-items-center gap-2" style="color: #0D5B57;">
+                  <i class="bi bi-telephone-plus-fill fs-5"></i> 2. Contacto de Emergencia
                 </h3>
-                <p class="small text-white opacity-85 mb-4" style="font-size: 0.85rem;">
+                <p class="small mb-4" style="font-size: 0.85rem; color: #4C4C4C;">
                   Datos de contacto en caso de emergencia durante la excursión.
                 </p>
                 
                 <div class="row g-3">
                   <div class="col-md-6">
-                    <label class="form-label small fw-bold text-white">Nombre de Contacto de Emergencia</label>
-                    <input v-model="emergencyName" type="text" class="form-control admin-input text-dark fw-medium" placeholder="Ej: María Pérez">
+                    <label class="form-label small fw-bold">Nombre de Contacto de Emergencia</label>
+                    <input v-model="emergencyName" type="text" class="form-control checkout-input text-dark fw-medium" placeholder="Ej: María Pérez">
                   </div>
                   <div class="col-md-6">
-                    <label class="form-label small fw-bold text-white">Teléfono de Contacto de Emergencia</label>
-                    <input v-model="emergencyPhone" type="tel" class="form-control admin-input text-dark fw-medium" placeholder="+56 9 8765 4321">
+                    <label class="form-label small fw-bold">Teléfono de Contacto de Emergencia</label>
+                    <input v-model="emergencyPhone" type="tel" class="form-control checkout-input text-dark fw-medium" placeholder="+56 9 8765 4321">
                   </div>
                 </div>
               </div>
 
               <!-- 3. DOCUMENTO TRIBUTARIO ELECTRÓNICO (SII) -->
-              <div class="checkout-card p-4 p-md-5 rounded-4 shadow-sm text-white" style="background: linear-gradient(145deg, #147E79 0%, #0D5B57 100%); border: 1px solid rgba(231, 220, 195, 0.35);">
+              <div class="checkout-card checkout-editorial-card p-4 p-md-5 rounded-4">
                 <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
-                  <h3 class="h5 fw-bold text-accent mb-0 d-flex align-items-center gap-2">
-                    <i class="bi bi-receipt-cutoff fs-4"></i> 3. Documento Tributario (Servicio de Impuestos Internos)
+                  <h3 class="h5 fw-bold editorial-serif mb-0 d-flex align-items-center gap-2" style="color: #0D5B57;">
+                    <i class="bi bi-receipt-cutoff fs-5"></i> 3. Documento Tributario (SII)
                   </h3>
                   <div class="btn-group btn-group-sm">
                     <button 
                       type="button" 
-                      class="btn py-1 px-3" 
-                      :class="invoiceType === 'boleta' ? 'btn-accent fw-bold' : 'btn-outline-light'" 
+                      class="btn py-2 px-3" 
+                      :class="invoiceType === 'boleta' ? 'btn-teal-editorial fw-semibold' : 'btn-outline-teal-editorial'" 
                       @click="invoiceType = 'boleta'"
                     >
                       Boleta Electrónica
                     </button>
                     <button 
                       type="button" 
-                      class="btn py-1 px-3" 
-                      :class="invoiceType === 'factura' ? 'btn-accent fw-bold' : 'btn-outline-light'" 
+                      class="btn py-2 px-3" 
+                      :class="invoiceType === 'factura' ? 'btn-teal-editorial fw-semibold' : 'btn-outline-teal-editorial'" 
                       @click="invoiceType = 'factura'"
                     >
                       Factura Electrónica
@@ -1465,22 +1465,22 @@ const printVoucher = () => {
                   </div>
                 </div>
 
-                <div v-if="invoiceType === 'boleta'" class="p-3 rounded-3 small text-white opacity-90" style="background-color: #0D5B57; border: 1px solid rgba(231, 220, 195, 0.25);">
-                  <i class="bi bi-info-circle text-accent me-1"></i> Se emitirá Boleta Electrónica a nombre del pasajero titular y será despachada a tu correo electrónico registrado.
+                <div v-if="invoiceType === 'boleta'" class="p-3 rounded-3 small" style="background-color: #F6FAF9; border: 1px solid #C8DDD9; color: #4C4C4C;">
+                  <i class="bi bi-info-circle me-1" style="color: #0D5B57;"></i> Se emitirá Boleta Electrónica a nombre del pasajero titular y será despachada a tu correo electrónico registrado.
                 </div>
 
                 <div v-else class="row g-3">
                   <div class="col-md-6">
-                    <label class="form-label small fw-bold text-white">Razón Social de la Empresa *</label>
-                    <input v-model="billingBusinessName" type="text" class="form-control admin-input text-dark fw-medium" placeholder="Ej: Servicios Profesionales SpA" required>
+                    <label class="form-label small fw-bold">Razón Social de la Empresa *</label>
+                    <input v-model="billingBusinessName" type="text" class="form-control checkout-input text-dark fw-medium" placeholder="Ej: Servicios Profesionales SpA" required>
                   </div>
                   <div class="col-md-6">
-                    <label class="form-label small fw-bold text-white">RUT de la Empresa *</label>
+                    <label class="form-label small fw-bold">RUT de la Empresa *</label>
                     <input 
                       v-model="billingRut" 
                       @input="handleBillingRutInput" 
                       type="text" 
-                      class="form-control admin-input text-dark fw-medium" 
+                      class="form-control checkout-input text-dark fw-medium" 
                       :class="{ 'is-invalid': billingRutError }" 
                       placeholder="76.123.456-7" 
                       required
@@ -1488,75 +1488,75 @@ const printVoucher = () => {
                     <div v-if="billingRutError" class="small text-danger mt-1">RUT de empresa inválido.</div>
                   </div>
                   <div class="col-md-6">
-                    <label class="form-label small fw-bold text-white">Giro Comercial *</label>
-                    <input v-model="billingActivity" type="text" class="form-control admin-input text-dark fw-medium" placeholder="Ej: Actividades de Consultoría" required>
+                    <label class="form-label small fw-bold">Giro Comercial *</label>
+                    <input v-model="billingActivity" type="text" class="form-control checkout-input text-dark fw-medium" placeholder="Ej: Actividades de Consultoría" required>
                   </div>
                   <div class="col-md-6">
-                    <label class="form-label small fw-bold text-white">Dirección Tributaria / Comuna *</label>
-                    <input v-model="billingAddress" type="text" class="form-control admin-input text-dark fw-medium" placeholder="Ej: Av. Apoquindo 1234, Las Condes" required>
+                    <label class="form-label small fw-bold">Dirección Tributaria / Comuna *</label>
+                    <input v-model="billingAddress" type="text" class="form-control checkout-input text-dark fw-medium" placeholder="Ej: Av. Apoquindo 1234, Las Condes" required>
                   </div>
                 </div>
               </div>
 
               <!-- 4. MÉTODO DE PAGO Y PASARELAS -->
-              <div class="checkout-card p-4 p-md-5 rounded-4 shadow-sm text-white" style="background: linear-gradient(145deg, #147E79 0%, #0D5B57 100%); border: 1px solid rgba(231, 220, 195, 0.35);">
-                <h3 class="h5 fw-bold text-accent mb-4 d-flex align-items-center gap-2">
-                  <i class="bi bi-wallet2 fs-4"></i> 4. Selecciona tu Método de Pago
+              <div class="checkout-card checkout-editorial-card p-4 p-md-5 rounded-4">
+                <h3 class="h5 fw-bold editorial-serif mb-4 d-flex align-items-center gap-2" style="color: #0D5B57;">
+                  <i class="bi bi-wallet2 fs-5"></i> 4. Selecciona tu Método de Pago
                 </h3>
 
                 <div class="row g-3">
                   <!-- Opción A: Webpay Plus Transbank -->
                   <div class="col-12">
-                    <label class="payment-method-card d-flex align-items-center justify-content-between p-3 p-md-4 rounded-4 cursor-pointer" :class="{ selected: paymentMethod === 'webpay' }">
+                    <label class="payment-method-card payment-method-editorial d-flex align-items-center justify-content-between p-3 p-md-4 rounded-4 cursor-pointer" :class="{ selected: paymentMethod === 'webpay' }">
                       <div class="d-flex align-items-center gap-3">
-                        <input type="radio" v-model="paymentMethod" value="webpay" name="payment" class="form-check-input mt-0" style="width: 22px; height: 22px;">
+                        <input type="radio" v-model="paymentMethod" value="webpay" name="payment" class="form-check-input mt-0" style="width: 20px; height: 20px;">
                         <div>
-                          <strong class="d-block text-white fs-6 mb-1">Transbank Webpay Plus (Pago Seguro Online)</strong>
-                          <span class="small text-white opacity-85">Tarjetas de Crédito, Débito Redcompra y Prepago. Confirmación instantánea con token bancario seguro.</span>
+                          <strong class="d-block fs-6 mb-1" style="color: #1C1C1E;">Transbank Webpay Plus (Pago Seguro Online)</strong>
+                          <span class="small" style="color: #4C4C4C;">Tarjetas de Crédito, Débito Redcompra y Prepago. Confirmación instantánea con token bancario seguro.</span>
                         </div>
                       </div>
                       <div class="d-none d-sm-flex align-items-center ps-3 flex-shrink-0">
-                        <img src="/webpay-plus-transbank.png" alt="Webpay Plus Transbank" style="height: 52px; width: auto; object-fit: contain; background: #FFFFFF; padding: 2px 5px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);" />
+                        <img src="/webpay-plus-transbank.png" alt="Webpay Plus Transbank" style="height: 48px; width: auto; object-fit: contain; background: #FFFFFF; padding: 3px 6px; border-radius: 8px; border: 1px solid #C8DDD9;" />
                       </div>
                     </label>
                   </div>
 
                   <!-- Opción B: Transferencia Bancaria Directa -->
                   <div class="col-12">
-                    <label class="payment-method-card d-flex align-items-center justify-content-between p-3 p-md-4 rounded-4 cursor-pointer" :class="{ selected: paymentMethod === 'transfer' }">
+                    <label class="payment-method-card payment-method-editorial d-flex align-items-center justify-content-between p-3 p-md-4 rounded-4 cursor-pointer" :class="{ selected: paymentMethod === 'transfer' }">
                       <div class="d-flex align-items-center gap-3">
-                        <input type="radio" v-model="paymentMethod" value="transfer" name="payment" class="form-check-input mt-0" style="width: 22px; height: 22px;">
+                        <input type="radio" v-model="paymentMethod" value="transfer" name="payment" class="form-check-input mt-0" style="width: 20px; height: 20px;">
                         <div>
-                          <strong class="d-block text-white fs-6 mb-1">Transferencia Bancaria Directa</strong>
-                          <span class="small text-white opacity-85">Transfiere directamente a la Cuenta Corriente oficial de la empresa. Validación ágil con comprobante.</span>
+                          <strong class="d-block fs-6 mb-1" style="color: #1C1C1E;">Transferencia Bancaria Directa</strong>
+                          <span class="small" style="color: #4C4C4C;">Transfiere directamente a la Cuenta Corriente oficial de la empresa. Validación ágil con comprobante.</span>
                         </div>
                       </div>
                       <div class="d-none d-sm-flex align-items-center ps-3">
-                        <i class="bi bi-bank fs-3 text-accent"></i>
+                        <i class="bi bi-bank fs-3" style="color: #0D5B57;"></i>
                       </div>
                     </label>
                   </div>
                 </div>
 
                 <!-- Checkbox Términos (Reglamento de Comercio Electrónico / SERNAC) -->
-                <div class="mt-4 pt-3 border-top border-secondary border-opacity-25">
+                <div class="mt-4 pt-3 border-top" style="border-color: #C8DDD9 !important;">
                   <div class="form-check d-flex align-items-start gap-2">
                     <input v-model="termsAccepted" class="form-check-input mt-1 flex-shrink-0" type="checkbox" id="termsCheck" required style="width: 20px; height: 20px; cursor: pointer;">
-                    <label class="form-check-label small text-white opacity-95" for="termsCheck">
+                    <label class="form-check-label small" for="termsCheck" style="color: #4C4C4C;">
                       Declaro haber leído y acepto expresamente los 
-                      <a href="#" @click.prevent="openLegalModal('terms')" class="text-accent text-decoration-underline fw-bold">Términos y Condiciones</a>, la 
-                      <a href="#" @click.prevent="openLegalModal('cancellation')" class="text-accent text-decoration-underline fw-bold">Política de Cancelación (48h)</a> y la 
-                      <a href="#" @click.prevent="openLegalModal('privacy')" class="text-accent text-decoration-underline fw-bold">Política de Privacidad</a> de Wamani Experience.
+                      <a href="#" @click.prevent="openLegalModal('terms')" class="text-decoration-underline fw-bold" style="color: #0D5B57;">Términos y Condiciones</a>, la 
+                      <a href="#" @click.prevent="openLegalModal('cancellation')" class="text-decoration-underline fw-bold" style="color: #0D5B57;">Política de Cancelación (48h)</a> y la 
+                      <a href="#" @click.prevent="openLegalModal('privacy')" class="text-decoration-underline fw-bold" style="color: #0D5B57;">Política de Privacidad</a> de Wamani Experience.
                     </label>
                   </div>
                 </div>
               </div>
 
               <!-- BOTÓN DE ACCIÓN PRINCIPAL -->
-              <button type="button" @click="handleInitiatePayment" class="btn btn-accent w-100 py-3 fw-bold fs-5 text-dark-mountain shadow-lg d-flex align-items-center justify-content-center gap-2" :disabled="isProcessing">
+              <button type="button" @click="handleInitiatePayment" class="btn btn-teal-editorial w-100 py-3 fw-semibold fs-5 shadow-sm d-flex align-items-center justify-content-center gap-2" :disabled="isProcessing">
                 <span v-if="isProcessing" class="spinner-border spinner-border-sm me-2"></span>
                 <i v-else class="bi" :class="paymentMethod === 'webpay' ? 'bi-credit-card-2-front-fill' : 'bi-check-circle-fill'"></i>
-                {{ isProcessing ? 'Conectando con Transbank...' : (paymentMethod === 'webpay' ? `Pagar con Webpay Plus (${formatPrice(totalPrice)})` : `Confirmar Reserva por Transferencia (${formatPrice(totalPrice)})`) }}
+                <span class="tabular-nums">{{ isProcessing ? 'Conectando con Transbank...' : (paymentMethod === 'webpay' ? `Pagar con Webpay Plus (${formatPrice(totalPrice)})` : `Confirmar Reserva por Transferencia (${formatPrice(totalPrice)})`) }}</span>
               </button>
 
             </div>
@@ -1566,7 +1566,7 @@ const printVoucher = () => {
 
         <!-- COLUMNA DERECHA: RESUMEN DE COMPRA CON TRANSPARENCIA TOTAL -->
         <div class="col-12 col-lg-4">
-          <div class="checkout-summary-card p-4 rounded-4 shadow-sm text-white sticky-top" style="top: 110px; z-index: 20; background: linear-gradient(145deg, #147E79 0%, #0D5B57 100%); border: 1px solid rgba(231, 220, 195, 0.35);">
+          <div class="checkout-summary-card p-4 rounded-4 shadow-sm text-white sticky-top" style="top: 110px; z-index: 20; background: linear-gradient(145deg, #147E79 0%, #0D5B57 100%); border: 1px solid rgba(207, 230, 227, 0.35);">
             
             <h3 class="h5 fw-bold text-accent mb-4 pb-2 border-bottom border-secondary border-opacity-25 d-flex align-items-center gap-2">
               <i class="bi bi-bag-check-fill"></i> Resumen de la Orden
@@ -1593,7 +1593,7 @@ const printVoucher = () => {
               </div>
             </div>
 
-            <div class="summary-breakdown p-3 rounded-3 mb-3" style="background-color: #0D5B57; border: 1px solid rgba(231, 220, 195, 0.25);">
+            <div class="summary-breakdown p-3 rounded-3 mb-3" style="background-color: #0D5B57; border: 1px solid rgba(207, 230, 227, 0.25);">
               <div class="d-flex justify-content-between mb-2 small">
                 <span class="text-white opacity-75">Subtotal:</span>
                 <span class="fw-bold text-white">{{ formatPrice(baseTotalPrice) }}</span>
@@ -1646,25 +1646,25 @@ const printVoucher = () => {
     <!-- MODAL INFORMATIVO LEGAL INTERACTIVO (TÉRMINOS / CANCELACIÓN / PRIVACIDAD) -->
     <Teleport to="body">
       <div v-if="showLegalModal" class="modal-backdrop-custom d-flex align-items-center justify-content-center p-3" style="z-index: 1060;">
-        <div class="modal-card p-4 p-md-5 text-white shadow-2xl rounded-4" style="max-width: 700px; width: 100%; max-height: 85vh; display: flex; flex-direction: column; background: #147E79; border: 2px solid #E7DCC3;">
+        <div class="modal-card p-4 p-md-5 shadow-lg rounded-4" style="max-width: 700px; width: 100%; max-height: 85vh; display: flex; flex-direction: column; background: #F6FAF9; border: 1px solid #C8DDD9; color: #1C1C1E;">
           
           <!-- Encabezado del Modal Legal -->
-          <div class="d-flex justify-content-between align-items-center pb-3 mb-3 border-bottom border-secondary border-opacity-25 flex-shrink-0">
+          <div class="d-flex justify-content-between align-items-center pb-3 mb-3 border-bottom flex-shrink-0" style="border-color: #C8DDD9 !important;">
             <div>
-              <span class="badge px-2 py-1 mb-1" style="background-color: #0D5B57; color: #E7DCC3; font-size: 0.72rem;">TRANSPARENCIA NORMATIVA CHILE</span>
-              <h3 class="h5 fw-bold text-white mb-0">Marco Legal & Condiciones</h3>
+              <span class="badge px-2 py-1 mb-1 rounded-pill" style="background-color: #0D5B57; color: #FFFFFF; font-size: 0.7rem; letter-spacing: 0.08em;">TRANSPARENCIA NORMATIVA CHILE</span>
+              <h3 class="h5 fw-bold editorial-serif mb-0" style="color: #1C1C1E;">Marco Legal &amp; Condiciones</h3>
             </div>
-            <button type="button" class="btn btn-outline-light btn-sm rounded-circle p-1 d-flex align-items-center justify-content-center" style="width: 32px; height: 32px;" @click="showLegalModal = false">
+            <button type="button" class="btn btn-outline-secondary btn-sm rounded-circle p-1 d-flex align-items-center justify-content-center" style="width: 32px; height: 32px;" @click="showLegalModal = false">
               <i class="bi bi-x-lg"></i>
             </button>
           </div>
 
           <!-- Selector de Pestañas -->
-          <div class="d-flex gap-2 mb-3 flex-shrink-0">
+          <div class="d-flex flex-wrap gap-2 mb-3 flex-shrink-0">
             <button 
               type="button" 
               class="btn btn-sm py-1 px-3 rounded-pill" 
-              :class="legalModalTab === 'terms' ? 'btn-accent fw-bold' : 'btn-outline-light'" 
+              :class="legalModalTab === 'terms' ? 'btn-teal-editorial fw-semibold' : 'btn-outline-teal-editorial'" 
               @click="legalModalTab = 'terms'"
             >
               Términos Generales
@@ -1672,7 +1672,7 @@ const printVoucher = () => {
             <button 
               type="button" 
               class="btn btn-sm py-1 px-3 rounded-pill" 
-              :class="legalModalTab === 'cancellation' ? 'btn-accent fw-bold' : 'btn-outline-light'" 
+              :class="legalModalTab === 'cancellation' ? 'btn-teal-editorial fw-semibold' : 'btn-outline-teal-editorial'" 
               @click="legalModalTab = 'cancellation'"
             >
               Políticas de Cancelación
@@ -1680,7 +1680,7 @@ const printVoucher = () => {
             <button 
               type="button" 
               class="btn btn-sm py-1 px-3 rounded-pill" 
-              :class="legalModalTab === 'privacy' ? 'btn-accent fw-bold' : 'btn-outline-light'" 
+              :class="legalModalTab === 'privacy' ? 'btn-teal-editorial fw-semibold' : 'btn-outline-teal-editorial'" 
               @click="legalModalTab = 'privacy'"
             >
               Privacidad (Datos)
@@ -1688,22 +1688,22 @@ const printVoucher = () => {
           </div>
 
           <!-- Contenido con Scroll -->
-          <div class="overflow-y-auto pe-2 small lh-lg flex-grow-1" style="color: rgba(255,255,255,0.9);">
+          <div class="overflow-y-auto pe-2 small lh-lg flex-grow-1" style="color: #4C4C4C;">
             <!-- Pestaña 1: Términos -->
             <div v-if="legalModalTab === 'terms'">
-              <h4 class="h6 fw-bold text-accent mb-2">1. Identificación y Servicios</h4>
+              <h4 class="h6 fw-bold mb-2" style="color: #0D5B57;">1. Identificación y Servicios</h4>
               <p class="mb-3">
                 Los servicios son operados por <strong>{{ contentStore.content.legal.businessName }}</strong> (RUT: {{ contentStore.content.legal.rut }}), agencia y prestador de turismo aventura registrado en <strong>SERNATUR con el N° {{ contentStore.content.legal.sernaturRegistry }}</strong>.
               </p>
-              <h4 class="h6 fw-bold text-accent mb-2">2. Normas de Seguridad y Autoridad del Guía</h4>
+              <h4 class="h6 fw-bold mb-2" style="color: #0D5B57;">2. Normas de Seguridad y Autoridad del Guía</h4>
               <p class="mb-3">
                 En actividades de montaña y ecoturismo, la seguridad es prioritaria. Los guías certificados por SERNATUR tienen la facultad legal de modificar o suspender el itinerario ante condiciones climáticas riesgosas o conductas que comprometan al grupo. Es obligatorio el uso de equipo de seguridad provisto.
               </p>
-              <h4 class="h6 fw-bold text-accent mb-2">3. Previsión de Salud y Primeros Auxilios</h4>
+              <h4 class="h6 fw-bold mb-2" style="color: #0D5B57;">3. Previsión de Salud y Primeros Auxilios</h4>
               <p class="mb-3">
                 Las actividades se realizan bajo estrictos protocolos de gestión de riesgo y primeros auxilios con guías certificados por SERNATUR. Cada pasajero es responsable de contar con su previsión médica o seguro de viaje personal vigente, y de declarar oportunamente cualquier condición física o de salud preexistente.
               </p>
-              <h4 class="h6 fw-bold text-accent mb-2">4. Entradas a Parques Nacionales (CONAF)</h4>
+              <h4 class="h6 fw-bold mb-2" style="color: #0D5B57;">4. Entradas a Parques Nacionales (CONAF)</h4>
               <p class="mb-0">
                 Las tarifas no contemplan entradas a Parques Nacionales del Estado, las cuales deben ser gestionadas individualmente en la plataforma oficial <em>pasesparques.cl</em> de CONAF.
               </p>
@@ -1711,7 +1711,7 @@ const printVoucher = () => {
 
             <!-- Pestaña 2: Cancelación -->
             <div v-else-if="legalModalTab === 'cancellation'">
-              <h4 class="h6 fw-bold text-accent mb-2">Política de Cancelación y Reembolsos (Ley 19.496 Art. 3 bis)</h4>
+              <h4 class="h6 fw-bold mb-2" style="color: #0D5B57;">Política de Cancelación y Reembolsos (Ley 19.496 Art. 3 bis)</h4>
               <p class="mb-2">
                 Conforme a la naturaleza de cupos reservados para fechas fijas, se aplica la siguiente escala de devoluciones:
               </p>
@@ -1720,7 +1720,7 @@ const printVoucher = () => {
                 <li><strong>Entre 48 y 24 horas antes:</strong> 50% de devolución del valor total de la reserva.</li>
                 <li><strong>Menos de 24 horas o inasistencia (No-Show):</strong> Sin devolución.</li>
               </ul>
-              <h4 class="h6 fw-bold text-accent mb-2">Clima Adverso y Fuerza Mayor (Senapred / CONAF)</h4>
+              <h4 class="h6 fw-bold mb-2" style="color: #0D5B57;">Clima Adverso y Fuerza Mayor (Senapred / CONAF)</h4>
               <p class="mb-0">
                 Si la excursión se cancela por alertas meteorológicas oficiales de SENAPRED o cierre decretado por CONAF/SERNAGEOMIN, el cliente podrá optar por reprogramación sin costo, voucher abierto por 12 meses o devolución íntegra del 100% de su dinero.
               </p>
@@ -1728,7 +1728,7 @@ const printVoucher = () => {
 
             <!-- Pestaña 3: Privacidad -->
             <div v-else>
-              <h4 class="h6 fw-bold text-accent mb-2">Tratamiento Seguro de Datos (Ley N° 19.628)</h4>
+              <h4 class="h6 fw-bold mb-2" style="color: #0D5B57;">Tratamiento Seguro de Datos (Ley N° 19.628)</h4>
               <p class="mb-2">
                 Tus datos de identificación, contacto y ficha de salud se recopilan con el único propósito de gestionar la reserva, emitir comprobantes tributarios ante el SII, activar seguros ante SERNATUR y coordinar asistencia médica de emergencia.
               </p>
@@ -1739,11 +1739,11 @@ const printVoucher = () => {
           </div>
 
           <!-- Pie del Modal -->
-          <div class="pt-3 mt-3 border-top border-secondary border-opacity-25 d-flex justify-content-between align-items-center flex-shrink-0">
-            <router-link to="/terminos-y-condiciones" target="_blank" class="small text-accent text-decoration-underline" style="font-size: 0.8rem;">
+          <div class="pt-3 mt-3 border-top d-flex justify-content-between align-items-center flex-shrink-0" style="border-color: #C8DDD9 !important;">
+            <router-link to="/terminos-y-condiciones" target="_blank" class="small text-decoration-underline fw-semibold" style="font-size: 0.82rem; color: #0D5B57;">
               Ver documento completo <i class="bi bi-box-arrow-up-right ms-1"></i>
             </router-link>
-            <button type="button" class="btn btn-accent btn-sm px-4 fw-bold text-dark" @click="showLegalModal = false">
+            <button type="button" class="btn btn-teal-editorial btn-sm px-4 py-2 fw-semibold" @click="showLegalModal = false">
               Cerrar y Continuar
             </button>
           </div>
@@ -1761,7 +1761,132 @@ const printVoucher = () => {
 @import '@/assets/styles/variables';
 
 .checkout-page {
-  background-color: $body-bg;
+  background-color: $canvas-ivory;
+  color: $ink-primary;
+}
+
+.checkout-editorial-page {
+  .checkout-stepper-editorial {
+    background-color: #FFFFFF;
+    border: 1px solid #C8DDD9;
+    color: #1C1C1E;
+
+    .text-white {
+      color: #1C1C1E !important;
+    }
+
+    .text-accent {
+      color: #0D5B57 !important;
+    }
+  }
+
+  .checkout-editorial-card {
+    background: #FFFFFF;
+    border: 1px solid #C8DDD9;
+    color: #1C1C1E;
+    box-shadow: 0 12px 32px -12px rgba(9, 47, 45, 0.08);
+
+    h2, h3, h4, h5, label, p, span:not(.badge):not(.btn *), .form-label {
+      color: #1C1C1E;
+    }
+
+    .text-white:not(.badge):not(.btn):not(.btn *) {
+      color: #1C1C1E !important;
+    }
+
+    .text-accent:not(.badge) {
+      color: #0D5B57 !important;
+    }
+
+    [style*="background-color: #0D5B57"] {
+      background-color: #F6FAF9 !important;
+      border-color: #C8DDD9 !important;
+      color: #1C1C1E !important;
+    }
+
+    .btn-outline-light {
+      color: #0D5B57 !important;
+      border-color: #0D5B57 !important;
+      background-color: transparent !important;
+
+      &:hover {
+        color: #FFFFFF !important;
+        background-color: #0D5B57 !important;
+      }
+    }
+
+    .form-control,
+    .form-select,
+    .checkout-input,
+    textarea.form-control {
+      background-color: #F6FAF9;
+      border: 1px solid #C8DDD9;
+      color: #1C1C1E;
+      border-radius: 10px;
+      padding: 0.65rem 0.9rem;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+
+      &::placeholder {
+        color: #7A766E !important;
+        opacity: 1 !important;
+      }
+
+      &:focus {
+        background-color: #FFFFFF;
+        border-color: #0D5B57;
+        box-shadow: 0 0 0 3px rgba(13, 91, 87, 0.14);
+      }
+    }
+  }
+
+  .payment-method-editorial {
+    background-color: #F6FAF9 !important;
+    border: 1px solid #C8DDD9 !important;
+    transition: border-color 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease, transform 0.2s ease;
+
+    &:hover {
+      border-color: #147E79 !important;
+      background-color: #F1F7F6 !important;
+    }
+
+    &.selected {
+      background-color: #FFFFFF !important;
+      border: 2px solid #0D5B57 !important;
+      box-shadow: 0 8px 24px -8px rgba(13, 91, 87, 0.16);
+    }
+  }
+
+  .btn-teal-editorial {
+    background-color: #0D5B57;
+    color: #FFFFFF;
+    border: 1px solid #0D5B57;
+    border-radius: 999px;
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+
+    &:hover:not(:disabled) {
+      background-color: #147E79;
+      border-color: #147E79;
+      color: #FFFFFF;
+      transform: translateY(-1px);
+    }
+
+    &:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+  }
+
+  .btn-outline-teal-editorial {
+    background-color: transparent;
+    color: #0D5B57;
+    border: 1px solid rgba(13, 91, 87, 0.35);
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+
+    &:hover {
+      background-color: #F1F7F6;
+      border-color: #0D5B57;
+      color: #0D5B57;
+    }
+  }
 }
 
 .text-dark-mountain {
@@ -1769,7 +1894,7 @@ const printVoucher = () => {
 }
 
 .text-accent {
-  color: #E7DCC3 !important;
+  color: #CFE6E3 !important;
 }
 
 .bg-accent {
@@ -1782,12 +1907,12 @@ const printVoucher = () => {
 }
 
 .bg-amber {
-  background-color: #E7DCC3 !important;
+  background-color: #CFE6E3 !important;
   color: #4C4C4C !important;
 }
 
 .btn-accent {
-  background-color: #E7DCC3 !important;
+  background-color: #CFE6E3 !important;
   color: #4C4C4C !important;
   border: none;
   font-weight: 700;
@@ -1797,29 +1922,29 @@ const printVoucher = () => {
     background-color: #FFFFFF !important;
     color: #147E79 !important;
     transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(231, 220, 195, 0.4);
+    box-shadow: 0 6px 20px rgba(207, 230, 227, 0.4);
   }
 }
 
 .btn-outline-accent {
-  border: 1px solid #E7DCC3;
-  color: #E7DCC3;
+  border: 1px solid #CFE6E3;
+  color: #CFE6E3;
   background: transparent;
 
   &:hover {
-    background-color: #E7DCC3;
+    background-color: #CFE6E3;
     color: #4C4C4C;
   }
 }
 
 .btn-whatsapp-custom {
-  background-color: #25D366;
-  color: white;
-  border: none;
+  background-color: #016E73 !important;
+  color: #FFFFFF !important;
+  border: 1px solid rgba(227, 240, 238, 0.3) !important;
 
   &:hover {
-    background-color: darken(#25D366, 8%);
-    color: white;
+    background-color: #028187 !important;
+    color: #FFFFFF !important;
   }
 }
 
@@ -1841,18 +1966,18 @@ const printVoucher = () => {
 
 .payment-method-card {
   background-color: #0D5B57;
-  border: 1px solid rgba(231, 220, 195, 0.25);
+  border: 1px solid rgba(207, 230, 227, 0.25);
   transition: all 0.25s ease;
 
   &:hover {
-    border-color: #E7DCC3;
-    background-color: rgba(231, 220, 195, 0.1);
+    border-color: #CFE6E3;
+    background-color: rgba(207, 230, 227, 0.1);
   }
 
   &.selected {
-    border-color: #E7DCC3;
-    background-color: rgba(231, 220, 195, 0.18);
-    box-shadow: 0 0 15px rgba(231, 220, 195, 0.3);
+    border-color: #CFE6E3;
+    background-color: rgba(207, 230, 227, 0.18);
+    box-shadow: 0 0 15px rgba(207, 230, 227, 0.3);
   }
 }
 

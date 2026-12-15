@@ -59,6 +59,8 @@ export const ExperienceSchema = z.object({
   pricing: z.object({
     basePrice: z.number(),
     currency: z.string().default('CLP'),
+    childPrice: z.number().nonnegative().nullable().optional(),
+    childMaxAge: z.number().int().min(1).max(13).nullable().optional(),
     privateTourPrice: z.number().optional(),
     discounts: z.array(z.object({
       minPax: z.number(),

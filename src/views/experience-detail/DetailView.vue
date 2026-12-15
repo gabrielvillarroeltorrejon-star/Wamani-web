@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { ArrowLeft } from 'lucide-vue-next';
 import { useContentStore } from '@/shared/stores/contentStore';
 import { useCartStore } from '@/shared/stores/cartStore';
-import { formatDestinationName, formatDifficulty, formatCLP, formatLanguages } from '@/shared/lib/formatters';
+import { formatDestinationName, formatCLP, formatLanguages } from '@/shared/lib/formatters';
 import { formatConvertedFromCLP } from '@/shared/lib/currency';
 import AvailabilityDatePicker from '@/shared/ui/AvailabilityDatePicker.vue';
 import type { ExperienceAvailability } from '@/entities/experience/model/schemas';
@@ -19,6 +20,14 @@ const route = useRoute();
 const router = useRouter();
 const contentStore = useContentStore();
 const cartStore = useCartStore();
+
+const goBackToCatalog = () => {
+  if (window.history.state && window.history.state.back) {
+    router.back();
+  } else {
+    router.push('/experiencias');
+  }
+};
 
 const todayDate = getChileTodayDateStr();
 const defaultNextDay = addDaysToDateStr(todayDate, 1);
@@ -162,7 +171,6 @@ function updateTourSeoAndSchema() {
         name: exp.title,
         description,
         image: absoluteImage,
-        touristType: formatDifficulty(exp.difficulty),
         url: canonicalUrl,
         provider: {
           '@type': 'TravelAgency',
@@ -384,23 +392,20 @@ const handleBookWhatsApp = () => {
 </script>
 
 <template>
-  <div v-if="!experience" class="experience-detail-page min-vh-100 font-sans d-flex align-items-center justify-content-center text-white px-3">
-    <div class="container py-5">
+  <div v-if="!experience" class="experience-detail-page min-vh-100 font-sans d-flex align-items-center justify-content-center px-3">
+    <div class="container pt-4 pb-3 py-lg-5">
       <div class="row justify-content-center">
         <div class="col-12 col-md-8 col-lg-6">
-          <div class="p-4 p-md-5 rounded-4 premium-green-card text-center">
-            <span class="badge rounded-pill px-3 py-2 text-uppercase fw-bold mb-3" style="background-color: #E7DCC3; color: #0D5B57;">
-              Catálogo Wamani
-            </span>
-            <h1 class="h2 fw-bold text-white mb-3">Experiencia no encontrada</h1>
-            <p class="text-beige-content mb-4">
+          <div class="p-4 p-md-5 rounded-4 detail-editorial-card text-center">
+            <h1 class="h2 fw-semibold font-serif mb-3" style="color: #1C1C1E;">Experiencia no encontrada</h1>
+            <p class="mb-4" style="color: #4C4C4C;">
               La excursión solicitada no está disponible o cambió de ruta en nuestro catálogo actual.
             </p>
             <div class="d-flex flex-column flex-sm-row justify-content-center gap-3">
-              <router-link to="/experiencias" class="btn btn-beige-solid px-4 py-2 text-decoration-none">
+              <router-link to="/experiencias" class="btn-wamani-editorial text-decoration-none">
                 Ver Todas las Experiencias
               </router-link>
-              <router-link to="/" class="btn btn-outline-beige rounded-pill px-4 py-2 text-decoration-none">
+              <router-link to="/" class="btn-wamani-ghost text-decoration-none">
                 Volver al Inicio
               </router-link>
             </div>
@@ -421,45 +426,49 @@ const handleBookWhatsApp = () => {
       <div class="container position-relative h-100 d-flex flex-column align-items-center justify-content-center py-5 text-center text-white z-index-1">
         
         <!-- Título Principal Centrado -->
-        <h1 class="display-3 fw-bold mb-3 text-white text-center tour-hero-title">
+        <h1 class="display-3 fw-semibold mb-3 text-white text-center tour-hero-title">
           {{ experience.title }}
         </h1>
 
         <!-- Subtítulo Centrado Ubicado Debajo del Título -->
-        <p class="lead fw-semibold text-center tour-hero-subtitle max-w-800 mx-auto mb-4">
+        <p class="lead fw-normal text-center tour-hero-subtitle max-w-800 mx-auto mb-3">
           {{ experience.subtitle }}
         </p>
 
-        <!-- Fila de Badges y Botón de Compartir (DEBAJO del Subtítulo, diseño uniforme, mismo tamaño y mayor separación) -->
-        <div class="d-flex flex-wrap align-items-center justify-content-center hero-pills-row">
-          <span class="badge hero-pill-badge shadow-sm">
-            <i class="bi bi-tag-fill" aria-hidden="true"></i>
-            <span class="text-uppercase tracking-wider">{{ experience.tags && experience.tags.length ? experience.tags[0] : (experience.categories && experience.categories.length ? experience.categories[0] : 'EXPERIENCIA') }}</span>
-          </span>
-          <span class="badge hero-pill-badge shadow-sm">
-            <i class="bi bi-geo-alt-fill" aria-hidden="true"></i>
-            <span>{{ formatDestinationName(experience.destinationId) }}</span>
-          </span>
-          <span class="badge hero-pill-badge shadow-sm">
-            <i class="bi bi-translate text-accent me-1" aria-hidden="true"></i>
-            <span>{{ formatLanguages(experience.languages) }}</span>
-          </span>
-          <button 
-            type="button" 
-            class="btn hero-pill-badge shadow-sm text-decoration-none"
-            @click="shareTour"
-            aria-label="Compartir o copiar enlace del tour"
-            title="Compartir o copiar enlace del tour"
-          >
-            <i :class="copyLinkToast ? 'bi bi-check2-circle text-success' : 'bi bi-share-fill'" aria-hidden="true"></i>
-            <span>{{ copyLinkToast ? '¡Enlace Copiado!' : 'Compartir Tour' }}</span>
-          </button>
+        <!-- Metadatos limpios en tipografía + Botón interactivo de compartir -->
+        <div class="d-flex flex-wrap align-items-center justify-content-center gap-3 mb-3" style="font-size: 0.9375rem; color: #E3F0EE;">
+          <span>{{ experience.tags && experience.tags.length ? experience.tags[0] : (experience.categories && experience.categories.length ? experience.categories[0] : 'Experiencia guiada') }}</span>
+          <span class="opacity-50">·</span>
+          <span>{{ formatDestinationName(experience.destinationId) }}</span>
+          <span class="opacity-50">·</span>
+          <span>{{ formatLanguages(experience.languages) }}</span>
         </div>
+
+        <button 
+          type="button" 
+          class="btn hero-pill-badge shadow-sm text-decoration-none"
+          @click="shareTour"
+          aria-label="Compartir o copiar enlace del tour"
+          title="Compartir o copiar enlace del tour"
+        >
+          <i :class="copyLinkToast ? 'bi bi-check2-circle text-success' : 'bi bi-share-fill'" aria-hidden="true"></i>
+          <span>{{ copyLinkToast ? 'Enlace copiado' : 'Compartir tour' }}</span>
+        </button>
 
       </div>
     </div>
 
-    <div class="container py-5">
+    <div class="container pt-4 pb-3 py-lg-5">
+      <div class="mb-3 mb-lg-4">
+        <button
+          type="button"
+          class="btn-back-catalog d-inline-flex align-items-center gap-2"
+          @click="goBackToCatalog"
+        >
+          <ArrowLeft :size="15" :stroke-width="1.9" aria-hidden="true" />
+          <span>Volver al catálogo</span>
+        </button>
+      </div>
       <div class="row g-5">
         
         <!-- Contenido Principal -->
@@ -467,87 +476,80 @@ const handleBookWhatsApp = () => {
           
           <!-- Barra Rápida de Atributos Clave (Key Facts Grid) -->
           <div class="row g-3 mb-5">
-            <div class="col-6 col-md-3">
-              <div class="p-4 rounded-4 h-100 text-center d-flex flex-column align-items-center justify-content-center key-fact-card transition-all">
-                <i class="bi bi-clock-history fs-3 text-beige mb-2" aria-hidden="true"></i>
-                <span class="small text-beige-muted text-uppercase fw-bold tracking-wide">DURACIÓN</span>
-                <strong class="text-white fs-6 mt-1">{{ experience.duration?.value }} {{ experience.duration?.unit === 'hours' ? 'Horas' : 'Días' }}</strong>
+            <div class="col-6 col-md-4">
+              <div class="p-4 rounded-4 h-100 text-center d-flex flex-column align-items-center justify-content-center key-fact-card">
+                <i class="bi bi-clock-history fs-3 detail-fact-icon mb-2" aria-hidden="true"></i>
+                <span class="small detail-fact-label fw-semibold">Duración</span>
+                <strong class="detail-fact-value fs-6 mt-1">{{ experience.duration?.value }} {{ experience.duration?.unit === 'hours' ? 'horas' : 'días' }}</strong>
               </div>
             </div>
-            <div class="col-6 col-md-3">
-              <div class="p-4 rounded-4 h-100 text-center d-flex flex-column align-items-center justify-content-center key-fact-card transition-all">
-                <i class="bi bi-activity fs-3 text-beige mb-2" aria-hidden="true"></i>
-                <span class="small text-beige-muted text-uppercase fw-bold tracking-wide">EXIGENCIA</span>
-                <strong class="text-white fs-6 mt-1">{{ formatDifficulty(experience.difficulty) }}</strong>
+            <div class="col-6 col-md-4">
+              <div class="p-4 rounded-4 h-100 text-center d-flex flex-column align-items-center justify-content-center key-fact-card">
+                <i class="bi bi-people-fill fs-3 detail-fact-icon mb-2" aria-hidden="true"></i>
+                <span class="small detail-fact-label fw-semibold">Tamaño de grupo</span>
+                <strong class="detail-fact-value fs-6 mt-1 tabular-nums">{{ minPax }} a {{ maxPax }} personas</strong>
               </div>
             </div>
-            <div class="col-6 col-md-3">
-              <div class="p-4 rounded-4 h-100 text-center d-flex flex-column align-items-center justify-content-center key-fact-card transition-all">
-                <i class="bi bi-people-fill fs-3 text-beige mb-2" aria-hidden="true"></i>
-                <span class="small text-beige-muted text-uppercase fw-bold tracking-wide">GRUPO</span>
-                <strong class="text-white fs-6 mt-1">{{ minPax }} a {{ maxPax }} pers.</strong>
-              </div>
-            </div>
-            <div class="col-6 col-md-3">
-              <div class="p-4 rounded-4 h-100 text-center d-flex flex-column align-items-center justify-content-center key-fact-card transition-all">
-                <i class="bi bi-translate fs-3 text-beige mb-2" aria-hidden="true"></i>
-                <span class="small text-beige-muted text-uppercase fw-bold tracking-wide">IDIOMAS</span>
-                <strong class="text-white fs-6 mt-1">{{ formatLanguages(experience.languages) }}</strong>
+            <div class="col-12 col-md-4">
+              <div class="p-4 rounded-4 h-100 text-center d-flex flex-column align-items-center justify-content-center key-fact-card">
+                <i class="bi bi-translate fs-3 detail-fact-icon mb-2" aria-hidden="true"></i>
+                <span class="small detail-fact-label fw-semibold">Idiomas</span>
+                <strong class="detail-fact-value fs-6 mt-1">{{ formatLanguages(experience.languages) }}</strong>
               </div>
             </div>
           </div>
 
           <!-- Descripción -->
-          <div class="p-4 p-md-5 rounded-4 premium-green-card mb-5">
-            <h2 class="h4 fw-bold mb-4 text-beige display-6">Sobre esta Experiencia</h2>
-            <p class="text-beige-content lh-lg mb-0 fs-6">{{ experience.description }}</p>
+          <div class="p-4 p-md-5 rounded-4 detail-editorial-card mb-5">
+            <h2 class="h3 fw-semibold mb-4 detail-section-heading">Sobre esta Experiencia</h2>
+            <p class="detail-body-copy mb-0">{{ experience.description }}</p>
           </div>
 
           <!-- Itinerario -->
-          <div v-if="experience.itinerary && experience.itinerary.length" class="p-4 p-md-5 rounded-4 premium-green-card mb-5">
-            <h2 class="h4 fw-bold mb-4 text-beige display-6">Itinerario Detallado</h2>
-            <div v-for="(day, index) in experience.itinerary" :key="index" class="mb-4 d-flex gap-4 align-items-start border-bottom border-light border-opacity-25 pb-4">
+          <div v-if="experience.itinerary && experience.itinerary.length" class="p-4 p-md-5 rounded-4 detail-editorial-card mb-5">
+            <h2 class="h3 fw-semibold mb-4 detail-section-heading">Itinerario Detallado</h2>
+            <div v-for="(day, index) in experience.itinerary" :key="index" class="mb-4 d-flex gap-4 align-items-start detail-itinerary-row pb-4">
               <div class="flex-shrink-0">
-                <div class="rounded-circle d-flex align-items-center justify-content-center fw-bold font-monospace shadow-sm" style="width: 48px; height: 48px; background-color: #E7DCC3 !important; color: #0D5B57 !important;">
+                <div class="rounded-circle d-flex align-items-center justify-content-center fw-bold tabular-nums shadow-sm detail-step-circle">
                   {{ index + 1 }}
                 </div>
               </div>
               <div class="mt-1">
-                <h3 class="h5 fw-bold text-white mb-2">
-                  <span v-if="day.dayOrTime" class="text-beige me-2 font-sans fs-6">[{{ day.dayOrTime }}]</span>
-                  {{ day.title }}
+                <h3 class="h5 fw-semibold detail-step-title mb-2 d-flex flex-wrap align-items-center gap-2">
+                  <span v-if="day.dayOrTime" class="detail-time-pill tabular-nums">{{ day.dayOrTime }}</span>
+                  <span>{{ day.title }}</span>
                 </h3>
-                <p class="text-beige-content mb-0 lh-lg">{{ day.description }}</p>
+                <p class="detail-body-copy mb-0">{{ day.description }}</p>
               </div>
             </div>
           </div>
 
           <!-- Qué incluye / Qué no incluye -->
-          <div class="p-4 p-md-5 rounded-4 premium-green-card mb-5">
+          <div class="p-4 p-md-5 rounded-4 detail-editorial-card mb-5">
             <div class="row g-5">
               <div class="col-md-6">
-                <h3 class="h6 fw-bold text-beige text-uppercase mb-4 d-flex align-items-center gap-2">
-                  <i class="bi bi-check-circle-fill text-beige fs-5" aria-hidden="true"></i>
+                <h3 class="h6 fw-bold detail-sub-heading mb-4 d-flex align-items-center gap-2">
+                  <i class="bi bi-check-circle-fill detail-accent-icon fs-5" aria-hidden="true"></i>
                   <span>Qué incluye</span>
                 </h3>
                 <ul class="list-unstyled mb-0 feature-checklist">
                   <li v-for="(inc, i) in formattedIncluded" :key="i" class="feature-item">
                     <span class="feature-icon-box">
-                      <i class="bi bi-check-lg text-beige" aria-hidden="true"></i>
+                      <i class="bi bi-check-lg detail-accent-icon" aria-hidden="true"></i>
                     </span>
                     <span class="feature-text">{{ inc }}</span>
                   </li>
                 </ul>
               </div>
               <div class="col-md-6">
-                <h3 class="h6 fw-bold text-beige text-uppercase mb-4 d-flex align-items-center gap-2">
-                  <i class="bi bi-x-circle-fill text-beige fs-5" aria-hidden="true"></i>
+                <h3 class="h6 fw-bold detail-sub-heading mb-4 d-flex align-items-center gap-2">
+                  <i class="bi bi-x-circle-fill detail-muted-icon fs-5" aria-hidden="true"></i>
                   <span>Qué no incluye</span>
                 </h3>
                 <ul class="list-unstyled mb-0 feature-checklist">
                   <li v-for="(ninc, i) in experience.notIncluded" :key="i" class="feature-item opacity-75">
                     <span class="feature-icon-box">
-                      <i class="bi bi-x-lg text-beige" aria-hidden="true"></i>
+                      <i class="bi bi-x-lg detail-muted-icon" aria-hidden="true"></i>
                     </span>
                     <span class="feature-text">{{ ninc }}</span>
                   </li>
@@ -557,25 +559,25 @@ const handleBookWhatsApp = () => {
           </div>
 
           <!-- Punto de Encuentro y Política de Cancelación -->
-          <div class="p-4 p-md-5 rounded-4 premium-green-card mb-5">
-            <h2 class="h4 fw-bold mb-4 text-beige display-6">Logística & Políticas de Reserva</h2>
+          <div class="p-4 p-md-5 rounded-4 detail-editorial-card mb-5">
+            <h2 class="h3 fw-semibold mb-4 detail-section-heading">Logística & Políticas de Reserva</h2>
             <div class="row g-4">
               <div class="col-md-6">
-                <div class="p-3 rounded-4 h-100 border border-light border-opacity-25" style="background-color: #083D39;">
-                  <h3 class="h6 fw-bold text-beige mb-2 d-flex align-items-center gap-2">
-                    <i class="bi bi-geo-alt-fill" aria-hidden="true"></i> Punto de Encuentro y Retiro
+                <div class="p-4 rounded-4 h-100 detail-sand-box">
+                  <h3 class="h6 fw-bold detail-sub-heading mb-2 d-flex align-items-center gap-2">
+                    <i class="bi bi-geo-alt-fill detail-accent-icon" aria-hidden="true"></i> Punto de Encuentro y Retiro
                   </h3>
-                  <p class="small text-beige-content mb-0">
+                  <p class="small detail-body-copy mb-0">
                     {{ experience.meetingPoint || 'Retiro en hoteles y hospedajes de Providencia, Las Condes, Vitacura y Santiago Centro (o punto de encuentro coordinado post-reserva).' }}
                   </p>
                 </div>
               </div>
               <div class="col-md-6">
-                <div class="p-3 rounded-4 h-100 border border-light border-opacity-25" style="background-color: #083D39;">
-                  <h3 class="h6 fw-bold text-beige mb-2 d-flex align-items-center gap-2">
-                    <i class="bi bi-calendar-check-fill" aria-hidden="true"></i> Cancelación y Reprogramación
+                <div class="p-4 rounded-4 h-100 detail-sand-box">
+                  <h3 class="h6 fw-bold detail-sub-heading mb-2 d-flex align-items-center gap-2">
+                    <i class="bi bi-calendar-check-fill detail-accent-icon" aria-hidden="true"></i> Cancelación y Reprogramación
                   </h3>
-                  <p class="small text-beige-content mb-0">
+                  <p class="small detail-body-copy mb-0">
                     {{ experience.cancellationPolicy || 'Más de 48 horas antes: 100% de devolución o reprogramación gratuita. Entre 48 y 24 horas: 50% de devolución. Reprogramación o reembolso 100% por clima.' }}
                   </p>
                 </div>
@@ -584,9 +586,9 @@ const handleBookWhatsApp = () => {
           </div>
 
           <!-- Qué debes traer contigo / Equipamiento Sugerido -->
-          <div class="p-4 p-md-5 rounded-4 premium-green-card mb-5">
-            <h3 class="h5 fw-bold mb-4 d-flex align-items-center gap-3 text-beige">
-              <i class="bi bi-backpack4-fill text-beige fs-4" aria-hidden="true"></i>
+          <div class="p-4 p-md-5 rounded-4 detail-editorial-card mb-5">
+            <h3 class="h4 fw-semibold mb-4 d-flex align-items-center gap-3 detail-section-heading">
+              <i class="bi bi-backpack4-fill detail-accent-icon fs-4" aria-hidden="true"></i>
               <span>Qué debes traer contigo</span>
             </h3>
             <div class="row g-4 pt-2">
@@ -594,9 +596,9 @@ const handleBookWhatsApp = () => {
                 <ul class="list-unstyled mb-0 feature-checklist">
                   <li v-for="(gear, gIdx) in recommendedGear.slice(0, 3)" :key="gIdx" class="feature-item">
                     <span class="feature-icon-box">
-                      <i class="bi bi-check2 text-beige" aria-hidden="true"></i>
+                      <i class="bi bi-check2 detail-accent-icon" aria-hidden="true"></i>
                     </span>
-                    <span class="feature-text"><strong class="text-white">{{ gear.label }}</strong> {{ gear.detail }}</span>
+                    <span class="feature-text"><strong class="detail-strong-ink">{{ gear.label }}</strong> {{ gear.detail }}</span>
                   </li>
                 </ul>
               </div>
@@ -604,9 +606,9 @@ const handleBookWhatsApp = () => {
                 <ul class="list-unstyled mb-0 feature-checklist">
                   <li v-for="(gear, gIdx) in recommendedGear.slice(3)" :key="gIdx" class="feature-item">
                     <span class="feature-icon-box">
-                      <i class="bi bi-check2 text-beige" aria-hidden="true"></i>
+                      <i class="bi bi-check2 detail-accent-icon" aria-hidden="true"></i>
                     </span>
-                    <span class="feature-text"><strong class="text-white">{{ gear.label }}</strong> {{ gear.detail }}</span>
+                    <span class="feature-text"><strong class="detail-strong-ink">{{ gear.label }}</strong> {{ gear.detail }}</span>
                   </li>
                 </ul>
               </div>
@@ -614,22 +616,41 @@ const handleBookWhatsApp = () => {
           </div>
 
           <!-- Galería Fotográfica de la Experiencia -->
-          <div v-if="experience.gallery && experience.gallery.length > 0" class="p-4 p-md-5 rounded-4 premium-green-card mb-5">
-            <h2 class="h4 fw-bold mb-4 text-beige display-6">Galería Fotográfica</h2>
+          <div v-if="experience.gallery && experience.gallery.length > 0" class="p-4 p-md-5 rounded-4 detail-editorial-card mb-5">
+            <h2 class="h3 fw-semibold mb-4 detail-section-heading">Galería Fotográfica</h2>
             <div class="row g-4">
               <div v-for="(img, index) in experience.gallery" :key="index" class="col-6 col-md-4">
-                <div class="rounded-4 overflow-hidden shadow-sm ratio ratio-4x3 border border-light border-opacity-25 cursor-pointer hover-lift">
+                <div class="rounded-4 overflow-hidden shadow-sm ratio ratio-4x3 border border-light-subtle cursor-pointer hover-lift">
                   <img :src="img.url" :alt="img.alt || experience.title" loading="lazy" decoding="async" class="w-100 h-100 object-fit-cover hover-zoom">
                 </div>
               </div>
             </div>
           </div>
+
+          <!-- Bloque de Garantías Oficiales del Tour (Movido aquí para mantener la tarjeta sticky compacta y visible en todo el scroll) -->
+          <div class="p-4 p-md-5 rounded-4 detail-editorial-card">
+            <h2 class="h4 fw-semibold mb-4 d-flex align-items-center gap-2 detail-section-heading">
+              <i class="bi bi-shield-check detail-accent-icon fs-4" aria-hidden="true"></i>
+              <span>Garantías Oficiales del Tour</span>
+            </h2>
+            <ul class="list-unstyled mb-0 feature-checklist">
+              <li v-for="(g, gIdx) in displayedGuarantees" :key="gIdx" class="feature-item">
+                <span class="feature-icon-box">
+                  <i class="bi bi-patch-check-fill detail-accent-icon" aria-hidden="true"></i>
+                </span>
+                <span class="feature-text">
+                  <strong v-if="g.includes(':')" class="detail-strong-ink">{{ g.split(':')[0] }}:</strong>
+                  {{ g.includes(':') ? g.slice(g.indexOf(':') + 1) : g }}
+                </span>
+              </li>
+            </ul>
+          </div>
         </div>
 
-        <!-- Sidebar / Booking Widget -->
+        <!-- Sidebar / Booking Widget Compacto Sticky -->
         <div id="booking-section" class="col-lg-4">
-          <div class="sticky-top" style="top: 108px; z-index: 10;">
-            <div class="booking-sidebar p-4 p-md-5 rounded-4 premium-green-card">
+          <div class="sticky-top" style="top: 94px; z-index: 10;">
+            <div class="booking-sidebar p-4 rounded-4 premium-green-card">
               
               <!-- Estado Pausado / Fuera de Temporada -->
               <div v-if="isTourPaused" class="text-center py-2">
@@ -651,15 +672,12 @@ const handleBookWhatsApp = () => {
               </div>
 
               <template v-else>
-              <span class="badge fw-bold px-3 py-1 mb-3 text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.1em; background-color: #E7DCC3 !important; color: #0D5B57 !important;">
-                Cotización en Vivo
-              </span>
-              <h3 class="h4 fw-bold text-beige mb-4 display-6">Reserva tu Cupo</h3>
+              <h3 class="h3 fw-semibold mb-3 font-serif" style="color: #F6FAF9 !important;">Reserva tu cupo</h3>
 
               <!-- Controles de Fecha y Pasajeros -->
-              <div class="p-3 rounded-4 mb-4 border border-light border-opacity-25 shadow-sm" style="background-color: #083D39;">
+              <div class="p-3 rounded-4 mb-3 border border-light border-opacity-25 shadow-sm" style="background-color: rgba(24, 58, 56, 0.42);">
                 <!-- Fecha -->
-                <div class="mb-4">
+                <div class="mb-3">
                   <label for="detail-date-input" class="form-label small fw-bold text-beige mb-2 d-flex align-items-center">
                     <i class="bi bi-calendar-event me-2 text-beige" aria-hidden="true"></i>Fecha de Excursión
                   </label>
@@ -680,13 +698,13 @@ const handleBookWhatsApp = () => {
                 <div>
                   <label for="detail-pax-input" class="form-label small fw-bold text-beige mb-2 d-flex justify-content-between align-items-center">
                     <span><i class="bi bi-people-fill me-2 text-beige" aria-hidden="true"></i>Pasajeros ({{ minPax }}–{{ Math.max(minPax, maxPax) }})</span>
-                    <span class="badge fw-bold" style="background-color: #E7DCC3 !important; color: #0D5B57 !important;">{{ paxCount }} {{ paxCount === 1 ? 'persona' : 'personas' }}</span>
+                    <span class="badge fw-bold" style="background-color: #CFE6E3 !important; color: #0D5B57 !important;">{{ paxCount }} {{ paxCount === 1 ? 'persona' : 'personas' }}</span>
                   </label>
                   <div class="d-flex align-items-center gap-3">
                     <button 
                       type="button" 
                       class="btn btn-outline-light rounded-circle fw-bold d-flex align-items-center justify-content-center transition-all flex-shrink-0" 
-                      style="width: 44px; height: 44px; border-color: rgba(231,220,195,0.4); color: #E7DCC3;"
+                      style="width: 42px; height: 42px; border-color: rgba(207, 230, 227,0.4); color: #CFE6E3;"
                       aria-label="Disminuir pasajeros"
                       @click="decrementPax"
                       :disabled="paxCount <= minPax"
@@ -704,7 +722,7 @@ const handleBookWhatsApp = () => {
                     <button 
                       type="button" 
                       class="btn btn-outline-light rounded-circle fw-bold d-flex align-items-center justify-content-center transition-all flex-shrink-0" 
-                      style="width: 44px; height: 44px; border-color: rgba(231,220,195,0.4); color: #E7DCC3;"
+                      style="width: 42px; height: 42px; border-color: rgba(207, 230, 227,0.4); color: #CFE6E3;"
                       aria-label="Aumentar pasajeros"
                       @click="incrementPax"
                       :disabled="paxCount >= maxPax"
@@ -715,96 +733,65 @@ const handleBookWhatsApp = () => {
                 </div>
               </div>
 
-              <!-- Desglose de Precios -->
-              <div class="rounded-4 p-4 shadow-sm mb-4 border border-light border-opacity-25" style="background-color: #083D39;">
-                <div class="d-flex justify-content-between align-items-center mb-3 pb-3 border-bottom border-light border-opacity-25 small">
-                  <span class="text-beige fw-medium">Tarifa por persona:</span>
-                  <span class="fw-bold text-white">{{ formatCLP(experience.pricing.basePrice) }}</span>
+              <!-- Desglose de Precios Compacto -->
+              <div class="rounded-4 p-3 shadow-sm mb-3 border border-light border-opacity-25" style="background-color: rgba(24, 58, 56, 0.42);">
+                <div class="d-flex justify-content-between align-items-center gap-3 mb-2 pb-2 border-bottom border-light border-opacity-25 small">
+                  <span class="text-beige fw-medium">Tarifa adulto por persona:</span>
+                  <span class="fw-bold text-white tabular-nums">{{ formatCLP(experience.pricing.basePrice) }}</span>
                 </div>
-                <div class="d-flex justify-content-between align-items-center mb-3 pb-3 border-bottom border-light border-opacity-25 small">
+                <div
+                  v-if="experience.pricing.childPrice !== null && experience.pricing.childPrice !== undefined"
+                  class="d-flex justify-content-between align-items-center gap-3 mb-2 pb-2 border-bottom border-light border-opacity-25 small"
+                >
+                  <span class="text-beige fw-medium">Tarifa niño (hasta {{ Math.min(13, experience.pricing.childMaxAge || 13) }} años):</span>
+                  <span class="fw-bold tabular-nums" style="color: #CFE6E3;">{{ formatCLP(experience.pricing.childPrice) }}</span>
+                </div>
+                <div class="d-flex justify-content-between align-items-center gap-3 mb-2 pb-2 border-bottom border-light border-opacity-25 small">
                   <span class="text-beige fw-medium">Cantidad de viajeros:</span>
-                  <span class="fw-bold text-white">× {{ paxCount }}</span>
+                  <span class="fw-bold text-white tabular-nums">× {{ paxCount }}</span>
                 </div>
-                <div class="d-flex justify-content-between align-items-center mb-3 pb-3 border-bottom border-light border-opacity-25 small">
-                  <span class="text-beige fw-medium">Dificultad técnica:</span>
-                  <span class="fw-bold text-white">{{ formatDifficulty(experience.difficulty) }}</span>
-                </div>
-                <div class="d-flex justify-content-between align-items-center mb-3 pb-3 border-bottom border-light border-opacity-25 small">
+                <div class="d-flex justify-content-between align-items-center gap-3 mb-2 pb-2 border-bottom border-light border-opacity-25 small">
                   <span class="text-beige fw-medium">Idiomas de guiado:</span>
                   <span class="fw-bold text-white text-end">{{ formatLanguages(experience.languages) }}</span>
                 </div>
-                <!-- Total Principal en CLP -->
-                <div class="mt-4 pt-3 border-top border-light border-opacity-25">
-                  <span class="small text-beige d-block text-uppercase fw-bold mb-1 tracking-wide" style="font-size: 0.72rem;">Total Calculado</span>
-                  <span class="fs-2 fw-bold text-white font-sans notranslate" translate="no">{{ formatCLP(totalPriceCLP) }}</span>
-                </div>
 
-                <!-- Referencia de Precios en Otras Monedas para Extranjeros -->
-                <div class="mt-3 pt-3 border-top border-light border-opacity-25">
-                  <div class="d-flex align-items-center justify-content-between mb-2">
-                    <span class="small fw-semibold text-beige d-flex align-items-center gap-1" style="font-size: 0.75rem;">
-                      <i class="bi bi-globe2 text-warning" aria-hidden="true"></i>
-                      <span>Referencia en otras monedas:</span>
-                    </span>
-                    <span class="small text-white opacity-75" style="font-size: 0.68rem;">(Aproximado)</span>
+                <!-- Total Principal en CLP + Monedas -->
+                <div class="d-flex justify-content-between align-items-end gap-2 mt-2 pt-1">
+                  <div>
+                    <span class="small text-beige d-block text-uppercase fw-bold tracking-wide" style="font-size: 0.68rem;">Total Calculado</span>
+                    <span class="fs-2 fw-bold text-white font-sans tabular-nums notranslate" translate="no">{{ formatCLP(totalPriceCLP) }}</span>
                   </div>
-                  <div class="d-flex align-items-center gap-2">
-                    <div class="flex-fill p-2 rounded-3 text-center border border-light border-opacity-25 shadow-sm" style="background: rgba(6, 30, 28, 0.75);">
-                      <span class="d-block text-beige-muted small text-uppercase fw-bold mb-1" style="font-size: 0.68rem; letter-spacing: 0.04em;">
-                        Dólar (USD)
-                      </span>
-                      <strong class="text-white font-sans notranslate" translate="no" style="font-size: 0.95rem;">{{ formattedUSD }}</strong>
-                    </div>
-                    <div class="flex-fill p-2 rounded-3 text-center border border-light border-opacity-25 shadow-sm" style="background: rgba(6, 30, 28, 0.75);">
-                      <span class="d-block text-beige-muted small text-uppercase fw-bold mb-1" style="font-size: 0.68rem; letter-spacing: 0.04em;">
-                        Reales (BRL)
-                      </span>
-                      <strong class="text-white font-sans notranslate" translate="no" style="font-size: 0.95rem;">{{ formattedBRL }}</strong>
-                    </div>
+                  <div class="text-end tabular-nums">
+                    <span class="d-block small text-white fw-semibold" style="font-size: 0.74rem;">USD {{ formattedUSD }}</span>
+                    <span class="d-block small fw-bold" style="font-size: 0.74rem; color: #CFE6E3;">BRL {{ formattedBRL }}</span>
                   </div>
                 </div>
               </div>
 
               <!-- Acciones de Pago -->
-              <div class="d-flex flex-column gap-3">
+              <div class="d-flex flex-column gap-2">
                 <button
                   type="button"
-                  class="btn btn-beige-solid w-100 py-3 px-4 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm rounded-pill transition-all kowalski-btn"
+                  class="btn btn-beige-solid w-100 py-2 px-4 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm rounded-pill transition-all kowalski-btn"
+                  style="min-height: 46px;"
                   :disabled="!hasAvailableDates || isLoadingAvailability || maxPax < minPax"
                   @click="handleGoToWebpay"
                 >
                   <span class="fw-bold fs-6">Pagar con</span>
-                  <img src="/webpay-logo-transparent.png" alt="Webpay.cl Transbank" width="90" height="30" style="height: 30px; width: auto; object-fit: contain;" />
+                  <img src="/webpay-logo-transparent.png" alt="Webpay.cl Transbank" width="84" height="28" style="height: 28px; width: auto; object-fit: contain;" />
                 </button>
                 <button
                   type="button"
-                  class="btn btn-outline-beige w-100 py-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm rounded-pill transition-all kowalski-btn"
+                  class="btn btn-outline-beige w-100 py-2 fw-bold d-flex align-items-center justify-content-center gap-2 shadow-sm rounded-pill transition-all kowalski-btn"
+                  style="min-height: 44px; font-size: 0.9rem;"
                   :disabled="!hasAvailableDates || isLoadingAvailability || maxPax < minPax"
                   @click="handleAddToCart"
                 >
-                  <i class="bi bi-cart-plus-fill fs-5" aria-hidden="true"></i> Añadir al Carrito
+                  <i class="bi bi-cart-plus-fill" aria-hidden="true"></i> Añadir al Carrito
                 </button>
-                <button type="button" class="btn btn-whatsapp-custom w-100 py-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm rounded-pill transition-all kowalski-btn" @click="handleBookWhatsApp">
-                  <i class="bi bi-whatsapp fs-5" aria-hidden="true"></i> Reservar vía WhatsApp
+                <button type="button" class="btn btn-whatsapp-custom w-100 py-2 fw-bold d-flex align-items-center justify-content-center gap-2 shadow-sm rounded-pill transition-all kowalski-btn" style="min-height: 44px; font-size: 0.9rem;" @click="handleBookWhatsApp">
+                  <i class="bi bi-whatsapp" aria-hidden="true"></i> Reservar vía WhatsApp
                 </button>
-              </div>
-
-              <!-- Bloque de Garantías y Confianza Oficial Wamani (Personalizables en Admin) -->
-              <div class="mt-4 p-4 rounded-4 shadow-sm border border-light border-opacity-25" style="background-color: #083D39;">
-                <span class="small fw-bold text-beige text-uppercase d-flex align-items-center gap-2 mb-3 tracking-wide" style="font-size: 0.74rem;">
-                  <i class="bi bi-shield-check fs-5 text-beige" aria-hidden="true"></i> Garantías Oficiales del Tour
-                </span>
-                <ul class="list-unstyled mb-0 small text-beige-content d-flex flex-column gap-3 lh-base" style="font-size: 0.82rem;">
-                  <li v-for="(g, gIdx) in displayedGuarantees" :key="gIdx" class="d-flex align-items-start gap-2">
-                    <span class="d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width: 18px; height: 18px; margin-top: 1px;">
-                      <i class="bi bi-patch-check-fill text-warning fs-6" style="line-height: 1;" aria-hidden="true"></i>
-                    </span>
-                    <span class="flex-grow-1" style="line-height: 1.45;">
-                      <strong v-if="g.includes(':')" class="text-white">{{ g.split(':')[0] }}:</strong>
-                      {{ g.includes(':') ? g.slice(g.indexOf(':') + 1) : g }}
-                    </span>
-                  </li>
-                </ul>
               </div>
               </template>
 
@@ -819,9 +806,9 @@ const handleBookWhatsApp = () => {
     <div v-if="!isTourPaused" class="d-lg-none fixed-bottom p-3 border-top border-light border-opacity-25 shadow-lg" style="background-color: #0D5B57 !important; z-index: 1035;">
       <div class="d-flex align-items-center justify-content-between gap-2">
         <div>
-          <span class="small text-beige opacity-75 d-block" style="font-size: 0.72rem; color: #E7DCC3 !important;">Desde</span>
-          <strong class="fs-5 font-monospace text-white notranslate" translate="no">{{ formatCLP(experience.pricing.basePrice) }}</strong>
-          <span class="small text-beige opacity-75 ms-1" style="font-size: 0.7rem; color: #E7DCC3 !important;">/ pax</span>
+          <span class="small text-beige opacity-75 d-block" style="font-size: 0.72rem; color: #CFE6E3 !important;">Desde</span>
+          <strong class="fs-5 font-sans tabular-nums text-white notranslate" translate="no">{{ formatCLP(experience.pricing.basePrice) }}</strong>
+          <span class="small text-beige opacity-75 ms-1" style="font-size: 0.7rem; color: #CFE6E3 !important;">/ pax</span>
         </div>
         <a href="#booking-section" class="btn btn-beige-gold px-4 py-2 fw-bold d-flex align-items-center gap-2 text-decoration-none shadow rounded-pill" style="font-size: 0.9rem;">
           <i class="bi bi-calendar2-check-fill" aria-hidden="true"></i> Reservar Cupos
@@ -836,12 +823,30 @@ const handleBookWhatsApp = () => {
 @import '@/assets/styles/variables';
 
 .experience-detail-page {
-  background-color: $verde-wamani !important;
+  background-color: var(--wamani-canvas) !important;
+  color: var(--wamani-ink);
 }
 
-@media (max-width: 991.98px) {
-  .experience-detail-page {
-    padding-bottom: 92px;
+.btn-back-catalog {
+  background-color: #FFFFFF;
+  color: #0D5B57;
+  border: 1px solid rgba(13, 91, 87, 0.18);
+  border-radius: 999px;
+  padding: 0.48rem 0.95rem;
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  font-weight: 600;
+  box-shadow: 0 6px 16px -10px rgba(8, 52, 50, 0.18);
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+
+  &:hover {
+    background-color: #F1F7F6;
+    border-color: rgba(13, 91, 87, 0.36);
+    transform: translateX(-2px);
+  }
+
+  &:active {
+    transform: scale(0.96);
   }
 }
 
@@ -861,28 +866,30 @@ const handleBookWhatsApp = () => {
 .hero-gradient-overlay {
   background: linear-gradient(
     180deg, 
-    rgba(6, 26, 25, 0.55) 0%, 
-    rgba(6, 26, 25, 0.38) 50%, 
-    rgba(3, 16, 15, 0.84) 100%
+    rgba(9, 47, 45, 0.45) 0%, 
+    rgba(9, 47, 45, 0.28) 45%, 
+    rgba(9, 47, 45, 0.84) 100%
   );
 }
 
 .tour-hero-title {
-  font-family: 'Caveat', cursive !important;
-  font-size: clamp(2.5rem, 5vw, 4.5rem) !important;
-  line-height: 1.12;
-  color: #FFFFFF !important;
-  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.95), 0 2px 8px rgba(0, 0, 0, 0.85);
+  font-family: var(--font-display) !important;
+  font-size: clamp(2.7rem, 5.2vw, 4.5rem) !important;
+  font-weight: 600 !important;
+  line-height: 1.06;
+  letter-spacing: -0.015em;
+  color: #F6FAF9 !important;
+  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.65);
   max-width: 950px;
 }
 
 .tour-hero-subtitle {
-  color: #E7DCC3 !important;
-  font-size: clamp(1.15rem, 2vw, 1.5rem);
-  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.95);
-  font-family: 'Montserrat', sans-serif !important;
-  font-weight: 600;
-  line-height: 1.45;
+  color: #CFE6E3 !important;
+  font-size: clamp(1.06rem, 1.75vw, 1.32rem);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.75);
+  font-family: var(--font-sans) !important;
+  font-weight: 500;
+  line-height: 1.48;
 }
 
 .hero-pills-row {
@@ -891,12 +898,12 @@ const handleBookWhatsApp = () => {
 }
 
 .hero-pill-badge {
-  background-color: #0A4945 !important;
-  color: #F7F4EC !important;
-  border: 1px solid rgba(231, 220, 195, 0.35) !important;
+  background-color: #275A57 !important;
+  color: #F1F7F6 !important;
+  border: 1px solid rgba(207, 230, 227, 0.35) !important;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3) !important;
   backdrop-filter: blur(8px);
-  font-family: 'Montserrat', sans-serif !important;
+  font-family: var(--font-sans) !important;
   font-size: 0.86rem !important;
   font-weight: 700 !important;
   letter-spacing: 0.03em;
@@ -917,21 +924,21 @@ const handleBookWhatsApp = () => {
   white-space: nowrap;
 
   i {
-    color: #E7DCC3 !important;
+    color: #CFE6E3 !important;
     font-size: 1rem;
     flex-shrink: 0;
     transition: transform 0.25s ease, color 0.25s ease;
   }
 
   span {
-    color: #F7F4EC !important;
+    color: #F1F7F6 !important;
     line-height: 1;
   }
 
   &:hover {
     background-color: #0D5B57 !important;
-    border-color: #E7DCC3 !important;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), 0 0 12px rgba(231, 220, 195, 0.35) !important;
+    border-color: #CFE6E3 !important;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), 0 0 12px rgba(207, 230, 227, 0.35) !important;
     transform: translateY(-2px);
     color: #FFFFFF !important;
 
@@ -979,16 +986,16 @@ const handleBookWhatsApp = () => {
 }
 
 .text-beige {
-  color: #E7DCC3 !important;
+  color: #CFE6E3 !important;
 }
 
 .text-beige-muted {
-  color: #E7DCC3 !important;
+  color: #CFE6E3 !important;
   opacity: 0.85;
 }
 
 .text-beige-content {
-  color: #F7F4EC !important;
+  color: #F1F7F6 !important;
   font-size: 1.02rem;
   line-height: 1.8;
 }
@@ -999,9 +1006,9 @@ const handleBookWhatsApp = () => {
     align-items: flex-start;
     gap: 0.75rem;
     margin-bottom: 0.85rem;
-    color: #F7F4EC;
-    font-size: 1.02rem;
-    line-height: 1.6;
+    color: #4C4C4C;
+    font-size: 0.98rem;
+    line-height: 1.62;
 
     &:last-child {
       margin-bottom: 0;
@@ -1017,11 +1024,10 @@ const handleBookWhatsApp = () => {
       margin-top: 3px;
 
       i {
-        color: #E7DCC3 !important;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-size: 1.15rem;
+        font-size: 1.1rem;
         line-height: 1;
 
         &::before {
@@ -1033,42 +1039,140 @@ const handleBookWhatsApp = () => {
 
     .feature-text {
       flex: 1;
-      line-height: 1.6;
+      line-height: 1.62;
+      color: #4C4C4C;
     }
   }
 }
 
-.premium-green-card {
-  background-color: #0A4945 !important;
-  border: 1px solid rgba(231, 220, 195, 0.32) !important;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.28) !important;
-  transition: all 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-  color: #F7F4EC !important;
+.detail-editorial-card {
+  background-color: #FFFFFF !important;
+  border: 1px solid rgba(20, 126, 121, 0.13) !important;
+  box-shadow: 0 10px 30px -14px rgba(9, 47, 45, 0.1) !important;
+  color: #1C1C1E !important;
 }
 
-.key-fact-card {
-  background-color: #0A4945 !important;
-  border: 1px solid rgba(231, 220, 195, 0.32) !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22) !important;
-  border-radius: 20px;
-  color: #F7F4EC !important;
+.detail-section-heading {
+  font-family: var(--font-display) !important;
+  color: #0D5B57 !important;
+  letter-spacing: -0.012em;
+}
 
-  &:hover {
-    transform: translateY(-4px);
-    border-color: rgba(231, 220, 195, 0.75) !important;
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35) !important;
+.detail-sub-heading {
+  color: #0D5B57 !important;
+  letter-spacing: 0.08em;
+}
+
+.detail-body-copy {
+  color: #4C4C4C !important;
+  font-size: 1.01rem;
+  line-height: 1.78;
+}
+
+.detail-strong-ink {
+  color: #1C1C1E !important;
+}
+
+.detail-accent-icon {
+  color: #147E79 !important;
+}
+
+.detail-muted-icon {
+  color: #6E6D68 !important;
+}
+
+.detail-sand-box {
+  background-color: #F1F7F6;
+  border: 1px solid rgba(20, 126, 121, 0.15);
+}
+
+.detail-itinerary-row {
+  border-bottom: 1px solid rgba(20, 126, 121, 0.12);
+
+  &:last-child {
+    border-bottom: none;
+    margin-bottom: 0 !important;
+    padding-bottom: 0 !important;
   }
 }
 
+.detail-step-circle {
+  width: 44px;
+  height: 44px;
+  background-color: #0D5B57;
+  color: #F6FAF9;
+}
+
+.detail-step-title {
+  font-family: var(--font-display) !important;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #1C1C1E !important;
+}
+
+.detail-step-time {
+  color: #147E79 !important;
+  font-weight: 600;
+}
+
+.detail-time-pill {
+  display: inline-flex;
+  align-items: center;
+  background-color: #E3F0EE;
+  color: #0D5B57;
+  border: 1px solid rgba(20, 126, 121, 0.2);
+  border-radius: 50px;
+  padding: 0.2rem 0.7rem;
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.premium-green-card {
+  background: linear-gradient(155deg, #275A57 0%, #316A66 60%, #3A7671 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow: 0 18px 40px -16px rgba(31, 74, 71, 0.32) !important;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+  color: #F8FCFB !important;
+}
+
+.key-fact-card {
+  background-color: #FFFFFF !important;
+  border: 1px solid rgba(20, 126, 121, 0.14) !important;
+  box-shadow: 0 6px 20px -10px rgba(9, 47, 45, 0.1) !important;
+  border-radius: 18px;
+  color: #1C1C1E !important;
+
+  &:hover {
+    transform: translateY(-3px);
+    border-color: rgba(20, 126, 121, 0.34) !important;
+    box-shadow: 0 14px 28px -12px rgba(9, 47, 45, 0.18) !important;
+  }
+}
+
+.detail-fact-icon {
+  color: #147E79;
+}
+
+.detail-fact-label {
+  color: #6E6D68;
+  font-size: 0.7rem;
+}
+
+.detail-fact-value {
+  color: #1C1C1E;
+}
+
 .premium-green-input {
-  background-color: #052624 !important;
-  border: 1px solid rgba(231, 220, 195, 0.3) !important;
+  background-color: #1E4B48 !important;
+  border: 1px solid rgba(207, 230, 227, 0.32) !important;
   color: #FFFFFF !important;
   
   &:focus {
-    border-color: #E7DCC3 !important;
-    box-shadow: 0 0 0 3px rgba(231, 220, 195, 0.25) !important;
-    background-color: #072F2D !important;
+    border-color: #CFE6E3 !important;
+    box-shadow: 0 0 0 3px rgba(207, 230, 227, 0.22) !important;
+    background-color: #245754 !important;
   }
 }
 
@@ -1085,29 +1189,29 @@ const handleBookWhatsApp = () => {
 
 .btn-beige-solid,
 .btn-beige-gold {
-  background: #E7DCC3 !important;
-  background-color: #E7DCC3 !important;
-  color: #0D5B57 !important;
-  border: 1px solid #E7DCC3 !important;
+  background: #F6FAF9 !important;
+  background-color: #F6FAF9 !important;
+  color: #0A423F !important;
+  border: 1px solid rgba(255, 255, 255, 0.65) !important;
   font-weight: 700;
   border-radius: 9999px !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25) !important;
+  box-shadow: 0 6px 18px -6px rgba(7, 36, 34, 0.28) !important;
   cursor: pointer;
 
   span {
-    color: #0D5B57 !important;
+    color: #0A423F !important;
   }
 
   &:hover {
-    background: #F7F1E1 !important;
-    background-color: #F7F1E1 !important;
-    border-color: #F7F1E1 !important;
-    color: #083D39 !important;
+    background: #E3F0EE !important;
+    background-color: #E3F0EE !important;
+    border-color: #E3F0EE !important;
+    color: #083432 !important;
     transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(231, 220, 195, 0.6) !important;
+    box-shadow: 0 10px 24px -6px rgba(7, 36, 34, 0.36) !important;
 
     span {
-      color: #083D39 !important;
+      color: #083432 !important;
     }
   }
 
@@ -1118,11 +1222,11 @@ const handleBookWhatsApp = () => {
 
 .btn-outline-beige {
   background: transparent !important;
-  color: #E7DCC3 !important;
-  border: 1.5px solid #E7DCC3 !important;
+  color: #E3F0EE !important;
+  border: 1.5px solid rgba(227, 240, 238, 0.62) !important;
 
   &:hover {
-    background: rgba(231, 220, 195, 0.15) !important;
+    background: rgba(227, 240, 238, 0.14) !important;
     color: #FFFFFF !important;
     border-color: #FFFFFF !important;
     transform: translateY(-2px);
@@ -1130,13 +1234,13 @@ const handleBookWhatsApp = () => {
 }
 
 .btn-whatsapp-custom {
-  background-color: #128C43;
-  color: #FFFFFF;
-  border: none;
+  background-color: #016E73 !important;
+  color: #FFFFFF !important;
+  border: 1px solid rgba(227, 240, 238, 0.3) !important;
 
   &:hover {
-    background-color: #0F7538;
-    color: #FFFFFF;
+    background-color: #028187 !important;
+    color: #FFFFFF !important;
   }
 }
 

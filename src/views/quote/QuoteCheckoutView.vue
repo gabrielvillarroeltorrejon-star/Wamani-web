@@ -4,14 +4,25 @@ import { useRoute, useRouter } from 'vue-router';
 import { useContentStore } from '@/shared/stores/contentStore';
 import { formatRut, validateRut } from '@/shared/lib/rutUtils';
 import { formatCLP } from '@/shared/lib/formatters';
-import { formatConvertedFromCLP } from '@/shared/lib/currency';
+import {
+  DEFAULT_CLP_PER_UNIT,
+  convertCLPByRate,
+  formatMoney,
+  formatConvertedFromCLP,
+  type SupportedCurrency
+} from '@/shared/lib/currency';
 
 interface QuoteItemPayload {
   id: string;
+  tourId?: string;
   title: string;
   description: string;
   quantity?: number;
+  adultsCount?: number;
+  childrenCount?: number;
   unitPrice: number;
+  childUnitPrice?: number | null;
+  childMaxAge?: number | null;
   defaultDate?: string;
   defaultTimeSlot?: string;
 }
@@ -28,6 +39,8 @@ interface CustomQuotePayload {
   defaultPax: number;
   discountAmount: number;
   taxMode: 'iva_incluido' | 'factura' | 'exento' | 'neto_mas_iva';
+  currency?: SupportedCurrency;
+  exchangeRate?: number;
   notes: string;
   validUntil: string;
   items: QuoteItemPayload[];
@@ -41,7 +54,12 @@ interface ResolvedQuoteItem {
   title: string;
   description: string;
   quantity: number;
+  adultsCount: number;
+  childrenCount: number;
   unitPrice: number;
+  childUnitPrice: number | null;
+  childMaxAge: number | null;
+  childSavingsCLP: number;
   lineTotal: number;
   imageUrl: string;
   dateLabel: string;
@@ -153,20 +171,74 @@ const quoteDefaultPax = computed(() => Math.max(1, Math.min(30, Number(quote.val
 const resolvedItems = computed<ResolvedQuoteItem[]>(() => {
   if (!quote.value || !Array.isArray(quote.value.items)) return [];
   return quote.value.items.map((item, idx) => {
-    const qty = Math.max(1, Math.min(30, Math.floor(Number(item.quantity) || quoteDefaultPax.value)));
+    const hasSplit = item.adultsCount !== undefined || item.childrenCount !== undefined;
+    const adultsCount = hasSplit
+      ? Math.max(0, Math.min(30, Math.floor(Number(item.adultsCount) || 0)))
+      : Math.max(1, Math.min(30, Math.floor(Number(item.quantity) || quoteDefaultPax.value)));
+    const childrenCount = hasSplit
+      ? Math.max(0, Math.min(30, Math.floor(Number(item.childrenCount) || 0)))
+      : 0;
+    const qty = Math.max(1, Math.min(30, adultsCount + childrenCount));
     const unit = Math.round(Number(item.unitPrice) || 0);
+    const hasChildPrice =
+      item.childUnitPrice !== null &&
+      item.childUnitPrice !== undefined &&
+      Number.isFinite(Number(item.childUnitPrice)) &&
+      Number(item.childUnitPrice) >= 0;
+    const effectiveChildPrice = hasChildPrice ? Math.round(Number(item.childUnitPrice)) : unit;
+    const lineTotal = (adultsCount * unit) + (childrenCount * effectiveChildPrice);
+    const childSavingsCLP = childrenCount > 0 && unit > effectiveChildPrice
+      ? childrenCount * (unit - effectiveChildPrice)
+      : 0;
     return {
       key: `${item.id || idx}-${idx}`,
       title: item.title,
       description: item.description,
       quantity: qty,
+      adultsCount,
+      childrenCount,
       unitPrice: unit,
-      lineTotal: unit * qty,
-      imageUrl: findTourImage(item.title, item.id),
+      childUnitPrice: hasChildPrice ? effectiveChildPrice : null,
+      childMaxAge: item.childMaxAge ? Math.max(1, Math.min(13, Math.floor(Number(item.childMaxAge)))) : null,
+      childSavingsCLP,
+      lineTotal,
+      imageUrl: findTourImage(item.title, item.tourId || item.id),
       dateLabel: item.defaultDate || 'Fecha por confirmar',
       timeSlotLabel: formatTimeSlotLabel(item.defaultTimeSlot)
     };
   });
+});
+
+const quoteCurrency = computed<SupportedCurrency>(() => {
+  const raw = String(quote.value?.currency || 'CLP').trim().toUpperCase();
+  return (['CLP', 'USD', 'BRL', 'EUR'].includes(raw) ? raw : 'CLP') as SupportedCurrency;
+});
+
+const quoteExchangeRate = computed<number>(() => {
+  if (quoteCurrency.value === 'CLP') return 1;
+  const r = Number(quote.value?.exchangeRate);
+  return Number.isFinite(r) && r > 0 ? r : DEFAULT_CLP_PER_UNIT[quoteCurrency.value];
+});
+
+const formatQuoteAmount = (amountCLP: number): string => {
+  const cur = quoteCurrency.value;
+  const converted = convertCLPByRate(amountCLP, cur, quoteExchangeRate.value);
+  return formatMoney(converted, cur, { decimals: cur === 'CLP' ? 0 : 2 });
+};
+
+const totalChildSavingsCLP = computed(() =>
+  resolvedItems.value.reduce((sum, item) => sum + item.childSavingsCLP, 0)
+);
+
+const requiredChildSlots = computed(() =>
+  resolvedItems.value.reduce((max, item) => Math.max(max, item.childrenCount), 0)
+);
+
+const strictChildMaxAge = computed(() => {
+  const ages = resolvedItems.value
+    .filter((item) => item.childrenCount > 0)
+    .map((item) => Math.min(13, item.childMaxAge || 13));
+  return ages.length > 0 ? Math.min(...ages) : 13;
 });
 
 const paxCount = computed(() => {
@@ -448,6 +520,28 @@ const validateAndPayWebpay = async () => {
     }
   }
 
+  if (requiredChildSlots.value > 0) {
+    const allAges = [
+      titularAge.value !== '' ? Number(titularAge.value) : null,
+      ...accompanyingPassengers.value.map((c) => (c.age !== '' ? Number(c.age) : null))
+    ];
+    if (allAges.some((a) => a === null || !Number.isFinite(a) || a < 0)) {
+      reportValidationError(
+        `Esta propuesta incluye ${requiredChildSlots.value} tarifa(s) infantil(es) (máx. ${strictChildMaxAge.value} años). Ingresa la edad de todos los pasajeros para validar el beneficio.`,
+        accompanyingPassengers.value.length > 0 ? '#qt-comp-age-0' : '#qt-age'
+      );
+      return;
+    }
+    const eligibleChildren = allAges.filter((a) => a !== null && a <= strictChildMaxAge.value).length;
+    if (eligibleChildren < requiredChildSlots.value) {
+      reportValidationError(
+        `La tarifa infantil de esta cotización aplica hasta los ${strictChildMaxAge.value} años (${requiredChildSlots.value} cupo(s) infantil(es), detectados ${eligibleChildren}). Solicita un ajuste por WhatsApp si corresponde actualizar a tarifa adulto.`,
+        accompanyingPassengers.value.length > 0 ? '#qt-comp-age-0' : '#qt-age'
+      );
+      return;
+    }
+  }
+
   if (invoiceType.value === 'factura') {
     if (!billingBusinessName.value.trim() || !validateRut(billingRut.value) || !billingActivity.value.trim() || !billingAddress.value.trim()) {
       showOptionalDetails.value = true;
@@ -657,7 +751,7 @@ onMounted(async () => {
               <strong class="text-beige">{{ committedResult.customerEmail }}</strong>.
             </p>
 
-            <div class="text-start p-4 rounded-4 mb-4" style="background-color: #083D39; border: 1px solid rgba(231, 220, 195, 0.28);">
+            <div class="text-start p-4 rounded-4 mb-4" style="background-color: #1E4B48; border: 1px solid rgba(207, 230, 227, 0.28);">
               <div class="row g-3">
                 <div class="col-sm-6">
                   <div class="small text-beige-muted">Orden de Compra</div>
@@ -765,21 +859,21 @@ onMounted(async () => {
       <div v-else>
         <!-- Encabezado y barra de progreso -->
         <div class="mb-4">
-          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-            <span class="badge-beige-solid fw-bold px-3 py-1 rounded-pill font-monospace" style="font-size: 0.76rem; letter-spacing: 0.06em;">
-              COTIZACIÓN {{ quote.code }}
-            </span>
-            <span v-if="quote.destination" class="badge rounded-pill px-3 py-1 border border-light border-opacity-25 text-white" style="background-color: #083D39;">
-              <i class="bi bi-geo-alt-fill text-beige me-1" aria-hidden="true"></i>{{ quote.destination }}
-            </span>
-            <span v-if="quote.validUntil" class="small text-beige-muted ms-sm-1">
-              <i class="bi bi-calendar-check me-1" aria-hidden="true"></i>Válida hasta {{ quote.validUntil }}
-            </span>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2" style="font-size: 0.875rem; color: #CFE6E3;">
+            <span class="fw-semibold tabular-nums">Cotización {{ quote.code }}</span>
+            <template v-if="quote.destination">
+              <span class="opacity-50">·</span>
+              <span>{{ quote.destination }}</span>
+            </template>
+            <template v-if="quote.validUntil">
+              <span class="opacity-50">·</span>
+              <span class="tabular-nums">Válida hasta {{ quote.validUntil }}</span>
+            </template>
           </div>
 
           <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-end gap-3">
             <div>
-              <h1 class="h2 font-serif fw-bold text-white mb-1">Revisa tu Cotización y Completa tu Reserva</h1>
+              <h1 class="h2 font-serif fw-semibold text-white mb-1">Revisa tu cotización y completa tu reserva</h1>
               <p class="text-beige-content mb-0">
                 Verifica los tours, fechas y pasajeros acordados, completa la ficha de viajeros y paga seguro con Webpay.
               </p>
@@ -817,19 +911,19 @@ onMounted(async () => {
           <div class="col-12 col-lg-8 d-flex flex-column gap-4">
 
             <!-- PASO 1: DETALLE DE PROPUESTA CONFIRMADA (SOLO LECTURA) -->
-            <section class="premium-green-card p-4 p-md-5 rounded-4">
-              <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 pb-3 border-bottom border-light border-opacity-15">
+            <section class="quote-editorial-card p-4 p-md-5 rounded-4">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 pb-3 border-bottom" style="border-color: #C8DDD9 !important;">
                 <div>
-                  <h2 class="h5 fw-bold text-beige mb-1 d-flex align-items-center gap-2">
+                  <h2 class="h4 fw-bold editorial-serif mb-1 d-flex align-items-center gap-2" style="color: #0D5B57;">
                     <i class="bi bi-patch-check-fill" aria-hidden="true"></i>
                     <span>1. Detalle de tu Propuesta Confirmada</span>
                   </h2>
-                  <p class="small text-beige-muted mb-0">
+                  <p class="small mb-0" style="color: #4C4C4C;">
                     Experiencias, fechas, horarios y tarifa oficial acordados con nuestro equipo.
                   </p>
                 </div>
 
-                <span class="pax-fixed-badge px-3 py-2 rounded-pill font-monospace small fw-bold text-beige d-inline-flex align-items-center gap-2">
+                <span class="px-3 py-2 rounded-pill small fw-bold d-inline-flex align-items-center gap-2 tabular-nums" style="background-color: #F1F7F6; color: #0D5B57; border: 1px solid #C8DDD9;">
                   <i class="bi bi-people-fill" aria-hidden="true"></i>
                   <span>{{ paxCount }} {{ paxCount === 1 ? 'Pasajero' : 'Pasajeros' }}</span>
                 </span>
@@ -838,9 +932,9 @@ onMounted(async () => {
               <!-- Tarjetas de experiencias en solo lectura -->
               <div class="d-flex flex-column gap-3">
                 <div
-                  v-for="(item, idx) in resolvedItems"
+                  v-for="item in resolvedItems"
                   :key="item.key"
-                  class="quote-tour-item is-selected p-3 p-md-4 rounded-4"
+                  class="quote-tour-editorial p-3 p-md-4 rounded-4"
                 >
                   <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-start gap-3">
                     <div class="d-flex align-items-start gap-3">
@@ -850,30 +944,37 @@ onMounted(async () => {
                         class="tour-thumb rounded-3 object-fit-cover flex-shrink-0"
                       />
                       <div>
-                        <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
-                          <span class="badge-beige-subtle font-monospace">EXPERIENCIA {{ idx + 1 }}</span>
-                        </div>
-                        <h3 class="h5 fw-bold text-white mb-1">{{ item.title }}</h3>
-                        <p v-if="item.description" class="small text-beige-content mb-2">{{ item.description }}</p>
+                        <h3 class="h5 fw-semibold editorial-serif mb-1" style="color: #1C1C1E;">{{ item.title }}</h3>
+                        <p v-if="item.description" class="small mb-2" style="color: #4C4C4C;">{{ item.description }}</p>
 
-                        <div class="d-flex flex-wrap gap-2 mt-2">
-                          <span class="readonly-meta-pill">
-                            <i class="bi bi-calendar3 text-beige me-1" aria-hidden="true"></i>{{ item.dateLabel }}
+                        <div class="d-flex flex-wrap align-items-center gap-2 mt-2 small tabular-nums" style="color: #2D3F3D;">
+                          <span>{{ item.dateLabel }}</span>
+                          <span class="opacity-50">·</span>
+                          <span>{{ item.timeSlotLabel }}</span>
+                          <span class="opacity-50">·</span>
+                          <span v-if="item.childrenCount > 0">
+                            {{ item.adultsCount }} Adulto(s) × {{ formatQuoteAmount(item.unitPrice) }} + {{ item.childrenCount }} Niño(s){{ item.childMaxAge ? ` (hasta ${item.childMaxAge} años)` : '' }} × {{ formatQuoteAmount(item.childUnitPrice ?? item.unitPrice) }}
                           </span>
-                          <span class="readonly-meta-pill">
-                            <i class="bi bi-clock text-beige me-1" aria-hidden="true"></i>{{ item.timeSlotLabel }}
+                          <span v-else>
+                            {{ item.quantity }} pax × {{ formatQuoteAmount(item.unitPrice) }}
                           </span>
-                          <span class="readonly-meta-pill">
-                            <i class="bi bi-person-fill text-beige me-1" aria-hidden="true"></i>{{ item.quantity }} pax × {{ formatCLP(item.unitPrice) }}
-                          </span>
+                        </div>
+                        <div
+                          v-if="item.childSavingsCLP > 0"
+                          class="small fw-semibold tabular-nums mt-1"
+                          style="color: #0D5B57;"
+                        >
+                          Ahorro tarifa infantil: -{{ formatQuoteAmount(item.childSavingsCLP) }}
                         </div>
                       </div>
                     </div>
 
-                    <div class="text-sm-end flex-shrink-0">
-                      <div class="small text-beige-muted">{{ formatCLP(item.unitPrice) }} p/p</div>
-                      <div class="fs-5 fw-bold text-beige font-monospace">
-                        {{ formatCLP(item.lineTotal) }}
+                    <div class="text-sm-end flex-shrink-0 tabular-nums">
+                      <div class="small" style="color: #6B6B6B;">
+                        {{ item.childrenCount > 0 ? `${item.adultsCount}A + ${item.childrenCount}N` : `${formatQuoteAmount(item.unitPrice)} p/p` }}
+                      </div>
+                      <div class="fs-5 fw-bold" style="color: #0D5B57;">
+                        {{ formatQuoteAmount(item.lineTotal) }}
                       </div>
                     </div>
                   </div>
@@ -881,14 +982,15 @@ onMounted(async () => {
               </div>
 
               <!-- Nota discreta para solicitar ajustes vía WhatsApp -->
-              <div class="mt-4 pt-3 border-top border-light border-opacity-15 d-flex flex-wrap justify-content-between align-items-center gap-2 small text-beige-muted">
+              <div class="mt-4 pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2 small" style="border-color: #C8DDD9 !important; color: #4C4C4C;">
                 <span>
-                  <i class="bi bi-info-circle text-beige me-1" aria-hidden="true"></i>
+                  <i class="bi bi-info-circle me-1" style="color: #0D5B57;" aria-hidden="true"></i>
                   ¿Necesitas cambiar fecha, agregar un tour o modificar pasajeros?
                 </span>
                 <button
                   type="button"
-                  class="btn btn-sm btn-link text-beige fw-semibold p-0 text-decoration-none"
+                  class="btn btn-sm btn-link fw-semibold p-0 text-decoration-none"
+                  style="color: #0D5B57;"
                   @click="askWhatsAppHelp"
                 >
                   Solicitar ajuste por WhatsApp <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i>
@@ -897,49 +999,49 @@ onMounted(async () => {
             </section>
 
             <!-- PASO 2: DATOS PERSONALES Y NÓMINA DE PASAJEROS -->
-            <section class="premium-green-card p-4 p-md-5 rounded-4">
-              <div class="d-flex justify-content-between align-items-center mb-4 pb-3 border-bottom border-light border-opacity-15 flex-wrap gap-2">
+            <section class="quote-editorial-card p-4 p-md-5 rounded-4">
+              <div class="d-flex justify-content-between align-items-center mb-4 pb-3 border-bottom flex-wrap gap-2" style="border-color: #C8DDD9 !important;">
                 <div>
-                  <h2 class="h5 fw-bold text-beige mb-1 d-flex align-items-center gap-2">
+                  <h2 class="h4 fw-bold editorial-serif mb-1 d-flex align-items-center gap-2" style="color: #0D5B57;">
                     <i class="bi bi-person-vcard-fill" aria-hidden="true"></i>
                     <span>2. Tus Datos Personales y Nómina de Pasajeros</span>
                   </h2>
-                  <p class="small text-beige-muted mb-0">
+                  <p class="small mb-0" style="color: #4C4C4C;">
                     Para enviarte el voucher oficial y activar la póliza de seguro turístico SERNATUR.
                   </p>
                 </div>
-                <span class="badge-beige-subtle px-3 py-2 font-monospace">
+                <span class="badge rounded-pill px-3 py-2 tabular-nums fw-semibold" style="background-color: #F1F7F6; color: #0D5B57; border: 1px solid #C8DDD9;">
                   {{ paxCount }} {{ paxCount === 1 ? 'Viajero' : 'Viajeros' }}
                 </span>
               </div>
 
               <div class="row g-3">
                 <div class="col-md-6">
-                  <label for="qt-first-name" class="form-label small fw-bold text-beige">Nombre *</label>
-                  <input id="qt-first-name" v-model="firstName" type="text" class="form-control premium-green-input" :class="{ 'is-invalid': hasAttemptedSubmit && !firstName.trim() }" placeholder="Ej: Juan" required autocomplete="given-name">
+                  <label for="qt-first-name" class="form-label small fw-bold">Nombre *</label>
+                  <input id="qt-first-name" v-model="firstName" type="text" class="form-control quote-editorial-input" :class="{ 'is-invalid': hasAttemptedSubmit && !firstName.trim() }" placeholder="Ej: Juan" required autocomplete="given-name">
                 </div>
                 <div class="col-md-6">
-                  <label for="qt-last-name" class="form-label small fw-bold text-beige">Apellidos *</label>
-                  <input id="qt-last-name" v-model="lastName" type="text" class="form-control premium-green-input" :class="{ 'is-invalid': hasAttemptedSubmit && !lastName.trim() }" placeholder="Ej: Pérez González" required autocomplete="family-name">
+                  <label for="qt-last-name" class="form-label small fw-bold">Apellidos *</label>
+                  <input id="qt-last-name" v-model="lastName" type="text" class="form-control quote-editorial-input" :class="{ 'is-invalid': hasAttemptedSubmit && !lastName.trim() }" placeholder="Ej: Pérez González" required autocomplete="family-name">
                 </div>
                 <div class="col-md-6">
-                  <label for="qt-email" class="form-label small fw-bold text-beige">Correo Electrónico (Para Voucher) *</label>
-                  <input id="qt-email" v-model="email" type="email" class="form-control premium-green-input" :class="{ 'is-invalid': hasAttemptedSubmit && !email.trim() }" placeholder="correo@ejemplo.com" required autocomplete="email">
+                  <label for="qt-email" class="form-label small fw-bold">Correo Electrónico (Para Voucher) *</label>
+                  <input id="qt-email" v-model="email" type="email" class="form-control quote-editorial-input" :class="{ 'is-invalid': hasAttemptedSubmit && !email.trim() }" placeholder="correo@ejemplo.com" required autocomplete="email">
                 </div>
                 <div class="col-md-6">
-                  <label for="qt-phone" class="form-label small fw-bold text-beige">Teléfono / WhatsApp *</label>
-                  <input id="qt-phone" v-model="phone" type="tel" class="form-control premium-green-input" :class="{ 'is-invalid': hasAttemptedSubmit && !phone.trim() }" placeholder="+56 9 1234 5678" required autocomplete="tel">
+                  <label for="qt-phone" class="form-label small fw-bold">Teléfono / WhatsApp *</label>
+                  <input id="qt-phone" v-model="phone" type="tel" class="form-control quote-editorial-input" :class="{ 'is-invalid': hasAttemptedSubmit && !phone.trim() }" placeholder="+56 9 1234 5678" required autocomplete="tel">
                 </div>
 
                 <!-- Documento -->
                 <div class="col-md-8">
                   <div class="d-flex justify-content-between align-items-center mb-1 flex-wrap gap-2">
-                    <label for="qt-doc-input" class="form-label small fw-bold text-beige mb-0">Documento de Identidad *</label>
+                    <label for="qt-doc-input" class="form-label small fw-bold mb-0">Documento de Identidad *</label>
                     <div class="btn-group btn-group-sm">
-                      <button type="button" class="btn py-0 px-3" :class="docType === 'rut' ? 'btn-beige-solid' : 'btn-outline-light'" @click="docType = 'rut'">
+                      <button type="button" class="btn py-1 px-3" :class="docType === 'rut' ? 'btn-quote-teal' : 'btn-quote-outline-teal'" @click="docType = 'rut'">
                         RUT Chileno
                       </button>
-                      <button type="button" class="btn py-0 px-3" :class="docType === 'passport' ? 'btn-beige-solid' : 'btn-outline-light'" @click="docType = 'passport'">
+                      <button type="button" class="btn py-1 px-3" :class="docType === 'passport' ? 'btn-quote-teal' : 'btn-quote-outline-teal'" @click="docType = 'passport'">
                         Pasaporte / DNI
                       </button>
                     </div>
@@ -950,7 +1052,7 @@ onMounted(async () => {
                     v-model="rut"
                     @input="handleRutInput"
                     type="text"
-                    class="form-control premium-green-input font-monospace"
+                    class="form-control quote-editorial-input font-monospace"
                     :class="{ 'is-invalid': docError || (hasAttemptedSubmit && !rut.trim()) }"
                     placeholder="12.345.678-9"
                     required
@@ -960,24 +1062,26 @@ onMounted(async () => {
                     id="qt-doc-input"
                     v-model="passport"
                     type="text"
-                    class="form-control premium-green-input font-monospace"
+                    class="form-control quote-editorial-input font-monospace"
                     :class="{ 'is-invalid': hasAttemptedSubmit && !passport.trim() }"
                     placeholder="N° Pasaporte o DNI"
                     required
                   >
                 </div>
                 <div class="col-md-4">
-                  <label for="qt-age" class="form-label small fw-bold text-beige">Edad (Opcional)</label>
-                  <input id="qt-age" v-model.number="titularAge" type="number" min="1" max="110" class="form-control premium-green-input" placeholder="Ej: 32">
+                  <label for="qt-age" class="form-label small fw-bold">
+                    Edad {{ requiredChildSlots > 0 ? `* (Niño ≤ ${strictChildMaxAge}a)` : '(Opcional)' }}
+                  </label>
+                  <input id="qt-age" v-model.number="titularAge" type="number" min="0" max="110" class="form-control quote-editorial-input" :placeholder="requiredChildSlots > 0 ? 'Edad obligatoria' : 'Ej: 32'" :required="requiredChildSlots > 0">
                 </div>
 
                 <!-- Nómina acompañantes si pax > 1 -->
-                <div v-if="accompanyingPassengers.length > 0" class="col-12 mt-4 pt-3 border-top border-light border-opacity-15">
-                  <h3 class="h6 fw-bold text-beige mb-1">
+                <div v-if="accompanyingPassengers.length > 0" class="col-12 mt-4 pt-3 border-top" style="border-color: #C8DDD9 !important;">
+                  <h3 class="h6 fw-bold mb-1" style="color: #0D5B57;">
                     <i class="bi bi-people-fill me-2" aria-hidden="true"></i>
                     Nómina de Acompañantes ({{ accompanyingPassengers.length }} {{ accompanyingPassengers.length === 1 ? 'pasajero adicional' : 'pasajeros adicionales' }})
                   </h3>
-                  <p class="small text-beige-muted mb-3">
+                  <p class="small mb-3" style="color: #4C4C4C;">
                     Datos requeridos por SERNATUR para cobertura del seguro de turismo aventura.
                   </p>
 
@@ -986,18 +1090,18 @@ onMounted(async () => {
                       v-for="(comp, idx) in accompanyingPassengers"
                       :key="idx"
                       class="p-3 rounded-4"
-                      style="background-color: #083D39; border: 1px solid rgba(231, 220, 195, 0.22);"
+                      style="background-color: #F6FAF9; border: 1px solid #C8DDD9;"
                     >
                       <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                        <span class="badge-beige-subtle font-monospace fw-bold">PASAJERO #{{ idx + 2 }}</span>
+                        <span class="badge rounded-pill px-2 py-1 tabular-nums fw-bold" style="background-color: #0D5B57; color: #FFFFFF; font-size: 0.7rem;">PASAJERO #{{ idx + 2 }}</span>
                         <div class="btn-group btn-group-sm">
-                          <button type="button" class="btn py-0 px-2" :class="comp.documentType === 'rut' ? 'btn-beige-solid' : 'btn-outline-light'" @click="comp.documentType = 'rut'">RUT</button>
-                          <button type="button" class="btn py-0 px-2" :class="comp.documentType === 'passport' ? 'btn-beige-solid' : 'btn-outline-light'" @click="comp.documentType = 'passport'">Pasaporte</button>
+                          <button type="button" class="btn py-0 px-2" :class="comp.documentType === 'rut' ? 'btn-quote-teal' : 'btn-quote-outline-teal'" @click="comp.documentType = 'rut'">RUT</button>
+                          <button type="button" class="btn py-0 px-2" :class="comp.documentType === 'passport' ? 'btn-quote-teal' : 'btn-quote-outline-teal'" @click="comp.documentType = 'passport'">Pasaporte</button>
                         </div>
                       </div>
                       <div class="row g-2">
                         <div class="col-md-5">
-                          <input :id="`qt-comp-name-${idx}`" v-model="comp.fullName" type="text" class="form-control form-control-sm premium-green-input" :class="{ 'is-invalid': hasAttemptedSubmit && !comp.fullName.trim() }" placeholder="Nombre completo *" required>
+                          <input :id="`qt-comp-name-${idx}`" v-model="comp.fullName" type="text" class="form-control form-control-sm quote-editorial-input" :class="{ 'is-invalid': hasAttemptedSubmit && !comp.fullName.trim() }" placeholder="Nombre completo *" required>
                         </div>
                         <div class="col-md-4">
                           <input
@@ -1005,14 +1109,24 @@ onMounted(async () => {
                             v-model="comp.documentNumber"
                             @input="handleCompanionRutInput(idx)"
                             type="text"
-                            class="form-control form-control-sm premium-green-input font-monospace"
+                            class="form-control form-control-sm quote-editorial-input font-monospace"
                             :class="{ 'is-invalid': hasAttemptedSubmit && !comp.documentNumber.trim() }"
                             :placeholder="comp.documentType === 'rut' ? 'RUT *' : 'Pasaporte / DNI *'"
                             required
                           >
                         </div>
                         <div class="col-md-3">
-                          <input v-model.number="comp.age" type="number" min="1" max="110" class="form-control form-control-sm premium-green-input" placeholder="Edad">
+                          <input
+                            :id="`qt-comp-age-${idx}`"
+                            v-model.number="comp.age"
+                            type="number"
+                            min="0"
+                            max="110"
+                            class="form-control form-control-sm quote-editorial-input"
+                            :class="{ 'is-invalid': hasAttemptedSubmit && requiredChildSlots > 0 && comp.age === '' }"
+                            :placeholder="requiredChildSlots > 0 ? `Edad * (≤${strictChildMaxAge}a)` : 'Edad'"
+                            :required="requiredChildSlots > 0"
+                          >
                         </div>
                       </div>
                     </div>
@@ -1020,49 +1134,50 @@ onMounted(async () => {
                 </div>
 
                 <!-- Acordeón discreto para datos opcionales (recogida, emergencia, factura) -->
-                <div class="col-12 pt-3 border-top border-light border-opacity-15">
+                <div class="col-12 pt-3 border-top" style="border-color: #C8DDD9 !important;">
                   <button
                     type="button"
-                    class="btn btn-sm btn-link text-beige text-decoration-none p-0 fw-semibold d-inline-flex align-items-center gap-2"
+                    class="btn btn-sm btn-link text-decoration-none p-0 fw-semibold d-inline-flex align-items-center gap-2"
+                    style="color: #0D5B57;"
                     @click="showOptionalDetails = !showOptionalDetails"
                   >
                     <i :class="`bi ${showOptionalDetails ? 'bi-chevron-down' : 'bi-chevron-right'}`" aria-hidden="true"></i>
                     <span>Punto de recogida, contacto de emergencia o factura (opcional)</span>
                   </button>
 
-                  <div v-if="showOptionalDetails" class="row g-3 mt-2 p-3 rounded-4" style="background-color: #083D39;">
+                  <div v-if="showOptionalDetails" class="row g-3 mt-2 p-3 rounded-4" style="background-color: #F6FAF9; border: 1px solid #C8DDD9;">
                     <div class="col-12">
-                      <label for="qt-notes" class="form-label small fw-bold text-beige">Hotel / Dirección de Recogida o Comentarios</label>
-                      <textarea id="qt-notes" v-model="notes" rows="2" class="form-control form-control-sm premium-green-input" placeholder="Ej: Hotel en Providencia, alergia alimentaria o solicitud especial..."></textarea>
+                      <label for="qt-notes" class="form-label small fw-bold">Hotel / Dirección de Recogida o Comentarios</label>
+                      <textarea id="qt-notes" v-model="notes" rows="2" class="form-control form-control-sm quote-editorial-input" placeholder="Ej: Hotel en Providencia, alergia alimentaria o solicitud especial..."></textarea>
                     </div>
                     <div class="col-md-6">
-                      <label for="qt-em-name" class="form-label small fw-bold text-beige">Contacto de Emergencia</label>
-                      <input id="qt-em-name" v-model="emergencyName" type="text" class="form-control form-control-sm premium-green-input" placeholder="Nombre familiar o contacto">
+                      <label for="qt-em-name" class="form-label small fw-bold">Contacto de Emergencia</label>
+                      <input id="qt-em-name" v-model="emergencyName" type="text" class="form-control form-control-sm quote-editorial-input" placeholder="Nombre familiar o contacto">
                     </div>
                     <div class="col-md-6">
-                      <label for="qt-em-phone" class="form-label small fw-bold text-beige">Teléfono Emergencia</label>
-                      <input id="qt-em-phone" v-model="emergencyPhone" type="tel" class="form-control form-control-sm premium-green-input" placeholder="+56 9 ...">
+                      <label for="qt-em-phone" class="form-label small fw-bold">Teléfono Emergencia</label>
+                      <input id="qt-em-phone" v-model="emergencyPhone" type="tel" class="form-control form-control-sm quote-editorial-input" placeholder="+56 9 ...">
                     </div>
                     <div class="col-12">
                       <div class="d-flex align-items-center gap-3 flex-wrap">
-                        <span class="small fw-bold text-beige">Documento Tributario:</span>
+                        <span class="small fw-bold" style="color: #1C1C1E;">Documento Tributario:</span>
                         <div class="btn-group btn-group-sm">
-                          <button type="button" class="btn" :class="invoiceType === 'boleta' ? 'btn-beige-solid' : 'btn-outline-light'" @click="invoiceType = 'boleta'">Boleta Electrónica</button>
-                          <button type="button" class="btn" :class="invoiceType === 'factura' ? 'btn-beige-solid' : 'btn-outline-light'" @click="invoiceType = 'factura'">Factura Empresa</button>
+                          <button type="button" class="btn" :class="invoiceType === 'boleta' ? 'btn-quote-teal' : 'btn-quote-outline-teal'" @click="invoiceType = 'boleta'">Boleta Electrónica</button>
+                          <button type="button" class="btn" :class="invoiceType === 'factura' ? 'btn-quote-teal' : 'btn-quote-outline-teal'" @click="invoiceType = 'factura'">Factura Empresa</button>
                         </div>
                       </div>
                       <div v-if="invoiceType === 'factura'" class="row g-2 mt-2">
                         <div class="col-md-6">
-                          <input id="qt-billing-name" v-model="billingBusinessName" type="text" class="form-control form-control-sm premium-green-input" placeholder="Razón Social *">
+                          <input id="qt-billing-name" v-model="billingBusinessName" type="text" class="form-control form-control-sm quote-editorial-input" placeholder="Razón Social *">
                         </div>
                         <div class="col-md-6">
-                          <input v-model="billingRut" @input="handleBillingRutInput" type="text" class="form-control form-control-sm premium-green-input font-monospace" :class="{ 'is-invalid': billingRutError }" placeholder="RUT Empresa *">
+                          <input v-model="billingRut" @input="handleBillingRutInput" type="text" class="form-control form-control-sm quote-editorial-input font-monospace" :class="{ 'is-invalid': billingRutError }" placeholder="RUT Empresa *">
                         </div>
                         <div class="col-md-6">
-                          <input v-model="billingActivity" type="text" class="form-control form-control-sm premium-green-input" placeholder="Giro Comercial *">
+                          <input v-model="billingActivity" type="text" class="form-control form-control-sm quote-editorial-input" placeholder="Giro Comercial *">
                         </div>
                         <div class="col-md-6">
-                          <input v-model="billingAddress" type="text" class="form-control form-control-sm premium-green-input" placeholder="Dirección Tributaria *">
+                          <input v-model="billingAddress" type="text" class="form-control form-control-sm quote-editorial-input" placeholder="Dirección Tributaria *">
                         </div>
                       </div>
                     </div>
@@ -1074,11 +1189,12 @@ onMounted(async () => {
                   <div
                     class="form-check p-3 rounded-3 transition-all"
                     :class="hasAttemptedSubmit && !termsAccepted ? 'border border-danger bg-danger bg-opacity-10' : ''"
+                    style="background-color: #F6FAF9; border: 1px solid #C8DDD9;"
                   >
                     <input id="qt-terms" v-model="termsAccepted" class="form-check-input ms-0 me-2" type="checkbox">
-                    <label class="form-check-label small text-beige-content" for="qt-terms">
-                      Acepto los <router-link to="/terminos-y-condiciones" target="_blank" class="text-beige fw-semibold">Términos y Condiciones</router-link>
-                      y la <router-link to="/politica-de-reembolsos" target="_blank" class="text-beige fw-semibold">Política de Cancelación y Reprogramación</router-link>.
+                    <label class="form-check-label small" style="color: #4C4C4C;" for="qt-terms">
+                      Acepto los <router-link to="/terminos-y-condiciones" target="_blank" class="fw-semibold text-decoration-underline" style="color: #0D5B57;">Términos y Condiciones</router-link>
+                      y la <router-link to="/politica-de-reembolsos" target="_blank" class="fw-semibold text-decoration-underline" style="color: #0D5B57;">Política de Cancelación y Reprogramación</router-link>.
                     </label>
                   </div>
                 </div>
@@ -1107,7 +1223,7 @@ onMounted(async () => {
                   <div class="d-flex justify-content-between align-items-start gap-2">
                     <div class="fw-semibold text-white small">{{ item.title }}</div>
                     <div class="fw-bold text-beige font-monospace small flex-shrink-0">
-                      {{ formatCLP(item.lineTotal) }}
+                      {{ formatQuoteAmount(item.lineTotal) }}
                     </div>
                   </div>
                   <div class="small text-beige-muted mt-1" style="font-size: 0.76rem;">
@@ -1115,34 +1231,42 @@ onMounted(async () => {
                     <span class="mx-1">•</span>
                     <span>{{ item.timeSlotLabel }}</span>
                     <span class="mx-1">•</span>
-                    <span>{{ item.quantity }} × {{ formatCLP(item.unitPrice) }}</span>
+                    <span v-if="item.childrenCount > 0">{{ item.adultsCount }}A + {{ item.childrenCount }}N</span>
+                    <span v-else>{{ item.quantity }} × {{ formatQuoteAmount(item.unitPrice) }}</span>
                   </div>
                 </div>
               </div>
 
               <!-- Subtotal y Total igual a DetailView -->
-              <div class="p-3 rounded-4 mb-4" style="background-color: #083D39; border: 1px solid rgba(231, 220, 195, 0.25);">
+              <div class="p-3 rounded-4 mb-4" style="background-color: #1E4B48; border: 1px solid rgba(207, 230, 227, 0.25);">
                 <div class="d-flex justify-content-between small mb-2">
                   <span class="text-beige-muted">Subtotal ({{ resolvedItems.length }} {{ resolvedItems.length === 1 ? 'tour' : 'tours' }})</span>
-                  <span class="fw-semibold text-white">{{ formatCLP(subtotalCLP) }}</span>
+                  <span class="fw-semibold text-white">{{ formatQuoteAmount(subtotalCLP) }}</span>
+                </div>
+                <div v-if="totalChildSavingsCLP > 0" class="d-flex justify-content-between small mb-2">
+                  <span class="text-beige-muted">Ahorro Tarifa Infantil</span>
+                  <span class="fw-semibold text-success">- {{ formatQuoteAmount(totalChildSavingsCLP) }}</span>
                 </div>
                 <div v-if="discountCLP > 0" class="d-flex justify-content-between small mb-2">
                   <span class="text-beige-muted">Descuento Especial</span>
-                  <span class="fw-semibold text-success">- {{ formatCLP(discountCLP) }}</span>
+                  <span class="fw-semibold text-success">- {{ formatQuoteAmount(discountCLP) }}</span>
                 </div>
                 <div class="d-flex justify-content-between small mb-3 pb-2 border-bottom border-light border-opacity-15">
                   <span class="text-beige-muted">IVA (19%)</span>
                   <span class="fw-semibold" :class="ivaAddedCLP > 0 ? 'text-white' : 'text-success'">
-                    {{ ivaAddedCLP > 0 ? formatCLP(ivaAddedCLP) : 'Incluido' }}
+                    {{ ivaAddedCLP > 0 ? formatQuoteAmount(ivaAddedCLP) : 'Incluido' }}
                   </span>
                 </div>
 
                 <div class="text-center mb-3">
                   <span class="d-block text-beige-muted small text-uppercase fw-bold mb-1" style="font-size: 0.7rem; letter-spacing: 0.08em;">
-                    TOTAL A PAGAR
+                    TOTAL A PAGAR ({{ quoteCurrency }})
                   </span>
                   <span class="fs-2 fw-bold text-white font-monospace lh-1 notranslate" translate="no">
-                    {{ formatCLP(totalToPayCLP) }}
+                    {{ formatQuoteAmount(totalToPayCLP) }}
+                  </span>
+                  <span v-if="quoteCurrency !== 'CLP'" class="d-block text-beige-muted mt-2" style="font-size: 0.73rem;">
+                    TC aplicado: 1 {{ quoteCurrency }} = {{ formatCLP(quoteExchangeRate) }} CLP &bull; Cargo Webpay: <strong class="text-white">{{ formatCLP(totalToPayCLP) }} CLP</strong>
                   </span>
                 </div>
 
@@ -1200,23 +1324,23 @@ onMounted(async () => {
                 </button>
               </div>
 
-              <!-- Bloque de Garantías Oficiales (Igual que DetailView) -->
-              <div class="mt-4 p-3 p-md-4 rounded-4 shadow-sm border border-light border-opacity-25" style="background-color: #083D39;">
-                <span class="small fw-bold text-beige text-uppercase d-flex align-items-center gap-2 mb-3 tracking-wide" style="font-size: 0.72rem;">
-                  <i class="bi bi-shield-check fs-5 text-beige" aria-hidden="true"></i> Garantías Oficiales Wamani
+              <!-- Bloque de Garantías Oficiales (Compactado para Sticky Viewport) -->
+              <div class="mt-3 p-3 rounded-4 border border-light border-opacity-20" style="background-color: #1E4B48;">
+                <span class="small fw-bold text-beige text-uppercase d-flex align-items-center gap-2 mb-2 tracking-wide" style="font-size: 0.68rem;">
+                  <i class="bi bi-shield-check fs-6 text-beige" aria-hidden="true"></i> Garantías Oficiales Wamani
                 </span>
-                <ul class="list-unstyled mb-0 small text-beige-content d-flex flex-column gap-2 lh-base" style="font-size: 0.8rem;">
+                <ul class="list-unstyled mb-0 small text-beige-content d-flex flex-column gap-1 lh-sm" style="font-size: 0.76rem;">
                   <li class="d-flex align-items-start gap-2">
                     <i class="bi bi-patch-check-fill text-warning mt-1 flex-shrink-0" aria-hidden="true"></i>
-                    <span><strong class="text-white">SERNATUR:</strong> Registro Oficial de Turismo N° {{ contentStore.content.legal.sernaturRegistry }}</span>
+                    <span><strong class="text-white">SERNATUR:</strong> Registro N° {{ contentStore.content.legal.sernaturRegistry }}</span>
                   </li>
                   <li class="d-flex align-items-start gap-2">
                     <i class="bi bi-patch-check-fill text-warning mt-1 flex-shrink-0" aria-hidden="true"></i>
-                    <span><strong class="text-white">Pago Cifrado:</strong> Transbank Webpay Plus estándar PCI-DSS</span>
+                    <span><strong class="text-white">Pago Cifrado:</strong> Transbank Webpay Plus PCI-DSS</span>
                   </li>
                   <li class="d-flex align-items-start gap-2">
                     <i class="bi bi-patch-check-fill text-warning mt-1 flex-shrink-0" aria-hidden="true"></i>
-                    <span><strong class="text-white">Flexibilidad:</strong> Reprogramación garantizada por condiciones climáticas</span>
+                    <span><strong class="text-white">Flexibilidad:</strong> Reprogramación climática garantizada</span>
                   </li>
                 </ul>
               </div>
@@ -1230,7 +1354,7 @@ onMounted(async () => {
     <div
       v-if="quote && quote.status === 'pending' && !purchaseCompleted && !isLoading"
       class="d-lg-none fixed-bottom shadow-lg"
-      style="background: rgba(8, 40, 38, 0.97); backdrop-filter: blur(14px); border-top: 1px solid rgba(231, 220, 195, 0.3); z-index: 1035;"
+      style="background: rgba(8, 40, 38, 0.97); backdrop-filter: blur(14px); border-top: 1px solid rgba(207, 230, 227, 0.3); z-index: 1035;"
     >
       <div v-if="formError" class="bg-danger text-white small px-3 py-1 text-center fw-semibold">
         <i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i>{{ formError }}
@@ -1259,8 +1383,100 @@ onMounted(async () => {
 
 <style scoped lang="scss">
 .quote-checkout-page {
-  background: radial-gradient(circle at top right, #147E79 0%, #0D5B57 42%, #082826 100%);
-  padding-top: 86px;
+  background: #F6FAF9;
+  color: #1C1C1E;
+  padding-top: 96px;
+
+  h1:not(.premium-green-card h1):not(.voucher-card h1),
+  h2:not(.premium-green-card h2):not(.voucher-card h2) {
+    font-family: var(--font-display);
+  }
+
+  > .container {
+    > div > .text-white:not(.premium-green-card):not(.badge),
+    > div h1.text-white:not(.premium-green-card h1),
+    > div p.text-beige-muted:not(.premium-green-card p),
+    > div p.text-beige-content:not(.premium-green-card p),
+    > div span.text-beige:not(.premium-green-card span):not(.badge) {
+      color: #1C1C1E !important;
+    }
+  }
+}
+
+.quote-editorial-card {
+  background-color: #FFFFFF;
+  border: 1px solid #C8DDD9;
+  color: #1C1C1E;
+  box-shadow: 0 12px 32px -12px rgba(9, 47, 45, 0.08);
+
+  .form-label {
+    color: #1C1C1E;
+  }
+}
+
+.quote-tour-editorial {
+  background-color: #F6FAF9;
+  border: 1px solid #C8DDD9;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+
+  &:hover {
+    border-color: rgba(13, 91, 87, 0.45);
+    box-shadow: 0 8px 20px -10px rgba(9, 47, 45, 0.12);
+  }
+}
+
+.quote-meta-pill-editorial {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  background-color: #FFFFFF;
+  color: #4C4C4C;
+  border: 1px solid #C8DDD9;
+}
+
+.quote-editorial-input {
+  background-color: #F6FAF9 !important;
+  border: 1px solid #C8DDD9 !important;
+  color: #1C1C1E !important;
+  border-radius: 10px !important;
+
+  &::placeholder {
+    color: #8A867E !important;
+  }
+
+  &:focus {
+    background-color: #FFFFFF !important;
+    border-color: #0D5B57 !important;
+    box-shadow: 0 0 0 3px rgba(13, 91, 87, 0.14) !important;
+  }
+}
+
+.btn-quote-teal {
+  background-color: #0D5B57;
+  color: #FFFFFF;
+  border: 1px solid #0D5B57;
+  font-weight: 600;
+
+  &:hover {
+    background-color: #147E79;
+    border-color: #147E79;
+    color: #FFFFFF;
+  }
+}
+
+.btn-quote-outline-teal {
+  background-color: transparent;
+  color: #0D5B57;
+  border: 1px solid rgba(13, 91, 87, 0.35);
+
+  &:hover {
+    background-color: #F1F7F6;
+    border-color: #0D5B57;
+    color: #0D5B57;
+  }
 }
 
 .quote-container {
@@ -1268,11 +1484,11 @@ onMounted(async () => {
 }
 
 .text-beige {
-  color: #E7DCC3 !important;
+  color: #CFE6E3 !important;
 }
 
 .text-beige-muted {
-  color: rgba(231, 220, 195, 0.78) !important;
+  color: rgba(207, 230, 227, 0.78) !important;
 }
 
 .text-beige-content {
@@ -1280,7 +1496,7 @@ onMounted(async () => {
 }
 
 .badge-beige-solid {
-  background-color: #E7DCC3 !important;
+  background-color: #CFE6E3 !important;
   color: #082826 !important;
 }
 
@@ -1288,23 +1504,23 @@ onMounted(async () => {
   display: inline-block;
   padding: 2px 10px;
   border-radius: 9999px;
-  background-color: rgba(231, 220, 195, 0.14);
-  color: #E7DCC3;
-  border: 1px solid rgba(231, 220, 195, 0.35);
+  background-color: rgba(207, 230, 227, 0.14);
+  color: #CFE6E3;
+  border: 1px solid rgba(207, 230, 227, 0.35);
   font-size: 0.7rem;
   font-weight: 700;
 }
 
 .premium-green-card {
-  background-color: #0A4945 !important;
-  border: 1px solid rgba(231, 220, 195, 0.32) !important;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.28) !important;
-  color: #F7F4EC !important;
+  background: linear-gradient(155deg, #275A57 0%, #316A66 60%, #3A7671 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow: 0 14px 36px -14px rgba(31, 74, 71, 0.28) !important;
+  color: #F8FCFB !important;
 }
 
 .steps-bar {
   background: rgba(8, 40, 38, 0.68);
-  border: 1px solid rgba(231, 220, 195, 0.25);
+  border: 1px solid rgba(207, 230, 227, 0.25);
 }
 
 .step-pill {
@@ -1313,7 +1529,7 @@ onMounted(async () => {
   gap: 6px;
   font-size: 0.78rem;
   font-weight: 600;
-  color: rgba(231, 220, 195, 0.65);
+  color: rgba(207, 230, 227, 0.65);
 
   .step-num {
     width: 20px;
@@ -1329,35 +1545,35 @@ onMounted(async () => {
   }
 
   &.is-active {
-    color: #E7DCC3;
+    color: #CFE6E3;
 
     .step-num {
-      background: #E7DCC3;
+      background: #CFE6E3;
       color: #082826;
     }
   }
 }
 
 .warm-notice-card {
-  background: rgba(231, 220, 195, 0.12);
-  border: 1px solid rgba(231, 220, 195, 0.45);
-  color: #F7F4EC;
+  background: rgba(207, 230, 227, 0.12);
+  border: 1px solid rgba(207, 230, 227, 0.45);
+  color: #F1F7F6;
 }
 
 .pax-fixed-badge {
-  background-color: #083D39;
-  border: 1px solid rgba(231, 220, 195, 0.32);
+  background-color: #1E4B48;
+  border: 1px solid rgba(207, 230, 227, 0.32);
 }
 
 .quote-tour-item {
-  background-color: #083D39;
-  border: 1px solid rgba(231, 220, 195, 0.45);
+  background-color: #1E4B48;
+  border: 1px solid rgba(207, 230, 227, 0.45);
 }
 
 .tour-thumb {
   width: 76px;
   height: 76px;
-  border: 1px solid rgba(231, 220, 195, 0.3);
+  border: 1px solid rgba(207, 230, 227, 0.3);
 }
 
 .readonly-meta-pill {
@@ -1366,34 +1582,34 @@ onMounted(async () => {
   padding: 0.28rem 0.72rem;
   border-radius: 9999px;
   background-color: rgba(5, 38, 36, 0.85);
-  border: 1px solid rgba(231, 220, 195, 0.25);
-  color: #F7F4EC;
+  border: 1px solid rgba(207, 230, 227, 0.25);
+  color: #F1F7F6;
   font-size: 0.76rem;
   font-weight: 500;
 }
 
 .premium-green-input {
-  background-color: #052624 !important;
-  border: 1px solid rgba(231, 220, 195, 0.3) !important;
+  background-color: #1E4B48 !important;
+  border: 1px solid rgba(207, 230, 227, 0.3) !important;
   color: #FFFFFF !important;
   border-radius: 10px;
 
   &::placeholder {
-    color: rgba(231, 220, 195, 0.48);
+    color: rgba(207, 230, 227, 0.48);
   }
 
   &:focus {
-    border-color: #E7DCC3 !important;
-    box-shadow: 0 0 0 3px rgba(231, 220, 195, 0.22) !important;
+    border-color: #CFE6E3 !important;
+    box-shadow: 0 0 0 3px rgba(207, 230, 227, 0.22) !important;
     background-color: #072F2D !important;
   }
 }
 
 .btn-beige-solid {
-  background: #E7DCC3 !important;
-  background-color: #E7DCC3 !important;
+  background: #CFE6E3 !important;
+  background-color: #CFE6E3 !important;
   color: #0D5B57 !important;
-  border: 1px solid #E7DCC3 !important;
+  border: 1px solid #CFE6E3 !important;
   font-weight: 700;
   border-radius: 9999px !important;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25) !important;
@@ -1404,27 +1620,27 @@ onMounted(async () => {
   }
 
   &:hover:not(:disabled) {
-    background: #F7F1E1 !important;
-    background-color: #F7F1E1 !important;
-    border-color: #F7F1E1 !important;
-    color: #083D39 !important;
+    background: #E3F0EE !important;
+    background-color: #E3F0EE !important;
+    border-color: #E3F0EE !important;
+    color: #1E4B48 !important;
     transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(231, 220, 195, 0.5) !important;
+    box-shadow: 0 6px 20px rgba(207, 230, 227, 0.5) !important;
 
     span {
-      color: #083D39 !important;
+      color: #1E4B48 !important;
     }
   }
 }
 
 .btn-outline-beige {
   background: transparent !important;
-  color: #E7DCC3 !important;
-  border: 1.5px solid #E7DCC3 !important;
+  color: #CFE6E3 !important;
+  border: 1.5px solid #CFE6E3 !important;
   transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 
   &:hover {
-    background: rgba(231, 220, 195, 0.15) !important;
+    background: rgba(207, 230, 227, 0.15) !important;
     color: #FFFFFF !important;
     border-color: #FFFFFF !important;
     transform: translateY(-1px);
@@ -1432,13 +1648,13 @@ onMounted(async () => {
 }
 
 .btn-whatsapp-custom {
-  background-color: #128C43;
-  color: #FFFFFF;
-  border: none;
+  background-color: #016E73 !important;
+  color: #FFFFFF !important;
+  border: 1px solid rgba(227, 240, 238, 0.3) !important;
 
   &:hover {
-    background-color: #0F7538;
-    color: #FFFFFF;
+    background-color: #028187 !important;
+    color: #FFFFFF !important;
   }
 }
 
@@ -1449,7 +1665,7 @@ onMounted(async () => {
 .voucher-check-badge {
   width: 72px;
   height: 72px;
-  background: rgba(231, 220, 195, 0.14);
-  border: 2px solid #E7DCC3;
+  background: rgba(207, 230, 227, 0.14);
+  border: 2px solid #CFE6E3;
 }
 </style>

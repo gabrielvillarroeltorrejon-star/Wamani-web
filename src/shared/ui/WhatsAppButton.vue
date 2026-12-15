@@ -18,19 +18,32 @@ const whatsappUrl = computed(() => {
 </script>
 
 <template>
-  <a 
-    :href="whatsappUrl" 
-    target="_blank" 
-    rel="noopener noreferrer" 
-    class="whatsapp-btn position-fixed align-items-center justify-content-center text-white shadow-lg" 
+  <a
+    :href="whatsappUrl"
+    target="_blank"
+    rel="noopener noreferrer"
+    class="whatsapp-btn position-fixed align-items-center justify-content-center"
     :class="[
       hideMobileWhenBar ? 'd-none d-lg-flex' : 'd-flex',
       { 'whatsapp-lifted-mobile': route.name === 'detail' }
     ]"
     aria-label="Contactar por WhatsApp"
+    title="Escríbenos por WhatsApp"
   >
-    <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="currentColor" class="bi bi-whatsapp" viewBox="0 0 16 16">
-      <path d="M13.601 2.326A7.85 7.85 0 0 0 7.994 0C3.627 0 .068 3.558.064 7.926c0 1.399.366 2.76 1.057 3.965L0 16l4.204-1.102a7.9 7.9 0 0 0 3.79.965h.004c4.368 0 7.926-3.558 7.93-7.93A7.9 7.9 0 0 0 13.6 2.326zM7.994 14.521a6.6 6.6 0 0 1-3.356-.92l-.24-.144-2.494.654.666-2.433-.156-.251a6.56 6.56 0 0 1-1.007-3.505c0-3.626 2.957-6.584 6.591-6.584a6.56 6.56 0 0 1 4.66 1.931 6.56 6.56 0 0 1 1.928 4.66c-.004 3.639-2.961 6.592-6.592 6.592m3.615-4.934c-.197-.099-1.17-.578-1.353-.646-.182-.065-.315-.099-.445.099-.133.197-.513.646-.627.775-.114.133-.232.148-.43.05-.197-.1-.836-.308-1.592-.985-.59-.525-.985-1.175-1.103-1.372-.114-.198-.011-.304.088-.403.087-.088.197-.232.296-.346.1-.114.133-.198.198-.33.065-.134.034-.248-.015-.347-.05-.099-.445-1.076-.612-1.47-.16-.389-.323-.335-.445-.34-.114-.007-.247-.007-.38-.007a.73.73 0 0 0-.529.247c-.182.198-.691.677-.691 1.654s.71 1.916.81 2.049c.098.133 1.394 2.132 3.383 2.992.47.205.84.326 1.129.418.475.152.904.129 1.246.08.38-.058 1.171-.48 1.338-.943.164-.464.164-.86.114-.943-.049-.084-.182-.133-.38-.232"/>
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="26"
+      height="26"
+      viewBox="0 0 32 32"
+      fill="none"
+      shape-rendering="geometricPrecision"
+      class="whatsapp-svg"
+      aria-hidden="true"
+    >
+      <path
+        fill="#FFFFFF"
+        d="M16.004 3.2c-7.058 0-12.8 5.742-12.8 12.8 0 2.256.588 4.458 1.706 6.398L3.1 28.9l6.678-1.752a12.74 12.74 0 0 0 6.226 1.622h.006c7.056 0 12.796-5.744 12.8-12.8 0-3.42-1.332-6.634-3.75-9.052A12.72 12.72 0 0 0 16.004 3.2Zm0 23.406h-.006a10.6 10.6 0 0 1-5.408-1.48l-.388-.23-3.962 1.04 1.058-3.864-.252-.402a10.58 10.58 0 0 1-1.628-5.67c0-5.844 4.756-10.6 10.592-10.6 2.83 0 5.49 1.104 7.49 3.106a10.53 10.53 0 0 1 3.102 7.498c-.004 5.844-4.758 10.602-10.598 10.602Zm5.812-7.94c-.318-.16-1.886-.93-2.178-1.036-.292-.106-.504-.16-.716.16-.212.318-.822 1.036-1.008 1.248-.186.212-.372.24-.69.08-.318-.16-1.344-.496-2.56-1.58-.946-.844-1.586-1.888-1.772-2.206-.186-.318-.02-.49.14-.65.144-.142.318-.372.478-.558.16-.186.212-.318.318-.53.106-.212.054-.398-.026-.558-.08-.16-.716-1.726-.982-2.364-.258-.622-.52-.538-.716-.548l-.61-.01c-.212 0-.558.08-.85.398-.292.318-1.114 1.09-1.114 2.656s1.14 3.08 1.3 3.292c.16.212 2.244 3.428 5.438 4.806.76.328 1.352.524 1.814.67.762.242 1.456.208 2.004.126.612-.092 1.886-.772 2.152-1.516.266-.744.266-1.382.186-1.516-.08-.132-.292-.212-.61-.372Z"
+      />
     </svg>
   </a>
 </template>
@@ -39,33 +52,63 @@ const whatsappUrl = computed(() => {
 .whatsapp-btn {
   bottom: clamp(18px, 3.5vh, 26px);
   right: clamp(16px, 3vw, 24px);
-  width: clamp(52px, 7vw, 60px);
-  height: clamp(52px, 7vw, 60px);
-  background-color: #128C43;
+  width: clamp(54px, 7vw, 60px);
+  height: clamp(54px, 7vw, 60px);
+  background: linear-gradient(145deg, #067D82 0%, #016E73 55%, #01595D 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
   border-radius: 50%;
-  box-shadow: 0 8px 24px rgba(18, 140, 67, 0.42);
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease, bottom 0.22s ease;
+  box-shadow:
+    inset 0 0 0 2.5px rgba(1, 110, 115, 0.85),
+    inset 0 0 0 3.5px rgba(255, 255, 255, 0.24),
+    0 12px 28px -6px rgba(1, 70, 74, 0.45);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, background 0.22s ease, bottom 0.22s ease;
   z-index: 1040;
 }
 
+.whatsapp-svg {
+  display: block;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .whatsapp-btn:hover {
-  transform: scale(1.06);
-  background-color: #0E7236;
+  transform: translateY(-2px) scale(1.05);
+  background: linear-gradient(145deg, #098C92 0%, #027A80 55%, #016266 100%);
+  box-shadow:
+    inset 0 0 0 2.5px rgba(1, 110, 115, 0.85),
+    inset 0 0 0 3.5px rgba(255, 255, 255, 0.38),
+    0 16px 34px -6px rgba(1, 70, 74, 0.56);
+}
+
+.whatsapp-btn:hover .whatsapp-svg {
+  transform: scale(1.04);
 }
 
 .whatsapp-btn:active {
-  transform: scale(0.96);
-  background-color: #0B5C2B;
+  transform: scale(0.95);
 }
 
 @media (max-width: 991px) {
   .whatsapp-btn {
     bottom: 18px !important;
-    width: 50px;
-    height: 50px;
+    width: 52px;
+    height: 52px;
+  }
+  .whatsapp-svg {
+    width: 24px;
+    height: 24px;
   }
   .whatsapp-lifted-mobile {
     bottom: 86px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .whatsapp-btn,
+  .whatsapp-svg {
+    transition: none;
   }
 }
 </style>

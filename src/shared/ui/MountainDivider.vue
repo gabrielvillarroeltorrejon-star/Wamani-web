@@ -73,7 +73,7 @@ defineProps<{
         </g>
 
         <!-- Línea Base Continua pegada al footer sin fisura -->
-        <path d="M0,95.5 L1440,95.5" stroke="#0D5B57" stroke-width="2.5" class="base-stroke" />
+        <path d="M0,95.5 L1440,95.5" stroke="#2A605C" stroke-width="2.5" class="base-stroke" />
       </svg>
     </div>
   </div>
@@ -93,11 +93,11 @@ defineProps<{
     height: 32px;
 
     @media (min-width: 768px) {
-      height: 48px;
+      height: 46px;
     }
 
     @media (min-width: 1200px) {
-      height: 60px;
+      height: 58px;
     }
   }
 
@@ -116,6 +116,26 @@ defineProps<{
 
   .base-stroke {
     stroke: $verde-wamani-dark;
+  }
+}
+
+:global(.wamani-theme-light) .mountain-divider-container {
+  background-color: var(--wamani-canvas);
+
+  .mountain-dark {
+    fill: #2A605C; // Empalme continuo con el footer suave
+  }
+
+  .mountain-highlight {
+    fill: #46827D;
+  }
+
+  .snow-cap {
+    fill: rgba(236, 244, 243, 0.82);
+  }
+
+  .base-stroke {
+    stroke: #2A605C;
   }
 }
 </style>

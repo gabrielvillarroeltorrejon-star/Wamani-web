@@ -79,7 +79,7 @@ button {
   }
 }
 
-// Botón Secundario: Beige Tierra (#E7DCC3), texto Gris Piedra (#4C4C4C)
+// Botón Secundario: Beige Tierra (#CFE6E3), texto Gris Piedra (#4C4C4C)
 :deep(.btn-secondary),
 :deep(.btn-accent) {
   background-color: $beige-tierra !important;

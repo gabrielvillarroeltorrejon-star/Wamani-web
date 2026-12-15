@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { ArrowUpRight, Compass, MapPin, ConciergeBell, Luggage } from 'lucide-vue-next';
 import { useContentStore, DEFAULT_DESTINATIONS, type ServiceItem } from '@/shared/stores/contentStore';
 import { useServiceCardSlideshow } from '@/shared/lib/serviceGallery';
 import { DESTINATIONS_MAP, formatLanguages } from '@/shared/lib/formatters';
 import type { Experience } from '@/entities/experience/model/schemas';
-import WCard from '@/shared/ui/WCard.vue';
 import ExperienceModal from '@/widgets/experience-modal/ExperienceModal.vue';
 import HomePackages from '@/widgets/home-packages/HomePackages.vue';
 import ServiceDetailModal from '@/widgets/service-modal/ServiceDetailModal.vue';
@@ -28,10 +28,10 @@ const defaultNextDay = new Date(Date.now() + 86400000).toISOString().split('T')[
 const searchQuery = ref('');
 const searchDate = ref('');
 const searchPax = ref(1);
-const selectedDifficulty = ref('');
 const selectedCity = ref('');
 const selectedZone = ref('all');
 const selectedModality = ref('all'); // all, grupales, privadas, medida, transporte
+const activeInfoDestinationId = ref<string | null>(null);
 
 // Metadatos enriquecidos de Destinos Emblemáticos
 interface DestinationMeta {
@@ -76,9 +76,9 @@ const listingContent = computed(() => {
     heroSubtitle: l?.heroSubtitle || 'Descubre Santiago, la Cordillera de los Andes y la costa central. Selecciona tu territorio, elige tu formato de viaje (grupal, privado o a medida) y cotiza tu aventura en vivo con guías certificados y logística integral.',
     destinationsBadge: l?.destinationsBadge || 'Territorios Únicos',
     destinationsTitle: l?.destinationsTitle || 'Nuestros Destinos en Chile',
-    destinationsSubtitle: l?.destinationsSubtitle || 'Haz clic en un destino para explorar sus expediciones y conocer detalles de su geografía y clima.',
+    destinationsSubtitle: l?.destinationsSubtitle || 'Explora los territorios más emblemáticos de Chile Central y conoce su geografía, clima y atractivos imperdibles.',
     catalogTitle: l?.catalogTitle || 'Explorar Expediciones',
-    catalogSubtitle: l?.catalogSubtitle || 'Ajusta fecha, pasajeros y dificultad para cotizar en tiempo real',
+    catalogSubtitle: l?.catalogSubtitle || 'Ajusta fecha y pasajeros para cotizar en tiempo real',
     corporateBanner: {
       badge: l?.corporateBanner?.badge || 'Empresas, Universidades & Grupos Privados',
       title: l?.corporateBanner?.title || '¿Necesitas una expedición personalizada o a medida?',
@@ -88,11 +88,15 @@ const listingContent = computed(() => {
   };
 });
 
-// Macrozonas de Chile
-const macrozones = [
-  { id: 'all', label: 'Todo el Catálogo', icon: 'bi-globe-americas' },
-  { id: 'centro', label: 'Zona Central & Cordillera', icon: 'bi-compass-fill' }
-];
+// Destino seleccionado solo para mostrar ficha informativa
+const currentInfoDestination = computed(() => {
+  if (!activeInfoDestinationId.value) return null;
+  return destinationsMeta.value.find(d => d.id === activeInfoDestinationId.value) || null;
+});
+
+const toggleDestinationInfo = (destinationId: string) => {
+  activeInfoDestinationId.value = activeInfoDestinationId.value === destinationId ? null : destinationId;
+};
 
 // Modalidades de viaje
 const modalities = [
@@ -103,12 +107,12 @@ const modalities = [
   { id: 'transporte', label: 'Transporte & Transfers', icon: 'bi-car-front' }
 ];
 
-// Sub-navegación interna de la página estilo píldora macrozona
+// Sub-navegación interna de la página estilo píldora
 const subnavSections = [
-  { id: 'catalogo', label: 'Ver Catálogo', icon: 'bi-grid-3x3-gap-fill' },
-  { id: 'destinos', label: 'Destinos', icon: 'bi-geo-alt-fill' },
-  { id: 'servicios', label: 'Formatos de Servicio', icon: 'bi-stars' },
-  { id: 'paquetes', label: 'Paquetes & Combos', icon: 'bi-box-seam-fill' }
+  { id: 'catalogo', label: 'Ver Catálogo', icon: Compass },
+  { id: 'destinos', label: 'Destinos', icon: MapPin },
+  { id: 'servicios', label: 'Formatos de Servicio', icon: ConciergeBell },
+  { id: 'paquetes', label: 'Paquetes & Combos', icon: Luggage }
 ];
 
 const activeSubnav = ref('catalogo');
@@ -135,12 +139,6 @@ const getCityName = (id: string) => {
   if (DESTINATIONS_MAP[id]) return DESTINATIONS_MAP[id];
   return id.replace('dest-', '').replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 };
-
-// Destino seleccionado actualmente (metadata)
-const currentDestinationMeta = computed(() => {
-  if (!selectedCity.value) return null;
-  return destinationsMeta.value.find(d => d.id === selectedCity.value) || null;
-});
 
 // Helper de correspondencia de destino para soportar clústeres
 const isExperienceInDestination = (expDestinationId: string, targetDestId: string): boolean => {
@@ -174,10 +172,7 @@ const filteredExperiences = computed(() => {
       (exp.destinationId && getCityName(exp.destinationId).toLowerCase().includes(query))
     ) : true;
 
-    // 2. Filtro por dificultad
-    const matchesDiff = selectedDifficulty.value ? exp.difficulty === selectedDifficulty.value : true;
-
-    // 3. Filtro por destino puntual (ciudad o clúster)
+    // 2. Filtro por destino puntual (ciudad o clúster)
     const matchesCity = selectedCity.value ? isExperienceInDestination(exp.destinationId, selectedCity.value) : true;
 
     // 4. Filtro por macrozona de Chile
@@ -199,23 +194,31 @@ const filteredExperiences = computed(() => {
         exp.categories.some(c => /transporte|ciudad/i.test(c));
     }
 
-    return matchesSearch && matchesDiff && matchesCity && matchesZone && matchesModality;
+    return matchesSearch && matchesCity && matchesZone && matchesModality;
   });
 });
 
-const PAGE_SIZE = 9;
+const getResponsivePageSize = () => (typeof window !== 'undefined' && window.innerWidth >= 992 ? 9 : 10);
+const pageSize = ref(getResponsivePageSize());
 const currentPage = ref(1);
 
-const totalPages = computed(() => Math.max(1, Math.ceil(filteredExperiences.value.length / PAGE_SIZE)));
+const handleViewportResize = () => {
+  const nextSize = getResponsivePageSize();
+  if (pageSize.value !== nextSize) {
+    pageSize.value = nextSize;
+  }
+};
+
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredExperiences.value.length / pageSize.value)));
 
 const paginatedExperiences = computed(() => {
-  const start = (currentPage.value - 1) * PAGE_SIZE;
-  return filteredExperiences.value.slice(start, start + PAGE_SIZE);
+  const start = (currentPage.value - 1) * pageSize.value;
+  return filteredExperiences.value.slice(start, start + pageSize.value);
 });
 
 const pageNumbers = computed(() => Array.from({ length: totalPages.value }, (_, i) => i + 1));
 
-watch([searchQuery, selectedDifficulty, selectedCity, selectedZone, selectedModality], () => {
+watch([searchQuery, selectedCity, selectedZone, selectedModality], () => {
   currentPage.value = 1;
 });
 
@@ -233,34 +236,11 @@ const goToPage = (page: number) => {
   }
 };
 
-const selectDestination = (destinationId: string) => {
-  if (selectedCity.value === destinationId) {
-    selectedCity.value = '';
-  } else {
-    selectedCity.value = destinationId;
-    const dest = destinationsMeta.value.find(d => d.id === destinationId);
-    if (dest) {
-      selectedZone.value = dest.zoneId;
-    }
-  }
-};
-
-const selectZoneAction = (zoneId: string) => {
-  selectedZone.value = zoneId;
-  if (selectedCity.value) {
-    const current = destinationsMeta.value.find(d => d.id === selectedCity.value);
-    if (current && zoneId !== 'all' && current.zoneId !== zoneId) {
-      selectedCity.value = '';
-    }
-  }
-};
-
 const resetFilters = () => {
   searchQuery.value = '';
   searchDate.value = '';
   searchPax.value = 1;
   selectedCity.value = '';
-  selectedDifficulty.value = '';
   selectedZone.value = 'all';
   selectedModality.value = 'all';
 };
@@ -270,7 +250,6 @@ const hasActiveFilters = computed(() => {
     searchDate.value !== '' ||
     searchPax.value > 1 ||
     selectedCity.value !== '' ||
-    selectedDifficulty.value !== '' ||
     selectedZone.value !== 'all' ||
     selectedModality.value !== 'all';
 });
@@ -309,10 +288,9 @@ onMounted(() => {
   if (route.query.q) searchQuery.value = route.query.q as string;
   if (route.query.date) searchDate.value = route.query.date as string;
   if (route.query.pax) searchPax.value = Number(route.query.pax) || 1;
-  if (route.query.diff) selectedDifficulty.value = route.query.diff as string;
   if (route.query.city) {
     selectedCity.value = route.query.city as string;
-    const dest = destinationsMeta.find(d => d.id === route.query.city);
+    const dest = destinationsMeta.value.find(d => d.id === route.query.city);
     if (dest) selectedZone.value = dest.zoneId;
   }
   if (route.query.zone) selectedZone.value = route.query.zone as string;
@@ -341,11 +319,14 @@ onMounted(() => {
       if (el) sectionObserver?.observe(el);
     });
   }
+
+  window.addEventListener('resize', handleViewportResize, { passive: true });
 });
 
 onUnmounted(() => {
   sectionObserver?.disconnect();
   sectionObserver = null;
+  window.removeEventListener('resize', handleViewportResize);
 });
 
 const getExperienceRoute = (slug: string) => ({
@@ -377,130 +358,122 @@ watch(() => route.query, (newQ) => {
     >
       <div class="hero-overlay"></div>
       <div class="position-relative z-1 text-white px-3 max-w-900 mx-auto">
-        <div class="d-inline-flex align-items-center gap-2 px-3 py-2 rounded-pill mb-3 shadow-sm" style="background: rgba(13, 91, 87, 0.85); border: 1px solid rgba(231, 220, 195, 0.5); backdrop-filter: blur(8px);">
-          <i class="bi bi-compass" style="color: #E7DCC3; font-size: 0.9rem;"></i>
-          <span class="fw-bold text-white tracking-wide" style="letter-spacing: 0.05em; font-size: 0.82rem;">{{ listingContent.heroBadge }}</span>
-        </div>
-        <h1 class="display-3 fw-bold mb-3 font-brush text-white" style="font-family: 'Caveat', cursive !important; text-shadow: 0 4px 16px rgba(0,0,0,0.85);">
+        <h1 class="display-4 fw-semibold mb-3 font-serif text-white hero-editorial-title">
           {{ listingContent.heroTitle }}
         </h1>
-        <p class="lead fw-medium text-white mb-4" style="text-shadow: 0 2px 10px rgba(0,0,0,0.85); font-size: 1.18rem; line-height: 1.6;">
+        <p class="lead fw-normal text-white mb-4 hero-editorial-sub mx-auto" style="max-width: 680px;">
           {{ listingContent.heroSubtitle }}
         </p>
 
-        <!-- Sub-navegación rápida interna estilo píldoras macrozona -->
-        <div class="d-flex flex-wrap justify-content-center gap-2 pt-2 subnav-pills-bar">
+        <!-- Sub-navegación rápida interna -->
+        <div class="pt-2 subnav-pills-bar mx-auto">
           <a 
             v-for="sec in subnavSections" 
             :key="sec.id"
             :href="'#' + sec.id" 
-            class="btn btn-sm rounded-pill px-3 py-2 fw-bold d-inline-flex align-items-center gap-2 shadow-sm transition-all text-decoration-none"
-            :class="activeSubnav === sec.id ? 'btn-macrozone-active' : 'btn-macrozone-inactive'"
+            class="btn btn-sm rounded-pill px-3 py-2 fw-semibold d-inline-flex align-items-center justify-content-center gap-2 text-decoration-none subnav-pill-item"
+            :class="activeSubnav === sec.id ? 'btn-subnav-active' : 'btn-subnav'"
             @click="activeSubnav = sec.id"
           >
-            <i :class="['bi', sec.icon]"></i>
-            <span>{{ sec.label }}</span>
+            <component :is="sec.icon" :size="15" :stroke-width="1.8" class="flex-shrink-0" aria-hidden="true" />
+            <span class="text-truncate">{{ sec.label }}</span>
           </a>
         </div>
       </div>
     </header>
 
-    <!-- 2. SELECTOR VISUAL DE DESTINOS & MACROZONAS -->
-    <section id="destinos" class="py-5 destinations-section position-relative">
-      <div class="container">
-        
+    <!-- 2. VITRINA INFORMATIVA DE DESTINOS EMBLEMÁTICOS -->
+    <section id="destinos" class="py-4 py-lg-5 destinations-section editorial-section-sand position-relative">
+      <div class="container py-2">
         <div class="text-center mb-4">
-          <span class="text-uppercase tracking-wider small fw-bold" style="color: #E7DCC3; letter-spacing: 0.15em;">{{ listingContent.destinationsBadge }}</span>
-          <h2 class="display-5 font-brush fw-bold text-white mb-2" style="font-family: 'Caveat', cursive !important;">{{ listingContent.destinationsTitle }}</h2>
-          <p class="text-white opacity-85 mx-auto max-w-700 small mb-4">
+          <h2 class="editorial-heading display-5 mb-2">{{ listingContent.destinationsTitle }}</h2>
+          <p class="editorial-lead mx-auto max-w-700 mb-0" style="font-size: 1rem;">
             {{ listingContent.destinationsSubtitle }}
           </p>
-
-          <!-- Filtro rápido por Macrozona -->
-          <div class="macrozone-filter-bar d-flex justify-content-center flex-wrap gap-2 mb-4">
-            <button 
-              v-for="zone in macrozones" 
-              :key="zone.id"
-              type="button"
-              class="btn rounded-pill px-3 py-2 fw-bold d-inline-flex align-items-center gap-2 shadow-sm transition-all"
-              :class="selectedZone === zone.id ? 'btn-macrozone-active' : 'btn-macrozone-inactive'"
-              @click="selectZoneAction(zone.id)"
-            >
-              <i :class="['bi', zone.icon]"></i>
-              <span>{{ zone.label }}</span>
-            </button>
-          </div>
         </div>
 
-        <!-- Fichas Visuales de Destinos -->
-        <div class="row g-3 justify-content-center mb-4">
+        <!-- Fichas Visuales Informativas de Destinos (Grilla 2x3 en móvil, 3x2 en escritorio) -->
+        <div class="row g-2 g-md-3 justify-content-center mb-4">
           <div 
             v-for="dest in destinationsMeta" 
             :key="dest.id" 
-            class="col-12 col-sm-6 col-lg-4 col-xl-2-4"
-            v-show="selectedZone === 'all' || dest.zoneId === selectedZone"
+            class="col-6 col-lg-4"
           >
             <div 
-              class="destination-pill-card p-3 rounded-4 cursor-pointer transition-all position-relative overflow-hidden text-white h-100 d-flex flex-column justify-content-end"
-              :class="{ 'destination-active': selectedCity === dest.id }"
-              @click="selectDestination(dest.id)"
+              class="destination-pill-card p-3 rounded-4 cursor-pointer position-relative overflow-hidden text-white d-flex flex-column justify-content-end"
+              :class="{ 'destination-active': activeInfoDestinationId === dest.id }"
+              role="button"
+              tabindex="0"
+              :aria-expanded="activeInfoDestinationId === dest.id"
+              @click="toggleDestinationInfo(dest.id)"
+              @keydown.enter.prevent="toggleDestinationInfo(dest.id)"
+              @keydown.space.prevent="toggleDestinationInfo(dest.id)"
             >
               <img :src="dest.coverImage" :alt="dest.name" width="400" height="220" loading="lazy" @error="($event.target as HTMLImageElement).src = '/hero-poster.jpg'" class="destination-bg-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
               <div class="destination-pill-overlay position-absolute top-0 start-0 w-100 h-100"></div>
               
               <div class="position-relative z-2">
-                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-2 py-1 small mb-1 fw-bold border border-secondary border-opacity-25" style="font-size: 0.68rem; color: #E7DCC3 !important;">
-                  {{ dest.zone }}
-                </span>
-                <h3 class="h6 fw-bold mb-1 text-white">{{ dest.name }}</h3>
-                <span class="small opacity-85 d-block" style="font-size: 0.75rem;">
-                  <i class="bi bi-compass me-1 text-accent" aria-hidden="true"></i>{{ getExperienceCountByCity(dest.id) === 1 ? '1 expedición' : `${getExperienceCountByCity(dest.id)} expediciones` }}
-                </span>
+                <div class="dest-card-meta d-block mb-1">
+                  {{ dest.zone }} · {{ getExperienceCountByCity(dest.id) === 1 ? '1 expedición' : `${getExperienceCountByCity(dest.id)} expediciones` }}
+                </div>
+                <h3 class="dest-card-name font-serif fw-semibold mb-0 text-white">{{ dest.name }}</h3>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- Banner Contextual del Destino Seleccionado -->
-        <div v-if="currentDestinationMeta" class="destination-context-banner p-4 rounded-4 shadow-lg mb-4 text-white position-relative">
+        <!-- Ficha Informativa Contextual del Destino Seleccionado (Diseño Editorial Luminoso) -->
+        <div v-if="currentInfoDestination" class="destination-context-banner p-3 p-md-4 rounded-4 mb-4 position-relative">
           <button 
-            class="btn btn-outline-light btn-sm rounded-circle position-absolute top-0 end-0 m-3 d-flex align-items-center justify-content-center"
-            style="width: 36px; height: 36px;"
-            @click="selectedCity = ''"
-            title="Quitar filtro de destino"
+            type="button"
+            class="dest-banner-close-btn rounded-circle position-absolute top-0 end-0 m-3 d-flex align-items-center justify-content-center"
+            aria-label="Cerrar ficha del destino"
+            @click="activeInfoDestinationId = null"
           >
-            <i class="bi bi-x-lg"></i>
+            <i class="bi bi-x-lg" aria-hidden="true"></i>
           </button>
           
-          <div class="row align-items-center g-4">
-            <div class="col-lg-8">
-              <span class="badge bg-accent text-dark fw-bold px-3 py-1 rounded-pill mb-2" style="background-color: #E7DCC3 !important; color: #0D5B57 !important;">
-                Destino Activo: {{ currentDestinationMeta.zone }}
+          <div class="row align-items-start g-3 g-lg-4">
+            <div class="col-lg-8 pe-5 pe-lg-4">
+              <span class="badge fw-semibold px-3 py-1 rounded-pill mb-2" style="background-color: #E3F0EE; color: #0D5B57; font-size: 0.75rem;">
+                {{ currentInfoDestination.zone }}
               </span>
-              <h3 class="display-6 font-brush text-white mb-2" style="font-family: 'Caveat', cursive !important;">{{ currentDestinationMeta.name }}</h3>
-              <p class="mb-3 opacity-90 lh-base" style="font-size: 0.95rem;">{{ currentDestinationMeta.description }}</p>
+              <h3 class="display-6 font-serif fw-semibold mb-2 dest-banner-title">{{ currentInfoDestination.name }}</h3>
+              <p class="mb-3 dest-banner-desc">{{ currentInfoDestination.description }}</p>
               
-              <div class="d-flex flex-wrap gap-3 small pt-1">
-                <div class="d-flex align-items-center gap-1">
-                  <i class="bi bi-cloud-sun text-accent" style="color: #E7DCC3;"></i>
-                  <span><strong>Clima:</strong> {{ currentDestinationMeta.climate }}</span>
+              <div class="row g-2 pt-1">
+                <div class="col-12 col-sm-4">
+                  <div class="dest-stat-pill p-2 px-3 h-100">
+                    <span class="d-flex align-items-center gap-1 fw-semibold mb-1" style="font-size: 0.72rem; color: #0D5B57;">
+                      <i class="bi bi-cloud-sun" style="color: #147E79;" aria-hidden="true"></i> Clima
+                    </span>
+                    <span class="d-block" style="font-size: 0.8rem; color: #1C1C1E;">{{ currentInfoDestination.climate }}</span>
+                  </div>
                 </div>
-                <div class="d-flex align-items-center gap-1">
-                  <i class="bi bi-calendar-check text-accent" style="color: #E7DCC3;"></i>
-                  <span><strong>Mejor temporada:</strong> {{ currentDestinationMeta.bestSeason }}</span>
+                <div class="col-12 col-sm-4">
+                  <div class="dest-stat-pill p-2 px-3 h-100">
+                    <span class="d-flex align-items-center gap-1 fw-semibold mb-1" style="font-size: 0.72rem; color: #0D5B57;">
+                      <i class="bi bi-calendar-check" style="color: #147E79;" aria-hidden="true"></i> Mejor temporada
+                    </span>
+                    <span class="d-block" style="font-size: 0.8rem; color: #1C1C1E;">{{ currentInfoDestination.bestSeason }}</span>
+                  </div>
                 </div>
-                <div class="d-flex align-items-center gap-1">
-                  <i class="bi bi-alt text-accent" style="color: #E7DCC3;"></i>
-                  <span><strong>Altitud:</strong> {{ currentDestinationMeta.altitude }}</span>
+                <div class="col-12 col-sm-4">
+                  <div class="dest-stat-pill p-2 px-3 h-100">
+                    <span class="d-flex align-items-center gap-1 fw-semibold mb-1" style="font-size: 0.72rem; color: #0D5B57;">
+                      <i class="bi bi-alt" style="color: #147E79;" aria-hidden="true"></i> Altitud
+                    </span>
+                    <span class="d-block" style="font-size: 0.8rem; color: #1C1C1E;">{{ currentInfoDestination.altitude }}</span>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div class="col-lg-4 border-start-lg border-white border-opacity-25 ps-lg-4">
-              <h4 class="h6 text-uppercase fw-bold mb-2" style="letter-spacing: 0.1em; color: #E7DCC3;">Imperdibles en esta zona:</h4>
-              <ul class="list-unstyled mb-0 small opacity-95">
-                <li v-for="(h, idx) in currentDestinationMeta.highlights" :key="idx" class="d-flex align-items-center gap-2 mb-1">
-                  <i class="bi bi-check-circle-fill text-accent" style="color: #E7DCC3;"></i>
+            <div class="col-lg-4 border-start-lg ps-lg-4 pt-2 pt-lg-0 dest-banner-highlights">
+              <h4 class="h6 fw-semibold mb-2" style="color: #0D5B57;">Imperdibles en esta zona</h4>
+              <ul class="list-unstyled mb-0 d-flex flex-column gap-2">
+                <li v-for="(h, idx) in currentInfoDestination.highlights" :key="idx" class="d-flex align-items-start gap-2" style="font-size: 0.84rem; color: #2D3D3B;">
+                  <i class="bi bi-check-circle-fill flex-shrink-0 mt-1" style="color: #147E79; font-size: 0.82rem;" aria-hidden="true"></i>
                   <span>{{ h }}</span>
                 </li>
               </ul>
@@ -512,44 +485,29 @@ watch(() => route.query, (newQ) => {
     </section>
 
     <!-- 3. MOTOR DE BÚSQUEDA Y CATÁLOGO DE EXPEDICIONES -->
-    <div id="catalogo" class="container py-4">
+    <div id="catalogo" class="container py-4 py-lg-5">
       
-      <!-- ENCABEZADO Y BUSCADOR CENTRADO ESTILO WAMANI DE LUJO -->
-      <div class="catalog-header-container text-center mb-5">
-        <h2 class="display-4 font-brush text-white fw-bold mb-2" style="font-family: 'Caveat', cursive !important; text-shadow: 0 3px 10px rgba(0,0,0,0.35);">
+      <!-- ENCABEZADO Y BUSCADOR CENTRADO EDITORIAL -->
+      <div class="catalog-header-container text-center mb-4 mb-lg-5">
+        <h2 class="editorial-heading display-5 mb-2">
           {{ listingContent.catalogTitle }}
         </h2>
-        <p class="lead text-white fw-medium mb-4" style="font-size: 1.15rem; color: #FFFFFF !important; text-shadow: 0 1px 4px rgba(0,0,0,0.3);">
+        <p class="editorial-lead mb-4 mx-auto max-w-700">
           {{ listingContent.catalogSubtitle }}
         </p>
 
-        <!-- Filtro por Modalidad de Servicio (Pills) -->
-        <div class="d-flex justify-content-center flex-wrap gap-2 mb-3">
-          <button 
-            v-for="mod in modalities" 
-            :key="mod.id"
-            type="button"
-            class="btn btn-sm rounded-pill px-3 py-2 fw-bold d-inline-flex align-items-center gap-2 shadow-sm transition-all"
-            :class="selectedModality === mod.id ? 'btn-macrozone-active' : 'btn-macrozone-inactive'"
-            @click="selectedModality = mod.id"
-          >
-            <i :class="['bi', mod.icon]"></i>
-            <span>{{ mod.label }}</span>
-          </button>
-        </div>
-
-        <!-- CONTENEDOR BUSCADOR EN VERDE WAMANI #147E79 -->
-        <div class="search-filter-box mx-auto p-3 p-md-4 rounded-4 shadow-lg">
+        <!-- CONTENEDOR BUSCADOR BOUTIQUE EN BLANCO ANDINO -->
+        <div class="search-filter-box mx-auto p-3 p-md-4 rounded-4">
           <div class="row g-3 align-items-center">
             
             <!-- 1. Input de Búsqueda -->
-            <div class="col-12" :class="hasActiveFilters ? 'col-lg-3' : 'col-lg-4'">
+            <div class="col-12" :class="hasActiveFilters ? 'col-lg-4' : 'col-lg-5'">
               <div class="input-icon-wrapper position-relative">
-                <i class="bi bi-search search-icon" style="color: #E7DCC3 !important;" aria-hidden="true"></i>
+                <i class="bi bi-search search-icon" aria-hidden="true"></i>
                 <input 
                   v-model="searchQuery" 
                   type="search" 
-                  class="form-control custom-search-input text-white fw-medium" 
+                  class="form-control custom-search-input fw-medium" 
                   placeholder="Tour, destino o actividad..."
                   aria-label="Buscar tour, destino o actividad"
                 >
@@ -557,14 +515,14 @@ watch(() => route.query, (newQ) => {
             </div>
 
             <!-- 2. Selector de Fecha de Viaje -->
-            <div class="col-12 col-sm-6 col-lg-2">
+            <div class="col-12 col-sm-6 col-lg-3">
               <div class="input-icon-wrapper position-relative">
-                <i class="bi bi-calendar3 select-icon" style="color: #E7DCC3 !important;" aria-hidden="true"></i>
+                <i class="bi bi-calendar3 select-icon" aria-hidden="true"></i>
                 <input 
                   v-model="searchDate" 
                   type="date" 
                   :min="todayDate" 
-                  class="form-control custom-select-input text-white fw-medium" 
+                  class="form-control custom-select-input fw-medium" 
                   title="Fecha estimada de excursión"
                   aria-label="Seleccionar fecha"
                 >
@@ -572,10 +530,10 @@ watch(() => route.query, (newQ) => {
             </div>
 
             <!-- 3. Selector de Pasajeros -->
-            <div class="col-12 col-sm-6 col-lg-3">
+            <div class="col-12 col-sm-6 col-lg-4">
               <div class="input-icon-wrapper position-relative">
-                <i class="bi bi-people-fill select-icon" style="color: #E7DCC3 !important;" aria-hidden="true"></i>
-                <select v-model="searchPax" class="form-select custom-select-input text-white fw-medium" aria-label="Número de personas">
+                <i class="bi bi-people-fill select-icon" aria-hidden="true"></i>
+                <select v-model="searchPax" class="form-select custom-select-input fw-medium" aria-label="Número de personas">
                   <option :value="1">1 Persona</option>
                   <option :value="2">2 Personas</option>
                   <option :value="3">3 Personas</option>
@@ -588,24 +546,11 @@ watch(() => route.query, (newQ) => {
               </div>
             </div>
 
-            <!-- 4. Selector de Dificultad -->
-            <div class="col-12 col-sm-6 col-lg-3">
-              <div class="input-icon-wrapper position-relative">
-                <i class="bi bi-speedometer2 select-icon" style="color: #E7DCC3 !important;" aria-hidden="true"></i>
-                <select v-model="selectedDifficulty" class="form-select custom-select-input text-white fw-medium" aria-label="Nivel de exigencia">
-                  <option value="">Cualquier dificultad</option>
-                  <option value="easy">Fácil / Familiar</option>
-                  <option value="moderate">Moderada</option>
-                  <option value="hard">Exigente / Alta montaña</option>
-                </select>
-              </div>
-            </div>
-
             <!-- Botón Limpiar Filtros -->
             <div class="col-12 col-lg-1 d-flex align-items-center justify-content-center" v-if="hasActiveFilters">
               <button 
                 type="button"
-                class="btn btn-outline-light btn-sm rounded-circle p-2 d-flex align-items-center justify-content-center fw-bold" 
+                class="btn btn-outline-primary btn-sm rounded-circle p-2 d-flex align-items-center justify-content-center fw-bold" 
                 @click="resetFilters" 
                 aria-label="Limpiar todos los filtros"
                 title="Limpiar todos los filtros"
@@ -618,96 +563,103 @@ watch(() => route.query, (newQ) => {
           </div>
 
           <!-- Contador de Resultados & Configuración de Viaje -->
-          <div class="d-flex flex-wrap justify-content-between align-items-center mt-3 pt-3 border-top border-light border-opacity-25 px-1 gap-2">
-            <span class="small text-white fw-semibold">
-              <i class="bi bi-compass me-1 text-accent" style="color: #E7DCC3 !important;" aria-hidden="true"></i>
+          <div class="d-flex flex-wrap justify-content-between align-items-center mt-3 pt-3 search-meta-footer px-1 gap-2">
+            <span class="small fw-semibold search-results-count">
+              <i class="bi bi-compass me-1" style="color: #147E79;" aria-hidden="true"></i>
               <template v-if="totalPages > 1">
-                Mostrando <strong class="text-white fw-bold">{{ paginatedExperiences.length }}</strong> de <strong class="text-white fw-bold">{{ filteredExperiences.length }}</strong> expediciones disponibles (Página {{ currentPage }} de {{ totalPages }})
+                Mostrando <strong style="color: #0D5B57;">{{ paginatedExperiences.length }}</strong> de <strong style="color: #0D5B57;">{{ filteredExperiences.length }}</strong> expediciones disponibles (Página {{ currentPage }} de {{ totalPages }})
               </template>
               <template v-else>
-                Mostrando <strong class="text-white fw-bold">{{ filteredExperiences.length }}</strong> {{ filteredExperiences.length === 1 ? 'expedición disponible' : 'expediciones disponibles' }}
+                Mostrando <strong style="color: #0D5B57;">{{ filteredExperiences.length }}</strong> {{ filteredExperiences.length === 1 ? 'expedición disponible' : 'expediciones disponibles' }}
               </template>
             </span>
             <div class="d-flex align-items-center gap-2">
-              <span class="badge bg-dark bg-opacity-75 text-white border border-secondary border-opacity-50 small px-3 py-1 fw-bold">
-                <i class="bi bi-person-fill text-accent me-1" style="color: #E7DCC3;"></i> Cotizando para <strong class="text-white">{{ searchPax }} {{ searchPax === 1 ? 'persona' : 'personas' }}</strong>
+              <span class="badge small px-3 py-1 fw-semibold search-meta-chip">
+                <i class="bi bi-person-fill me-1" style="color: #147E79;" aria-hidden="true"></i> Cotizando para <strong>{{ searchPax }} {{ searchPax === 1 ? 'persona' : 'personas' }}</strong>
               </span>
-              <span v-if="searchDate" class="badge bg-dark bg-opacity-75 text-accent border border-secondary border-opacity-50 small px-3 py-1 fw-bold" style="color: #E7DCC3 !important;">
-                <i class="bi bi-calendar-event me-1"></i> {{ searchDate }}
+              <span v-if="searchDate" class="badge small px-3 py-1 fw-semibold search-meta-chip">
+                <i class="bi bi-calendar-event me-1" style="color: #147E79;" aria-hidden="true"></i> {{ searchDate }}
               </span>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- GRID DE TARJETAS DE EXPEDICIÓN -->
-      <div class="row g-4 mb-5">
-        <div v-for="exp in paginatedExperiences" :key="exp.id" class="col-md-6 col-lg-4">
-          <WCard
-            no-padding
-            class="h-100 cursor-pointer catalog-card border-0"
-            tabindex="0"
-            role="link"
-            :aria-label="`Ver tour ${exp.title}`"
-            @click="router.push(getExperienceRoute(exp.slug))"
-            @keydown.enter.prevent="router.push(getExperienceRoute(exp.slug))"
+      <!-- GRID EDITORIAL DE TARJETAS DE EXPEDICIÓN (2 columnas en móvil, 3 en escritorio) -->
+      <div class="row g-3 g-md-4 g-xl-5 mb-4 mb-md-5">
+        <div v-for="exp in paginatedExperiences" :key="exp.id" class="col-6 col-md-6 col-lg-4">
+          <router-link
+            :to="getExperienceRoute(exp.slug)"
+            class="listing-exp-card h-100 d-flex flex-column text-decoration-none"
           >
-            <div class="position-relative overflow-hidden card-img-wrapper">
-              <img :src="exp.coverImage.url" :alt="exp.coverImage.alt || exp.title" width="400" height="220" loading="lazy" decoding="async" @error="($event.target as HTMLImageElement).src = '/hero-poster.jpg'" class="w-100 object-fit-cover transition-transform" style="height: 220px;">
-              <div class="card-image-overlay"></div>
-              <span class="badge bg-dark bg-opacity-75 text-accent position-absolute top-0 start-0 m-3 px-3 py-2 text-uppercase tracking-wide fw-bold border border-secondary border-opacity-25" style="font-size: 0.72rem; color: #E7DCC3 !important;">
-                <i class="bi bi-geo-alt-fill me-1" aria-hidden="true"></i>{{ getCityName(exp.destinationId) }}
-              </span>
-              <span v-if="exp.difficulty" class="badge bg-dark bg-opacity-75 text-white position-absolute top-0 end-0 m-3 px-2 py-1 text-uppercase fw-semibold" style="font-size: 0.68rem;">
-                {{ exp.difficulty === 'hard' ? 'Alta Exigencia' : exp.difficulty === 'moderate' ? 'Moderada' : 'Fácil' }}
-              </span>
+            <div class="listing-exp-media position-relative overflow-hidden">
+              <img
+                :src="exp.coverImage.url"
+                :alt="exp.coverImage.alt || exp.title"
+                width="640"
+                height="480"
+                loading="lazy"
+                decoding="async"
+                @error="($event.target as HTMLImageElement).src = '/hero-poster.jpg'"
+                class="w-100 h-100 object-fit-cover listing-exp-img"
+              >
             </div>
-            <div class="p-4 d-flex flex-column flex-grow-1 justify-content-between">
-              <div>
-                <div class="d-flex align-items-center justify-content-between mb-1">
-                  <p class="small text-accent mb-0 text-uppercase fw-bold" style="color: #147E79 !important; font-size: 0.78rem; letter-spacing: 0.08em;">
-                    {{ exp.tags && exp.tags.length ? exp.tags[0] : 'EXPERIENCIA' }}
-                  </p>
-                  <span v-if="exp.languages && exp.languages.length" class="small fw-semibold opacity-75 d-inline-flex align-items-center" style="color: #147E79 !important; font-size: 0.74rem;">
-                    <i class="bi bi-translate me-1" aria-hidden="true"></i>{{ formatLanguages(exp.languages) }}
+
+            <div class="p-2 p-sm-3 p-md-4 d-flex flex-column flex-grow-1">
+              <div class="d-flex flex-wrap align-items-center gap-1 gap-md-2 mb-1 mb-md-2 listing-meta-row">
+                <span>{{ getCityName(exp.destinationId) }}</span>
+                <template v-if="exp.duration">
+                  <span class="opacity-50">·</span>
+                  <span>
+                    {{ exp.duration.value }}
+                    <span class="d-md-none">{{ exp.duration.unit === 'hours' ? 'h' : 'd' }}</span>
+                    <span class="d-none d-md-inline">{{ exp.duration.unit === 'hours' ? 'horas' : 'días' }}</span>
                   </span>
-                </div>
-                <h3 class="h5 fw-bold mb-2" style="font-size: 1.25rem; color: #1C1C1E !important; font-family: 'Montserrat', sans-serif !important;">
-                  {{ exp.title }}
-                </h3>
-                <p class="small mb-3 text-truncate fw-medium" style="color: #4C4C4C !important; font-size: 0.88rem;">
-                  {{ exp.summary }}
-                </p>
+                </template>
+                <template v-if="exp.languages && exp.languages.length">
+                  <span class="opacity-50 d-none d-md-inline">·</span>
+                  <span class="d-none d-md-inline">{{ formatLanguages(exp.languages) }}</span>
+                </template>
               </div>
-              
-              <div class="mt-auto pt-3 border-top d-flex justify-content-between align-items-center">
-                <div>
-                  <span class="small d-block fw-semibold" style="font-size: 0.8rem; color: #4C4C4C !important;">
-                    {{ searchPax > 1 ? `Total (${searchPax} pax)` : 'Por persona' }}
+
+              <h3 class="listing-exp-title mb-2">
+                {{ exp.title }}
+              </h3>
+              <p class="listing-exp-summary d-none d-md-block mb-0">
+                {{ exp.summary }}
+              </p>
+
+              <div class="mt-auto pt-2 pt-md-3 listing-card-divider d-flex justify-content-between align-items-end gap-2">
+                <div class="min-w-0 tabular-nums">
+                  <span class="d-none d-md-block listing-price-label">
+                    {{ searchPax > 1 ? `Total (${searchPax} personas)` : 'Desde por persona' }}
                   </span>
-                  <span class="fw-bold fs-5" style="color: #147E79 !important;">
+                  <strong class="listing-price-clp notranslate" translate="no">
                     {{ formatCurrency((exp.pricing ? exp.pricing.basePrice : 50000) * searchPax, 'CLP') }}
-                  </span>
+                  </strong>
+                  <div
+                    v-if="exp.pricing?.childPrice !== null && exp.pricing?.childPrice !== undefined"
+                    class="listing-child-rate d-none d-md-block mt-1 notranslate"
+                    translate="no"
+                  >
+                    Niños ≤{{ Math.min(13, exp.pricing.childMaxAge || 13) }} años: {{ formatCurrency(exp.pricing.childPrice, 'CLP') }}
+                  </div>
                 </div>
-                <router-link 
-                  :to="getExperienceRoute(exp.slug)" 
-                  class="btn btn-sm btn-tour-beige px-3 py-2 fw-bold rounded-pill shadow-sm d-inline-flex align-items-center gap-1 transition-all"
-                  @click.stop
-                >
-                  <span>Ver Tour</span>
-                  <i class="bi bi-arrow-right" aria-hidden="true"></i>
-                </router-link>
+                <span class="listing-text-link d-inline-flex align-items-center gap-1 flex-shrink-0">
+                  <span class="d-none d-md-inline">Ver tour</span>
+                  <ArrowUpRight :size="15" :stroke-width="1.9" class="cta-arrow" aria-hidden="true" />
+                </span>
               </div>
             </div>
-          </WCard>
+          </router-link>
         </div>
         
         <!-- Estado Vacío -->
-        <div v-if="filteredExperiences.length === 0" class="col-12 text-center py-5 text-white fw-bold bg-dark bg-opacity-25 rounded-4 p-5">
-          <i class="bi bi-search fs-1 d-block mb-3" style="color: #E7DCC3;" aria-hidden="true"></i>
-          <h3 class="h5 text-white mb-2">No se encontraron expediciones con los filtros actuales</h3>
-          <p class="small text-white opacity-75 mb-3">Intenta cambiar la macrozona, destino o limpiar los criterios de búsqueda.</p>
-          <button class="btn btn-sm px-4 py-2 fw-bold rounded-pill" style="background-color: #E7DCC3; color: #0D5B57;" @click="resetFilters">
+        <div v-if="filteredExperiences.length === 0" class="col-12 text-center py-5 editorial-card rounded-4 p-5">
+          <i class="bi bi-search fs-1 d-block mb-3" style="color: #147E79;" aria-hidden="true"></i>
+          <h3 class="h4 font-serif mb-2" style="color: #1C1C1E;">No se encontraron expediciones con los filtros actuales</h3>
+          <p class="small mb-3" style="color: #4C4C4C;">Intenta cambiar la macrozona, destino o limpiar los criterios de búsqueda.</p>
+          <button class="btn-wamani-editorial btn-sm px-4 py-2" @click="resetFilters">
             Restablecer Filtros
           </button>
         </div>
@@ -718,7 +670,7 @@ watch(() => route.query, (newQ) => {
         <div class="d-flex flex-wrap align-items-center justify-content-center gap-2">
           <button
             type="button"
-            class="btn btn-sm rounded-pill px-3 py-2 fw-bold d-inline-flex align-items-center gap-1 pagination-pill-btn"
+            class="btn btn-sm rounded-pill px-3 py-2 fw-semibold d-inline-flex align-items-center gap-1 pagination-pill-btn"
             :disabled="currentPage === 1"
             aria-label="Página anterior"
             @click="goToPage(currentPage - 1)"
@@ -731,7 +683,7 @@ watch(() => route.query, (newQ) => {
             v-for="page in pageNumbers"
             :key="page"
             type="button"
-            class="btn btn-sm rounded-circle fw-bold d-inline-flex align-items-center justify-content-center pagination-pill-btn pagination-num-btn"
+            class="btn btn-sm rounded-circle fw-semibold d-inline-flex align-items-center justify-content-center pagination-pill-btn pagination-num-btn"
             :class="{ 'is-active': page === currentPage }"
             :aria-label="`Ir a página ${page}`"
             :aria-current="page === currentPage ? 'page' : undefined"
@@ -742,7 +694,7 @@ watch(() => route.query, (newQ) => {
 
           <button
             type="button"
-            class="btn btn-sm rounded-pill px-3 py-2 fw-bold d-inline-flex align-items-center gap-1 pagination-pill-btn"
+            class="btn btn-sm rounded-pill px-3 py-2 fw-semibold d-inline-flex align-items-center gap-1 pagination-pill-btn"
             :disabled="currentPage === totalPages"
             aria-label="Página siguiente"
             @click="goToPage(currentPage + 1)"
@@ -751,7 +703,7 @@ watch(() => route.query, (newQ) => {
             <i class="bi bi-chevron-right" aria-hidden="true"></i>
           </button>
         </div>
-        <span class="small text-white opacity-75 fw-medium">
+        <span class="small fw-medium" style="color: #6E6D68;">
           Página {{ currentPage }} de {{ totalPages }}
         </span>
       </nav>
@@ -764,15 +716,15 @@ watch(() => route.query, (newQ) => {
     </div>
 
     <!-- 5. FORMATOS DE SERVICIO WAMANI & COTIZACIONES A MEDIDA -->
-    <section id="servicios" class="services-unified-section py-5 position-relative">
-      <div class="container py-4">
+    <section id="servicios" class="services-unified-section editorial-section-sand py-4 py-lg-5 position-relative">
+      <div class="container py-2 py-lg-3">
         
-        <div class="text-center mb-5">
-          <span class="text-uppercase tracking-wider small fw-bold" style="color: #E7DCC3; letter-spacing: 0.15em;">Formatos y Modalidades</span>
-          <h2 class="display-4 font-brush fw-bold mb-3 text-white" style="font-family: 'Caveat', cursive !important;">
+        <div class="text-center mb-4 mb-lg-5">
+          <span class="editorial-eyebrow mb-2">Formatos y Modalidades</span>
+          <h2 class="editorial-heading display-5 mb-3">
             {{ contentStore.content.home.services.title }}
           </h2>
-          <p class="lead text-white opacity-85 max-w-700 mx-auto" style="font-size: 1.15rem;">
+          <p class="editorial-lead max-w-700 mx-auto mb-0">
             {{ contentStore.content.home.services.description }}
           </p>
         </div>
@@ -785,14 +737,14 @@ watch(() => route.query, (newQ) => {
             class="col-12 col-md-6 col-lg-4"
           >
             <div 
-              class="service-card position-relative overflow-hidden cursor-pointer shadow-sm rounded-custom card-border h-100" 
+              class="service-card position-relative overflow-hidden cursor-pointer shadow-sm rounded-custom card-border" 
               @mouseenter="hoveredCardId = service.id"
               @mouseleave="hoveredCardId = null"
               @click="openServiceModal(service)"
             >
               <div class="card-image-wrapper position-absolute top-0 start-0 w-100 h-100">
                 <img
-                  v-for="(slideUrl, slideIdx) in getServiceSlideImages(service)"
+                  v-for="(slideUrl, slideIdx) in getServiceSlideImages(service).filter(Boolean)"
                   :key="`${service.id}-ls-${slideIdx}`"
                   :src="slideUrl"
                   :alt="service.title"
@@ -801,28 +753,28 @@ watch(() => route.query, (newQ) => {
                 >
                 <div class="card-overlay position-absolute top-0 start-0 w-100 h-100 transition-all duration-500"></div>
                 <div
-                  v-if="getServiceSlideImages(service).length > 1"
+                  v-if="getServiceSlideImages(service).filter(Boolean).length > 1"
                   class="position-absolute top-0 end-0 m-3 z-2 d-flex align-items-center gap-1"
                   aria-hidden="true"
                 >
                   <span
-                    v-for="(_, dotIdx) in getServiceSlideImages(service)"
+                    v-for="(_, dotIdx) in getServiceSlideImages(service).filter(Boolean)"
                     :key="dotIdx"
                     class="service-slide-dot"
                     :class="{ 'is-active': getActiveSlideIndex(service) === dotIdx }"
                   ></span>
                 </div>
               </div>
-              <div class="card-content position-relative z-2 d-flex flex-column justify-content-end align-items-center text-center h-100 p-4">
-                <span class="font-sans text-uppercase text-white tracking-wide small mb-2 d-block subtitle-anim fw-bold" style="letter-spacing: 0.12em; font-size: 0.8rem; text-shadow: 0 2px 6px rgba(0,0,0,0.5);">
+              <div class="card-content position-relative z-2 d-flex flex-column justify-content-end align-items-start text-start h-100 p-4">
+                <span class="font-sans text-uppercase tracking-wide small mb-1 d-block fw-semibold" style="color: #CFE6E3; letter-spacing: 0.14em; font-size: 0.74rem;">
                   {{ service.subtitle }}
                 </span>
-                <h3 class="font-sans h3 text-white mb-0 title-anim fw-bold" style="font-size: 1.65rem; text-shadow: 0 2px 10px rgba(0,0,0,0.6);">
+                <h3 class="font-serif h3 text-white mb-0 fw-semibold" style="font-size: 1.55rem;">
                   {{ service.title }}
                 </h3>
                 
-                <div class="mt-3 opacity-0 btn-anim">
-                  <span class="d-inline-flex align-items-center gap-2 font-sans text-uppercase tracking-wide small text-white border-bottom border-white pb-1 px-3 fw-bold" style="font-size: 0.75rem; letter-spacing: 0.1em; text-shadow: 0 1px 4px rgba(0,0,0,0.7);">
+                <div class="mt-3 btn-anim">
+                  <span class="d-inline-flex align-items-center gap-2 font-sans text-uppercase tracking-wide small pb-1 fw-bold" style="color: #CFE6E3; font-size: 0.74rem; letter-spacing: 0.1em; border-bottom: 1px solid rgba(207, 230, 227, 0.55);">
                     Ver Detalles 
                     <i class="bi bi-arrow-right"></i>
                   </span>
@@ -832,22 +784,22 @@ watch(() => route.query, (newQ) => {
           </div>
         </div>
 
-        <!-- Fila 2: Resto de Tarjetas Centradas -->
+        <!-- Fila 2: Resto de Tarjetas Panorámicas -->
         <div class="row g-4 justify-content-center">
           <div 
             v-for="service in contentStore.content.home.services.items.slice(3)" 
             :key="service.id" 
-            class="col-12 col-md-6 col-lg-4"
+            class="col-12 col-md-6 col-lg-6"
           >
             <div 
-              class="service-card position-relative overflow-hidden cursor-pointer shadow-sm rounded-custom card-border h-100" 
+              class="service-card service-card--wide position-relative overflow-hidden cursor-pointer shadow-sm rounded-custom card-border" 
               @mouseenter="hoveredCardId = service.id"
               @mouseleave="hoveredCardId = null"
               @click="openServiceModal(service)"
             >
               <div class="card-image-wrapper position-absolute top-0 start-0 w-100 h-100">
                 <img
-                  v-for="(slideUrl, slideIdx) in getServiceSlideImages(service)"
+                  v-for="(slideUrl, slideIdx) in getServiceSlideImages(service).filter(Boolean)"
                   :key="`${service.id}-ls-${slideIdx}`"
                   :src="slideUrl"
                   :alt="service.title"
@@ -856,28 +808,28 @@ watch(() => route.query, (newQ) => {
                 >
                 <div class="card-overlay position-absolute top-0 start-0 w-100 h-100 transition-all duration-500"></div>
                 <div
-                  v-if="getServiceSlideImages(service).length > 1"
+                  v-if="getServiceSlideImages(service).filter(Boolean).length > 1"
                   class="position-absolute top-0 end-0 m-3 z-2 d-flex align-items-center gap-1"
                   aria-hidden="true"
                 >
                   <span
-                    v-for="(_, dotIdx) in getServiceSlideImages(service)"
+                    v-for="(_, dotIdx) in getServiceSlideImages(service).filter(Boolean)"
                     :key="dotIdx"
                     class="service-slide-dot"
                     :class="{ 'is-active': getActiveSlideIndex(service) === dotIdx }"
                   ></span>
                 </div>
               </div>
-              <div class="card-content position-relative z-2 d-flex flex-column justify-content-end align-items-center text-center h-100 p-4">
-                <span class="font-sans text-uppercase text-white tracking-wide small mb-2 d-block subtitle-anim fw-bold" style="letter-spacing: 0.12em; font-size: 0.8rem; text-shadow: 0 2px 6px rgba(0,0,0,0.5);">
+              <div class="card-content position-relative z-2 d-flex flex-column justify-content-end align-items-start text-start h-100 p-4">
+                <span class="font-sans text-uppercase tracking-wide small mb-1 d-block fw-semibold" style="color: #CFE6E3; letter-spacing: 0.14em; font-size: 0.74rem;">
                   {{ service.subtitle }}
                 </span>
-                <h3 class="font-sans h3 text-white mb-0 title-anim fw-bold" style="font-size: 1.65rem; text-shadow: 0 2px 10px rgba(0,0,0,0.6);">
+                <h3 class="font-serif h3 text-white mb-0 fw-semibold" style="font-size: 1.55rem;">
                   {{ service.title }}
                 </h3>
                 
-                <div class="mt-3 opacity-0 btn-anim">
-                  <span class="d-inline-flex align-items-center gap-2 font-sans text-uppercase tracking-wide small text-white border-bottom border-white pb-1 px-3 fw-bold" style="font-size: 0.75rem; letter-spacing: 0.1em; text-shadow: 0 1px 4px rgba(0,0,0,0.7);">
+                <div class="mt-3 btn-anim">
+                  <span class="d-inline-flex align-items-center gap-2 font-sans text-uppercase tracking-wide small pb-1 fw-bold" style="color: #CFE6E3; font-size: 0.74rem; letter-spacing: 0.1em; border-bottom: 1px solid rgba(207, 230, 227, 0.55);">
                     Ver Detalles 
                     <i class="bi bi-arrow-right"></i>
                   </span>
@@ -890,7 +842,7 @@ watch(() => route.query, (newQ) => {
         <!-- Banner Especial de Cotización Corporativa / A Medida -->
         <div class="corporate-banner mt-5 p-4 p-md-5 rounded-4 shadow-lg text-white d-flex flex-column flex-md-row align-items-center justify-content-between gap-4">
           <div class="text-center text-md-start">
-            <span class="badge bg-dark bg-opacity-75 text-accent px-3 py-1 rounded-pill mb-2 fw-bold" style="color: #E7DCC3 !important;">
+            <span class="badge bg-dark bg-opacity-75 text-accent px-3 py-1 rounded-pill mb-2 fw-bold" style="color: #CFE6E3 !important;">
               <i class="bi bi-buildings me-1"></i> {{ listingContent.corporateBanner.badge }}
             </span>
             <h3 class="h3 fw-bold mb-2 font-serif text-white">{{ listingContent.corporateBanner.title }}</h3>
@@ -935,13 +887,18 @@ watch(() => route.query, (newQ) => {
 .max-w-900 { max-width: 900px; }
 
 .portfolio-hero {
-  height: 52vh;
+  height: auto;
   min-height: 420px;
+  padding-top: 6.5rem;
+  padding-bottom: 3rem;
   overflow: hidden;
   background: url('https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&w=1920&q=80') center/cover no-repeat;
   background-attachment: fixed;
 
   @media (max-width: 991.98px) {
+    min-height: 360px;
+    padding-top: 5.75rem;
+    padding-bottom: 2.5rem;
     background-attachment: scroll;
   }
   
@@ -951,67 +908,122 @@ watch(() => route.query, (newQ) => {
     left: 0;
     width: 100%;
     height: 100%;
-    background: linear-gradient(to bottom, rgba(13, 91, 87, 0.65) 0%, rgba(20, 126, 121, 0.95) 100%);
+    background: linear-gradient(
+      180deg,
+      rgba(9, 47, 45, 0.42) 0%,
+      rgba(9, 47, 45, 0.25) 45%,
+      rgba(9, 47, 45, 0.84) 100%
+    );
   }
 }
 
-// Píldoras de Navegación y Filtros (Idénticos al diseño macrozonas)
-.btn-macrozone-active,
-.btn-subnav.active,
+.hero-badge-glass {
+  background: rgba(9, 47, 45, 0.56);
+  border: 1px solid rgba(207, 230, 227, 0.42);
+  backdrop-filter: blur(8px);
+}
+
+.hero-editorial-title {
+  font-family: var(--font-display) !important;
+  color: #F6FAF9 !important;
+  letter-spacing: -0.015em;
+  line-height: 1.05;
+  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.55);
+}
+
+.hero-editorial-sub {
+  color: rgba(246, 250, 249, 0.92) !important;
+  font-size: 1.08rem;
+  line-height: 1.6;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+}
+
+// Píldoras de sub-navegación sobre Hero oscuro
+.btn-subnav {
+  background: rgba(9, 47, 45, 0.52);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(246, 250, 249, 0.35);
+  color: #F6FAF9 !important;
+  font-size: 0.82rem;
+
+  &:hover {
+    background: rgba(246, 250, 249, 0.16);
+    border-color: #CFE6E3;
+  }
+}
+
 .btn-subnav-active {
-  background-color: #E7DCC3 !important;
-  color: #0D5B57 !important;
-  border: 1px solid #E7DCC3 !important;
-  font-weight: 700 !important;
-  font-size: 0.88rem !important;
-  box-shadow: 0 4px 14px rgba(231, 220, 195, 0.45) !important;
-  transform: translateY(-2px);
+  background-color: #F6FAF9 !important;
+  color: #1D4B48 !important;
+  border: 1px solid #F6FAF9 !important;
+  font-size: 0.82rem;
+}
+
+.subnav-pills-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.65rem;
+
+  @media (max-width: 767.98px) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+    max-width: 390px;
+  }
+}
+
+.subnav-pill-item {
+  @media (max-width: 767.98px) {
+    width: 100%;
+    padding: 0.52rem 0.6rem !important;
+    font-size: 0.77rem !important;
+    gap: 0.4rem !important;
+  }
+}
+
+// Píldoras de filtros sobre fondo claro (Macrozona & Modalidad)
+.btn-macrozone-active {
+  background-color: #0D5B57 !important;
+  color: #F6FAF9 !important;
+  border: 1px solid #0D5B57 !important;
+  font-size: 0.84rem !important;
+  box-shadow: 0 6px 16px -4px rgba(13, 91, 87, 0.32) !important;
   cursor: pointer;
 
   i, span {
-    color: #0D5B57 !important;
+    color: #F6FAF9 !important;
   }
 
   &:hover {
-    background-color: #F7F1E1 !important;
-    color: #083D39 !important;
-    border-color: #F7F1E1 !important;
-    box-shadow: 0 6px 18px rgba(231, 220, 195, 0.6) !important;
-    transform: translateY(-2px);
-
-    i, span {
-      color: #083D39 !important;
-    }
+    background-color: #147E79 !important;
+    border-color: #147E79 !important;
   }
 
   &:active {
-    transform: scale(0.97) translateY(0);
+    transform: scale(0.97);
   }
 }
 
-.btn-macrozone-inactive,
-.btn-subnav {
-  background-color: rgba(13, 91, 87, 0.85) !important;
-  color: #ffffff !important;
-  border: 1px solid rgba(231, 220, 195, 0.35) !important;
-  backdrop-filter: blur(8px);
-  font-weight: 600;
-  font-size: 0.88rem !important;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-  transition: all 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+.btn-macrozone-inactive {
+  background-color: #FFFFFF !important;
+  color: #4C4C4C !important;
+  border: 1px solid rgba(20, 126, 121, 0.2) !important;
+  font-size: 0.84rem !important;
+  box-shadow: 0 2px 8px rgba(13, 91, 87, 0.04);
+  transition: all 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   cursor: pointer;
   
   i, span {
-    color: #ffffff !important;
+    color: #4C4C4C !important;
     transition: color 0.2s ease;
   }
   
   &:hover {
-    background-color: #E7DCC3 !important;
-    border-color: #E7DCC3 !important;
+    background-color: #F6FAF9 !important;
+    border-color: #147E79 !important;
     color: #0D5B57 !important;
-    transform: translateY(-2px);
-    box-shadow: 0 6px 16px rgba(231, 220, 195, 0.45) !important;
+    transform: translateY(-1px);
 
     i, span {
       color: #0D5B57 !important;
@@ -1019,13 +1031,13 @@ watch(() => route.query, (newQ) => {
   }
 
   &:active {
-    transform: scale(0.97) translateY(0);
+    transform: scale(0.97);
   }
 }
 
 .destinations-section {
-  background: rgba(13, 91, 87, 0.25);
-  border-bottom: 1px solid rgba(231, 220, 195, 0.2);
+  background: linear-gradient(180deg, var(--wamani-sand) 0%, var(--wamani-sand) 78%, var(--wamani-canvas) 100%);
+  border-bottom: none;
 }
 
 // Columna 5 items en pantallas grandes (xl)
@@ -1037,64 +1049,140 @@ watch(() => route.query, (newQ) => {
 }
 
 .destination-pill-card {
-  height: 160px;
-  border: 1px solid rgba(231, 220, 195, 0.3);
+  height: 205px;
+  border: 1px solid rgba(20, 126, 121, 0.18);
   transition: all 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 10px 24px -12px rgba(9, 47, 45, 0.28);
+
+  @media (max-width: 767.98px) {
+    height: 138px;
+  }
+
+  .dest-card-meta {
+    font-size: 0.78rem;
+    color: #CFE6E3;
+    font-weight: 500;
+
+    @media (max-width: 767.98px) {
+      font-size: 0.66rem;
+    }
+  }
+
+  .dest-card-name {
+    font-size: 1.25rem;
+
+    @media (max-width: 767.98px) {
+      font-size: 1.02rem;
+      line-height: 1.15;
+    }
+  }
 
   .destination-bg-img {
     transition: transform 0.6s ease;
   }
 
   .destination-pill-overlay {
-    background: linear-gradient(180deg, rgba(0,0,0,0.1) 0%, rgba(13, 91, 87, 0.9) 80%);
+    background: linear-gradient(180deg, rgba(9, 47, 45, 0.08) 0%, rgba(9, 47, 45, 0.88) 85%);
     transition: background 0.35s ease;
   }
 
   &:hover {
     transform: translateY(-4px);
-    border-color: #E7DCC3;
-    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.35);
+    border-color: #147E79;
+    box-shadow: 0 16px 32px -12px rgba(9, 47, 45, 0.38);
 
     .destination-bg-img {
-      transform: scale(1.08);
+      transform: scale(1.06);
     }
   }
 
   &.destination-active {
-    border: 2px solid #E7DCC3 !important;
-    box-shadow: 0 0 20px rgba(231, 220, 195, 0.5) !important;
+    border: 2px solid #0D5B57 !important;
+    box-shadow: 0 0 0 3px rgba(20, 126, 121, 0.22) !important;
     transform: translateY(-4px);
 
     .destination-pill-overlay {
-      background: linear-gradient(180deg, rgba(20, 126, 121, 0.4) 0%, rgba(13, 91, 87, 0.95) 90%);
+      background: linear-gradient(180deg, rgba(20, 126, 121, 0.28) 0%, rgba(9, 47, 45, 0.94) 90%);
     }
   }
 }
 
 .destination-context-banner {
-  background: linear-gradient(135deg, rgba(13, 91, 87, 0.95) 0%, rgba(20, 126, 121, 0.95) 100%);
-  border: 1px solid rgba(231, 220, 195, 0.4);
-  backdrop-filter: blur(12px);
-  animation: slideUp 0.35s ease;
+  background: #FFFFFF;
+  color: #1C1C1E;
+  border: 1px solid rgba(13, 91, 87, 0.16);
+  box-shadow: 0 18px 42px -18px rgba(9, 47, 45, 0.22);
+  animation: slideUp 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dest-banner-close-btn {
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(13, 91, 87, 0.2);
+  background: #F1F7F6;
+  color: #0D5B57;
+  transition: background-color 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+
+  &:hover {
+    background: #E3F0EE;
+  }
+
+  &:active {
+    transform: scale(0.94);
+  }
+}
+
+.dest-banner-title {
+  color: #0F1C1B !important;
+  line-height: 1.1;
+}
+
+.dest-banner-desc {
+  color: #364B49 !important;
+  font-size: 0.94rem;
+  line-height: 1.62;
+}
+
+.dest-stat-pill {
+  background-color: #F1F7F6;
+  border: 1px solid rgba(20, 126, 121, 0.14);
+  border-radius: 12px;
+}
+
+.dest-banner-highlights {
+  border-top: 1px solid rgba(13, 91, 87, 0.12);
+
+  @media (min-width: 992px) {
+    border-top: 0;
+  }
 }
 
 @media (min-width: 992px) {
   .border-start-lg {
-    border-left: 1px solid rgba(231, 220, 195, 0.35) !important;
+    border-left: 1px solid rgba(13, 91, 87, 0.14) !important;
   }
 }
 
-.macrozone-filter-bar {
-  // Las reglas de .btn-macrozone-active y .btn-macrozone-inactive aplican de forma global
+// Caja Buscador Boutique Luminosa
+.search-filter-box {
+  background: #FFFFFF !important;
+  border: 1px solid rgba(20, 126, 121, 0.16) !important;
+  box-shadow: 0 14px 36px -14px rgba(9, 47, 45, 0.14) !important;
+  max-width: 1180px;
 }
 
-// Caja Buscador
-.search-filter-box {
-  background: #147E79 !important;
-  border: 1px solid rgba(231, 220, 195, 0.45);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35) !important;
-  max-width: 1180px;
+.search-meta-footer {
+  border-top: 1px solid rgba(20, 126, 121, 0.12);
+}
+
+.search-results-count {
+  color: #4C4C4C;
+}
+
+.search-meta-chip {
+  background-color: #F1F7F6 !important;
+  color: #1C1C1E !important;
+  border: 1px solid rgba(20, 126, 121, 0.18);
 }
 
 .input-icon-wrapper {
@@ -1106,37 +1194,38 @@ watch(() => route.query, (newQ) => {
     top: 50%;
     left: 0.9rem;
     transform: translateY(-50%);
-    color: #E7DCC3 !important;
-    font-size: 1.05rem !important;
+    color: #147E79 !important;
+    font-size: 1rem !important;
     z-index: 5;
     pointer-events: none;
     opacity: 1 !important;
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
   }
 }
 
 .custom-search-input,
 .custom-select-input {
-  background-color: #0D5B57 !important;
-  border: 1.5px solid rgba(231, 220, 195, 0.6) !important;
-  color: #FFFFFF !important;
+  background-color: #F6FAF9 !important;
+  border: 1px solid rgba(20, 126, 121, 0.22) !important;
+  color: #1C1C1E !important;
   height: 48px !important;
-  padding: 0 1rem 0 2.55rem !important;
-  border-radius: 14px !important;
-  font-size: 0.92rem !important;
-  line-height: 1.25 !important;
-  color-scheme: dark !important;
+  padding: 0.62rem 1rem 0.62rem 2.6rem !important;
+  border-radius: 12px !important;
+  font-size: 0.9rem !important;
+  line-height: 1.4 !important;
+  display: flex;
+  align-items: center;
+  color-scheme: light !important;
 
   &:focus {
-    background-color: #083D3A !important;
-    border-color: #E7DCC3 !important;
-    box-shadow: 0 0 0 3px rgba(231, 220, 195, 0.4) !important;
-    color: #FFFFFF !important;
+    background-color: #FFFFFF !important;
+    border-color: #147E79 !important;
+    box-shadow: 0 0 0 3px rgba(20, 126, 121, 0.15) !important;
+    color: #1C1C1E !important;
   }
 
   &::placeholder,
   &::-webkit-input-placeholder {
-    color: rgba(255, 255, 255, 0.85) !important;
+    color: #6E6D68 !important;
     opacity: 1 !important;
   }
 }
@@ -1148,10 +1237,10 @@ select.custom-select-input {
   white-space: nowrap !important;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 0 2.25rem 0 2.5rem !important;
+  padding: 0.62rem 2.35rem 0.62rem 2.6rem !important;
   --bs-form-select-bg-img: none !important;
   --bs-form-select-bg-icon: none !important;
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23E7DCC3' stroke-linecap='round' stroke-linejoin='round' stroke-width='2.2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e") !important;
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23147E79' stroke-linecap='round' stroke-linejoin='round' stroke-width='2.2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e") !important;
   background-repeat: no-repeat !important;
   background-position: right 0.9rem center !important;
   background-size: 13px 9px !important;
@@ -1166,15 +1255,14 @@ select.custom-select-input {
   }
 
   option {
-    background-color: #0D5B57 !important;
-    color: #FAFAFA !important;
+    background-color: #F6FAF9 !important;
+    color: #1C1C1E !important;
   }
 }
 
-/* Indicador nativo de calendario SVG Beige Tierra en alta resolución */
 input[type="date"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='%23E7DCC3' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 0a.5.5 0 0 1 .5.5V1h8V.5a.5.5 0 0 1 1 0V1h1a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2h1V.5a.5.5 0 0 1 .5-.5zM1 4v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V4H1z'/%3E%3C/svg%3E") !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='%23147E79' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 0a.5.5 0 0 1 .5.5V1h8V.5a.5.5 0 0 1 1 0V1h1a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2h1V.5a.5.5 0 0 1 .5-.5zM1 4v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V4H1z'/%3E%3C/svg%3E") !important;
   background-repeat: no-repeat !important;
   background-position: center !important;
   background-size: 18px 18px !important;
@@ -1184,89 +1272,141 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   height: 22px !important;
 }
 
-// Tarjetas Catalog
-.catalog-card {
-  background-color: #FFFFFF !important;
-  border-radius: 22px !important;
-  border: 1px solid rgba(0, 0, 0, 0.06) !important;
-  box-shadow: 0 4px 24px -4px rgba(0, 0, 0, 0.03);
-  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-  color: var(--bs-body-color);
-  
+// Tarjetas Editoriales del Catálogo (Sin conflictos Bootstrap)
+.listing-exp-card {
+  background-color: #FFFFFF;
+  border: 1px solid rgba(13, 91, 87, 0.14);
+  border-radius: 18px;
+  overflow: hidden;
+  color: inherit;
+  box-shadow: 0 10px 28px -16px rgba(9, 47, 45, 0.18);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+
+  .listing-exp-img {
+    display: block;
+    transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
   &:hover {
-    transform: translateY(-6px);
-    box-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.08);
-    
-    .transition-transform {
+    transform: translateY(-4px);
+    border-color: rgba(13, 91, 87, 0.36);
+    box-shadow: 0 22px 44px -18px rgba(9, 47, 45, 0.24);
+
+    .listing-exp-img {
       transform: scale(1.04);
     }
-  }
-  
-  .transition-transform {
-    transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  
-  .card-img-wrapper {
-    border-top-left-radius: 22px;
-    border-top-right-radius: 22px;
-    overflow: hidden;
-  }
-  
-  h3, .h5 {
-    color: #1C1C1E !important;
-    font-family: var(--bs-font-sans-serif) !important;
-    font-weight: 700 !important;
-  }
-  
-  .text-muted, p:not(.text-accent) {
-    color: #4C4C4C !important;
-  }
-  
-  .text-accent {
-    color: #147E79 !important;
-  }
-  
-  .border-top {
-    border-top-color: rgba(0, 0, 0, 0.08) !important;
+
+    .listing-text-link {
+      color: #1D4B48;
+    }
+
+    .cta-arrow {
+      transform: translate(2px, -2px);
+    }
   }
 }
 
-.btn-tour-beige {
-  background-color: #E7DCC3 !important;
-  color: #0D5B57 !important;
-  border: 1px solid #E7DCC3 !important;
-  font-weight: 700 !important;
-  box-shadow: 0 4px 12px rgba(231, 220, 195, 0.45) !important;
-  letter-spacing: 0.02em;
+.listing-exp-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background-color: #DCECE9;
+}
 
-  span {
-    color: #0D5B57 !important;
+.listing-meta-row {
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #0D5B57;
+}
+
+.listing-exp-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.55rem;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: #0F1C1B;
+}
+
+.listing-exp-summary {
+  font-size: 0.9375rem;
+  color: #464B4A;
+  line-height: 1.62;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.listing-card-divider {
+  margin-top: 1.25rem;
+  border-top: 1px solid rgba(13, 91, 87, 0.12);
+}
+
+.listing-price-label {
+  font-size: 0.78rem;
+  color: #555D5B;
+  font-weight: 500;
+}
+
+.listing-price-clp {
+  font-family: var(--font-sans);
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: #1D4B48;
+}
+
+.listing-child-rate {
+  font-size: 0.78rem;
+  color: #0D5B57;
+  font-weight: 600;
+}
+
+@media (max-width: 767.98px) {
+  .listing-exp-card {
+    border-radius: 14px;
   }
 
-  i {
-    color: #0D5B57 !important;
-    font-size: 1.05rem;
-    transition: transform 0.25s ease;
+  .listing-exp-media {
+    aspect-ratio: 1 / 1;
   }
 
-  &:hover {
-    background-color: #F7F1E1 !important;
-    color: #083D39 !important;
-    border-color: #F7F1E1 !important;
-    box-shadow: 0 6px 18px rgba(231, 220, 195, 0.65) !important;
-    transform: translateY(-2px);
-
-    span, i {
-      color: #083D39 !important;
-    }
-
-    i {
-      transform: translateX(3px);
-    }
+  .listing-meta-row {
+    font-size: 0.6875rem;
+    line-height: 1.25;
   }
 
-  &:active {
-    transform: scale(0.96);
+  .listing-exp-title {
+    font-size: 1.04rem;
+    line-height: 1.18;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .listing-card-divider {
+    margin-top: 0.65rem;
+  }
+
+  .listing-price-clp {
+    font-size: 0.98rem;
+  }
+}
+
+.listing-text-link {
+  color: #0D5B57;
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+  border-bottom: 1px solid rgba(13, 91, 87, 0.35);
+  padding-bottom: 2px;
+  white-space: nowrap;
+  transition: color 0.2s ease, border-color 0.2s ease;
+
+  .cta-arrow {
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 
@@ -1276,15 +1416,15 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   left: 0;
   width: 100%;
   height: 100%;
-  background: linear-gradient(to bottom, transparent 50%, rgba(26, 26, 26, 0.4) 100%);
+  background: linear-gradient(to bottom, transparent 50%, rgba(9, 47, 45, 0.42) 100%);
   pointer-events: none;
   z-index: 1;
 }
 
-// Sección de Servicios
+// Sección de Servicios (transición atmosférica sin corte brusco)
 .services-unified-section {
-  background: rgba(13, 91, 87, 0.35);
-  border-top: 1px solid rgba(231, 220, 195, 0.2);
+  background: linear-gradient(180deg, var(--wamani-canvas) 0%, var(--wamani-sand) 18%, var(--wamani-sand) 82%, var(--wamani-canvas) 100%);
+  border-top: none;
 }
 
 .services-grid {
@@ -1294,14 +1434,23 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .service-card {
-  aspect-ratio: 1 / 1;
-  min-height: 340px;
+  min-height: 220px;
   background-color: #0D5B57;
-  border-radius: 24px;
-  border: 1px solid rgba(231, 220, 195, 0.25);
+  border-radius: 20px;
+  border: 1px solid rgba(20, 126, 121, 0.16);
   transition: transform 0.4s ease, box-shadow 0.4s ease;
   display: flex;
   flex-direction: column;
+
+  @media (min-width: 768px) {
+    min-height: clamp(210px, 27vh, 275px);
+  }
+
+  &.service-card--wide {
+    @media (min-width: 992px) {
+      min-height: clamp(195px, 24vh, 250px);
+    }
+  }
 
   .card-overlay {
     background: linear-gradient(to top, rgba(13, 91, 87, 0.95) 0%, rgba(13, 91, 87, 0.3) 50%, rgba(0, 0, 0, 0.08) 100%);
@@ -1320,7 +1469,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
     &.is-active {
       width: 18px;
-      background: #E7DCC3;
+      background: #CFE6E3;
     }
   }
 
@@ -1340,21 +1489,36 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .corporate-banner {
-  background: linear-gradient(135deg, #0D5B57 0%, #147E79 100%);
-  border: 1px solid #E7DCC3;
+  background: linear-gradient(135deg, #275A57 0%, #316A66 56%, #3D7A75 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+
+  .btn-whatsapp-custom {
+    background-color: #F6FAF9 !important;
+    color: #0A423F !important;
+    border: 1px solid rgba(255, 255, 255, 0.5) !important;
+    box-shadow: 0 10px 24px -8px rgba(7, 36, 34, 0.28);
+    transition: background-color 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
+
+    &:hover {
+      background-color: #E3F0EE !important;
+      color: #083432 !important;
+      transform: translateY(-2px);
+      box-shadow: 0 14px 28px -8px rgba(7, 36, 34, 0.36);
+    }
+  }
 }
 
 .btn-whatsapp-custom {
-  background-color: #25D366;
-  color: #ffffff;
-  border: none;
-  transition: all 0.3s ease;
+  background-color: #016E73 !important;
+  color: #FFFFFF !important;
+  border: 1px solid rgba(227, 240, 238, 0.28) !important;
+  transition: background-color 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
 
   &:hover {
-    background-color: #20BA5A;
-    color: #ffffff;
+    background-color: #028187 !important;
+    color: #FFFFFF !important;
     transform: translateY(-2px);
-    box-shadow: 0 8px 20px rgba(37, 211, 102, 0.4);
+    box-shadow: 0 8px 20px -4px rgba(1, 110, 115, 0.4);
   }
 }
 
@@ -1376,19 +1540,19 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   display: inline-block;
   width: 40px;
   height: 3px;
-  background-color: #E7DCC3;
+  background-color: #CFE6E3;
   border-radius: 2px;
 }
 
 .divider-line {
   height: 1px;
-  background: rgba(231, 220, 195, 0.35);
+  background: rgba(207, 230, 227, 0.35);
 }
 
 .custom-scrollbar {
   &::-webkit-scrollbar { width: 8px; }
   &::-webkit-scrollbar-thumb {
-    background: rgba(231, 220, 195, 0.4);
+    background: rgba(207, 230, 227, 0.4);
     border-radius: 10px;
   }
 }
@@ -1415,7 +1579,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   max-height: 85vh;
   max-height: 85dvh;
   background-color: #147E79 !important;
-  border: 1.5px solid rgba(231, 220, 195, 0.5) !important;
+  border: 1.5px solid rgba(207, 230, 227, 0.5) !important;
   border-radius: 24px !important;
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.75) !important;
   overflow: hidden !important;
@@ -1440,12 +1604,12 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.25s ease;
+  transition: background-color 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease;
 
   &:hover {
     background: rgba(0, 0, 0, 0.9);
     transform: rotate(90deg) scale(1.05);
-    border-color: #E7DCC3;
+    border-color: #CFE6E3;
   }
 }
 
@@ -1474,7 +1638,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     border-radius: 10px;
   }
   &::-webkit-scrollbar-thumb {
-    background: #E7DCC3;
+    background: #CFE6E3;
     border-radius: 10px;
     &:hover {
       background: #FFFFFF;
@@ -1487,15 +1651,15 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .catalog-pagination {
   .pagination-pill-btn {
-    background-color: rgba(13, 91, 87, 0.78);
-    border: 1px solid rgba(231, 220, 195, 0.35);
-    color: #FFFFFF;
+    background-color: #FFFFFF;
+    border: 1px solid rgba(20, 126, 121, 0.2);
+    color: #1C1C1E;
     transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 
     &:hover:not(:disabled) {
-      background-color: #147E79;
-      border-color: #E7DCC3;
-      color: #E7DCC3;
+      background-color: #F1F7F6;
+      border-color: #147E79;
+      color: #0D5B57;
       transform: translateY(-2px);
     }
 
@@ -1509,10 +1673,10 @@ input[type="date"]::-webkit-calendar-picker-indicator {
     }
 
     &.is-active {
-      background-color: #E7DCC3 !important;
-      border-color: #E7DCC3 !important;
-      color: #0D5B57 !important;
-      box-shadow: 0 6px 16px rgba(231, 220, 195, 0.35);
+      background-color: #0D5B57 !important;
+      border-color: #0D5B57 !important;
+      color: #F6FAF9 !important;
+      box-shadow: 0 6px 16px rgba(13, 91, 87, 0.25);
     }
   }
 

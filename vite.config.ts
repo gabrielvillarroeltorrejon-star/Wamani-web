@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { fileURLToPath, URL } from 'node:url'
+import { fileURLToPath, URL, pathToFileURL } from 'node:url'
+import path from 'node:path'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
@@ -60,6 +61,7 @@ export default defineConfig(({ command, mode }) => {
               '/api/webpay/commit': './api/webpay-commit.js',
               '/api/send-voucher': './api/send-voucher.js',
               '/api/email/send-voucher': './api/send-voucher.js',
+              '/api/exchange-rates': './api/exchange-rates.js',
               '/api/health': './api/health.js'
             }
 
@@ -68,6 +70,9 @@ export default defineConfig(({ command, mode }) => {
             if (!modulePath) return next()
 
             try {
+              const parsedUrl = new URL(req.url, 'http://localhost')
+              ;(req as any).query = Object.fromEntries(parsedUrl.searchParams.entries())
+
               const chunks: Buffer[] = []
               for await (const chunk of req) {
                 chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
@@ -89,7 +94,8 @@ export default defineConfig(({ command, mode }) => {
                 }
               })
 
-              const mod = await import(modulePath)
+              const absModuleUrl = pathToFileURL(path.resolve(process.cwd(), modulePath)).href
+              const mod = await import(/* @vite-ignore */ absModuleUrl)
               await mod.default(req, vercelRes)
             } catch (err: any) {
               console.error('Local API Middleware Error:', err)

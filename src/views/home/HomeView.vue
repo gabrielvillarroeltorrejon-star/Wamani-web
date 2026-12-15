@@ -1,18 +1,17 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, onMounted, onUnmounted } from 'vue';
 import HomeHero from '@/widgets/home-hero/HomeHero.vue';
+import HomeFeaturedCatalog from '@/widgets/home-featured/HomeFeaturedCatalog.vue';
+import HomeDestinations from '@/widgets/home-destinations/HomeDestinations.vue';
+import HomePackages from '@/widgets/home-packages/HomePackages.vue';
 import HomeServices from '@/widgets/home-services/HomeServices.vue';
 import HomeTransport from '@/widgets/home-transport/HomeTransport.vue';
-import HomeDestinations from '@/widgets/home-destinations/HomeDestinations.vue';
 import HomeGallery from '@/widgets/home-gallery/HomeGallery.vue';
-import HomePackages from '@/widgets/home-packages/HomePackages.vue';
 import ReviewsCarousel from '@/widgets/reviews/ReviewsCarousel.vue';
-import W3DCoverflowSlider from '@/shared/ui/W3DCoverflowSlider.vue';
 import { useContentStore } from '@/shared/stores/contentStore';
 
 const contentStore = useContentStore();
 
-const featuredExperiences = computed(() => contentStore.activeExperiences.slice(0, 9));
 const reviewsSectionRef = ref<HTMLElement | null>(null);
 const useFallbackReviews = ref(false);
 
@@ -67,41 +66,35 @@ onUnmounted(() => {
 
 <template>
   <div>
-    <!-- 1. Hero Principal -->
+    <!-- 1. Hero Cinematográfico -->
     <HomeHero />
 
-    <!-- 2. TOURS DESTACADOS (SLIDER 3D COVERFLOW) -->
-    <section class="featured-3d-section py-4 px-2 px-md-4">
-      <div class="container-fluid px-lg-4">
-        <W3DCoverflowSlider
-          :experiences="featuredExperiences"
-          :title="contentStore.content.home.featured?.title"
-          :subtitle="contentStore.content.home.featured?.subtitle"
-        />
-      </div>
-    </section>
+    <!-- 2. Vitrina Directa del Catálogo de Experiencias (Blanco Andino) -->
+    <HomeFeaturedCatalog />
 
-    <!-- 3. Nuestros Servicios -->
-    <HomeServices />
-
-    <!-- 3.5. Transporte Exclusivo & Traslados -->
-    <HomeTransport />
-
-    <!-- 4. Buscador y Destinos -->
+    <!-- 3. Territorios / Destinos Emblemáticos (Arena Suave) -->
     <HomeDestinations />
 
-    <!-- 4.5. Paquetes Promocionales -->
+    <!-- 4. Paquetes & Combos de Expedición (Blanco Andino) -->
     <HomePackages />
 
-    <!-- 4.8. Galería Visual de Expediciones -->
+    <!-- 5. Nuestros Servicios (Arena Suave) -->
+    <HomeServices />
+
+    <!-- 6. Transporte Exclusivo & Traslados (Blanco Andino) -->
+    <HomeTransport />
+
+    <!-- 7. Galería Visual de Expediciones (Arena Suave) -->
     <HomeGallery />
 
-    <!-- 5. Opiniones y Social Proof -->
-    <section id="opiniones" ref="reviewsSectionRef" class="py-5">
-      <div class="container py-5" style="max-width: 1100px;">
+    <!-- 8. Opiniones y Social Proof (Cierre limpio hacia MountainDivider) -->
+    <section id="opiniones" ref="reviewsSectionRef" class="editorial-section-closing py-4 py-lg-5">
+      <div class="container py-2 py-lg-3" style="max-width: 1120px;">
         <div class="text-center mb-5">
-          <h2 class="display-4 font-brush fw-bold mb-3 text-white" style="font-family: 'Caveat', cursive !important;">{{ contentStore.content.home.reviews.title }}</h2>
-          <p class="lead fw-medium max-w-700 mx-auto" style="font-size: 1.15rem; color: #FAFAFA !important;">
+          <h2 class="editorial-heading display-5 mb-3">
+            {{ contentStore.content.home.reviews.title }}
+          </h2>
+          <p class="editorial-lead max-w-700 mx-auto mb-0">
             {{ contentStore.content.home.reviews.description }}
           </p>
         </div>
@@ -109,7 +102,7 @@ onUnmounted(() => {
         <!-- Elfsight TripAdvisor Reviews Widget con reserva de altura (CLS) -->
         <div
           v-if="contentStore.content.home.reviews.elfsightWidgetId && !useFallbackReviews"
-          class="elfsight-widget-wrapper mb-4"
+          class="elfsight-widget-wrapper mb-2"
           style="min-height: 420px;"
         >
           <div

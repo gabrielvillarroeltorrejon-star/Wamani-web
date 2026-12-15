@@ -1,21 +1,101 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { useContentStore, DEFAULT_DESTINATIONS, type DestinationItem } from '@/shared/stores/contentStore';
+import { ArrowRight } from 'lucide-vue-next';
+import { useContentStore } from '@/shared/stores/contentStore';
+import { useEditorialReveal } from '@/shared/composables/useEditorialReveal';
 
 const router = useRouter();
 const contentStore = useContentStore();
+const sectionRef = ref<HTMLElement | null>(null);
+useEditorialReveal(sectionRef);
 
-const destinations = computed<DestinationItem[]>(() => {
-  const list = contentStore.content.destinations;
-  if (Array.isArray(list) && list.length > 0) {
-    const homeItems = list.filter(d => d.showInHome !== false);
-    return homeItems.length > 0 ? homeItems : list;
+interface DestinationSpot {
+  id: string;
+  name: string;
+  subtitle: string;
+  tag: string;
+  image: string;
+  description: string;
+  featured: boolean;
+}
+
+const fallbackDestinations: DestinationSpot[] = [
+  {
+    id: 'dest-cordillera-santiago',
+    name: 'Cordillera de Santiago & Farellones',
+    subtitle: 'Miradores, Nieve y Atardeceres Andinos',
+    tag: 'Cordillera Central',
+    image: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=80',
+    description: 'Excursiones panorámicas por Farellones, atardeceres mágicos, centros de esquí y diversión en la nieve.',
+    featured: true
+  },
+  {
+    id: 'dest-cajon-maipo',
+    name: 'Cajón del Maipo',
+    subtitle: 'Termas, Rafting y Aventura Andina',
+    tag: 'Aventura & Bienestar',
+    image: 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1200&q=80',
+    description: 'Pozas termales minerales de Colina, rápidos en el río Maipo, motos de nieve y astroturismo bajo cielos limpios.',
+    featured: false
+  },
+  {
+    id: 'dest-valparaiso-vina',
+    name: 'Valparaíso & Costa',
+    subtitle: 'Patrimonio de la Humanidad y Brisa Marina',
+    tag: 'Costa Central',
+    image: 'https://images.unsplash.com/photo-1589394815804-964ed0be2eb5?auto=format&fit=crop&w=1200&q=80',
+    description: 'Cerros pintorescos, funiculares patrimoniales, el Reloj de Flores y la magia poética de Isla Negra.',
+    featured: false
+  },
+  {
+    id: 'dest-vinas',
+    name: 'Valles Vitivinícolas',
+    subtitle: 'Maipo, Casablanca y Cavas Centenarias',
+    tag: 'Vino & Gastronomía',
+    image: 'https://images.unsplash.com/photo-1506377247377-2a5b3b417ebb?auto=format&fit=crop&w=1200&q=80',
+    description: 'Grandes bodegas como Concha y Toro y Santa Rita, cata de espumantes en Casablanca y atardeceres en viñas boutique.',
+    featured: true
+  },
+  {
+    id: 'dest-santiago',
+    name: 'Santiago Capital',
+    subtitle: 'Historia Colonial y Vanguardia Moderna',
+    tag: 'Cultura Urbana',
+    image: 'https://images.unsplash.com/photo-1578852612716-854e527abf50?auto=format&fit=crop&w=1200&q=80',
+    description: 'Palacio de La Moneda, recorridos peatonales históricos, buses panorámicos, sobrevuelos en helicóptero y el Templo Bahá’í.',
+    featured: false
   }
-  return DEFAULT_DESTINATIONS.filter(d => d.showInHome !== false);
+];
+
+const destinations = computed<DestinationSpot[]>(() => {
+  const storeList = contentStore.content.destinations;
+  if (Array.isArray(storeList) && storeList.length > 0) {
+    const visible = storeList.filter((d) => d.showInHome !== false);
+    if (visible.length >= 5) {
+      return visible.slice(0, 5).map((d) => ({
+        id: d.id,
+        name: d.name,
+        subtitle: d.subtitle,
+        tag: d.tag,
+        image: d.image,
+        description: d.description,
+        featured: Boolean(d.featured)
+      }));
+    }
+  }
+  return fallbackDestinations;
 });
 
 const destSection = computed(() => contentStore.content.home.destinations);
+
+const handleDestinationImageError = (event: Event) => {
+  const img = event.target as HTMLImageElement | null;
+  if (img && !img.dataset.fallback) {
+    img.dataset.fallback = '1';
+    img.src = '/hero-poster.jpg';
+  }
+};
 
 const getExperienceCount = (destId: string) => {
   return contentStore.activeExperiences.filter(e => {
@@ -41,191 +121,106 @@ const goToAllExperiences = () => {
 </script>
 
 <template>
-  <section id="destinos" class="home-destinations py-5 position-relative">
-    <div class="container py-4">
+  <section id="destinos" ref="sectionRef" class="home-destinations editorial-section-sand py-4 py-lg-5 position-relative">
+    <div class="container py-2 py-lg-3">
       
-      <!-- ENCABEZADO EDITORIAL DE DESTINOS -->
-      <div class="text-center mb-5">
-        <span class="text-uppercase tracking-wider small fw-bold" style="color: #E7DCC3; letter-spacing: 0.15em;">
-          {{ destSection.badge || 'Territorios de Expedición' }}
-        </span>
-        <h2 class="display-4 font-brush fw-bold mb-3 text-white" style="font-family: 'Caveat', cursive !important; text-shadow: 0 3px 10px rgba(0,0,0,0.35);">
+      <!-- ENCABEZADO DIRECTO DE DESTINOS -->
+      <div class="text-center mb-5" data-reveal>
+        <h2 class="editorial-heading display-5 mb-3">
           {{ destSection.title || 'Nuestros Destinos Emblemáticos' }}
         </h2>
-        <p class="lead text-white opacity-75 max-w-700 mx-auto" style="font-size: 1.15rem; color: #FFFFFF !important;">
+        <p class="editorial-lead max-w-700 mx-auto mb-0">
           {{ destSection.description || 'Desde la Cordillera de los Andes hasta la costa del Pacífico, recorremos los paisajes más emblemáticos de Chile Central. Elige tu territorio y conoce sus expediciones guiadas.' }}
         </p>
       </div>
 
-      <!-- GRILLA VISUAL DE DESTINOS (BENTO MODERNO) -->
-      <div class="row g-4 mb-5">
+      <!-- GRILLA VISUAL DE DESTINOS (2 PRINCIPALES + 3 INFERIORES) -->
+      <div class="row g-2 g-md-4 mb-4 mb-md-5" data-reveal-group>
         
-        <!-- Tarjeta Grande 1 -->
-        <div v-if="destinations[0]" class="col-12 col-lg-7">
+        <!-- Tarjeta Grande 1: Cordillera de Santiago (Destacado) -->
+        <div v-if="destinations[0]" class="col-6 col-lg-7" data-reveal-item>
           <router-link 
             :to="{ path: '/experiencias', query: { city: destinations[0].id } }"
-            class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg h-100" 
-            style="min-height: 380px;"
+            class="destination-showcase-card destination-showcase-card--lead d-block text-decoration-none position-relative overflow-hidden h-100" 
           >
-            <img :src="destinations[0].image" :alt="destinations[0].name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
+            <img :src="destinations[0].image" :alt="destinations[0].name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover" @error="handleDestinationImageError">
             <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
             
-            <div class="dest-card-content position-relative z-2 p-4 p-md-5 d-flex flex-column justify-content-between h-100 text-white">
-              <div class="d-flex justify-content-between align-items-start">
-                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-3 py-2 text-uppercase fw-bold border border-secondary border-opacity-50" style="color: #E7DCC3 !important; font-size: 0.75rem;">
-                  <i class="bi bi-geo-alt-fill me-1" aria-hidden="true"></i> {{ destinations[0].tag }}
-                </span>
-                <span class="badge rounded-pill px-3 py-1 small fw-semibold" style="background: rgba(0, 0, 0, 0.65); color: #FFFFFF; border: 1px solid rgba(255, 255, 255, 0.35); backdrop-filter: blur(6px);">
-                  {{ getExperienceCount(destinations[0].id) }} Expediciones
-                </span>
-              </div>
-
+            <div class="dest-card-content position-relative z-2 p-3 p-md-4 p-lg-5 d-flex flex-column justify-content-end h-100 text-white">
               <div>
-                <span class="text-uppercase tracking-wider small fw-bold d-block mb-1" style="color: #E7DCC3; letter-spacing: 0.1em;">
-                  {{ destinations[0].subtitle }}
-                </span>
-                <h3 class="display-6 fw-bold font-serif mb-2 text-white">{{ destinations[0].name }}</h3>
-                <p class="mb-3 text-white opacity-75 max-w-500 d-none d-sm-block small">{{ destinations[0].description }}</p>
-                <div class="d-inline-flex align-items-center gap-2 text-uppercase tracking-wide fw-bold border-bottom border-accent pb-1" style="font-size: 0.8rem; color: #E7DCC3;">
-                  <span>Explorar {{ destinations[0].name }}</span>
-                  <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                <div class="dest-meta-line mb-1 mb-md-2">
+                  <span class="d-none d-md-inline">{{ destinations[0].tag }}</span>
+                  <span class="d-none d-md-inline mx-2 opacity-50">·</span>
+                  <span class="tabular-nums">{{ getExperienceCount(destinations[0].id) }} expediciones</span>
+                </div>
+                <h3 class="dest-title dest-title--lead display-6 mb-2">{{ destinations[0].name }}</h3>
+                <p class="dest-desc mb-3 max-w-500 d-none d-md-block">{{ destinations[0].description }}</p>
+                <div class="dest-link d-inline-flex align-items-center gap-1 gap-md-2">
+                  <span class="d-md-none">Explorar</span>
+                  <span class="d-none d-md-inline">Explorar {{ destinations[0].name }}</span>
+                  <ArrowRight :size="14" :stroke-width="1.8" class="dest-arrow" aria-hidden="true" />
                 </div>
               </div>
             </div>
           </router-link>
         </div>
 
-        <!-- Tarjeta Grande 2 -->
-        <div v-if="destinations[3]" class="col-12 col-lg-5">
+        <!-- Tarjeta Grande 2: Valles Vitivinícolas (Destacado) -->
+        <div v-if="destinations[3]" class="col-6 col-lg-5" data-reveal-item>
           <router-link 
             :to="{ path: '/experiencias', query: { city: destinations[3].id } }"
-            class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg h-100" 
-            style="min-height: 380px;"
+            class="destination-showcase-card destination-showcase-card--lead d-block text-decoration-none position-relative overflow-hidden h-100" 
           >
-            <img :src="destinations[3].image" :alt="destinations[3].name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
+            <img :src="destinations[3].image" :alt="destinations[3].name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover" @error="handleDestinationImageError">
             <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
             
-            <div class="dest-card-content position-relative z-2 p-4 p-md-5 d-flex flex-column justify-content-between h-100 text-white">
-              <div class="d-flex justify-content-between align-items-start">
-                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-3 py-2 text-uppercase fw-bold border border-secondary border-opacity-50" style="color: #E7DCC3 !important; font-size: 0.75rem;">
-                  <i class="bi bi-geo-alt-fill me-1" aria-hidden="true"></i> {{ destinations[3].tag }}
-                </span>
-                <span class="badge rounded-pill px-3 py-1 small fw-semibold" style="background: rgba(0, 0, 0, 0.65); color: #FFFFFF; border: 1px solid rgba(255, 255, 255, 0.35); backdrop-filter: blur(6px);">
-                  {{ getExperienceCount(destinations[3].id) }} Expediciones
-                </span>
-              </div>
-
+            <div class="dest-card-content position-relative z-2 p-3 p-md-4 p-lg-5 d-flex flex-column justify-content-end h-100 text-white">
               <div>
-                <span class="text-uppercase tracking-wider small fw-bold d-block mb-1" style="color: #E7DCC3; letter-spacing: 0.1em;">
-                  {{ destinations[3].subtitle }}
-                </span>
-                <h3 class="h2 fw-bold font-serif mb-2 text-white">{{ destinations[3].name }}</h3>
-                <p class="mb-3 text-white opacity-75 d-none d-sm-block small">{{ destinations[3].description }}</p>
-                <div class="d-inline-flex align-items-center gap-2 text-uppercase tracking-wide fw-bold border-bottom border-accent pb-1" style="font-size: 0.8rem; color: #E7DCC3;">
-                  <span>Explorar {{ destinations[3].name }}</span>
-                  <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                <div class="dest-meta-line mb-1 mb-md-2">
+                  <span class="d-none d-md-inline">{{ destinations[3].tag }}</span>
+                  <span class="d-none d-md-inline mx-2 opacity-50">·</span>
+                  <span class="tabular-nums">{{ getExperienceCount(destinations[3].id) }} expediciones</span>
+                </div>
+                <h3 class="dest-title dest-title--lead h2 mb-2">{{ destinations[3].name }}</h3>
+                <p class="dest-desc mb-3 d-none d-md-block">{{ destinations[3].description }}</p>
+                <div class="dest-link d-inline-flex align-items-center gap-1 gap-md-2">
+                  <span class="d-md-none">Explorar</span>
+                  <span class="d-none d-md-inline">Explorar {{ destinations[3].name }}</span>
+                  <ArrowRight :size="14" :stroke-width="1.8" class="dest-arrow" aria-hidden="true" />
                 </div>
               </div>
             </div>
           </router-link>
         </div>
 
-        <!-- 3 Tarjetas Inferiores -->
-        <div v-if="destinations[1]" class="col-12 col-md-4">
+        <!-- 3 Tarjetas Inferiores: Cajón del Maipo, Valparaíso, Santiago -->
+        <div
+          v-for="spot in [destinations[1], destinations[2], destinations[4]].filter(Boolean)"
+          :key="spot.id"
+          class="col-4 col-md-4"
+          data-reveal-item
+        >
           <router-link 
-            :to="{ path: '/experiencias', query: { city: destinations[1].id } }"
-            class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg" 
-            style="height: 300px;"
+            :to="{ path: '/experiencias', query: { city: spot.id } }"
+            class="destination-showcase-card destination-showcase-card--spot d-block text-decoration-none position-relative overflow-hidden" 
           >
-            <img :src="destinations[1].image" :alt="destinations[1].name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
+            <img :src="spot.image" :alt="spot.name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover" @error="handleDestinationImageError">
             <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
             
-            <div class="dest-card-content position-relative z-2 p-4 d-flex flex-column justify-content-between h-100 text-white">
+            <div class="dest-card-content position-relative z-2 p-2 p-md-4 d-flex flex-column justify-content-end h-100 text-white">
               <div>
-                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-2 py-1 small fw-bold mb-2 border border-secondary border-opacity-50" style="color: #E7DCC3 !important; font-size: 0.68rem;">
-                  {{ destinations[1].tag }}
-                </span>
-                <h3 class="h5 fw-bold font-serif mb-1 text-white">{{ destinations[1].name }}</h3>
-                <span class="small opacity-75 d-block" style="font-size: 0.78rem;">{{ destinations[1].subtitle }}</span>
-              </div>
-              <div class="d-flex justify-content-between align-items-center pt-2 border-top border-white border-opacity-25">
-                <span class="small opacity-75">{{ getExperienceCount(destinations[1].id) }} Tours</span>
-                <span class="small fw-bold text-accent" style="color: #E7DCC3;">Ver destino <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
-              </div>
-            </div>
-          </router-link>
-        </div>
-
-        <div v-if="destinations[2]" class="col-12 col-md-4">
-          <router-link 
-            :to="{ path: '/experiencias', query: { city: destinations[2].id } }"
-            class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg" 
-            style="height: 300px;"
-          >
-            <img :src="destinations[2].image" :alt="destinations[2].name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
-            <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
-            
-            <div class="dest-card-content position-relative z-2 p-4 d-flex flex-column justify-content-between h-100 text-white">
-              <div>
-                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-2 py-1 small fw-bold mb-2 border border-secondary border-opacity-50" style="color: #E7DCC3 !important; font-size: 0.68rem;">
-                  {{ destinations[2].tag }}
-                </span>
-                <h3 class="h5 fw-bold font-serif mb-1 text-white">{{ destinations[2].name }}</h3>
-                <span class="small opacity-75 d-block" style="font-size: 0.78rem;">{{ destinations[2].subtitle }}</span>
-              </div>
-              <div class="d-flex justify-content-between align-items-center pt-2 border-top border-white border-opacity-25">
-                <span class="small opacity-75">{{ getExperienceCount(destinations[2].id) }} Tours</span>
-                <span class="small fw-bold text-accent" style="color: #E7DCC3;">Ver destino <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
-              </div>
-            </div>
-          </router-link>
-        </div>
-
-        <div v-if="destinations[4]" class="col-12 col-md-4">
-          <router-link 
-            :to="{ path: '/experiencias', query: { city: destinations[4].id } }"
-            class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg" 
-            style="height: 300px;"
-          >
-            <img :src="destinations[4].image" :alt="destinations[4].name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
-            <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
-            
-            <div class="dest-card-content position-relative z-2 p-4 d-flex flex-column justify-content-between h-100 text-white">
-              <div>
-                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-2 py-1 small fw-bold mb-2 border border-secondary border-opacity-50" style="color: #E7DCC3 !important; font-size: 0.68rem;">
-                  {{ destinations[4].tag }}
-                </span>
-                <h3 class="h5 fw-bold font-serif mb-1 text-white">{{ destinations[4].name }}</h3>
-                <span class="small opacity-75 d-block" style="font-size: 0.78rem;">{{ destinations[4].subtitle }}</span>
-              </div>
-              <div class="d-flex justify-content-between align-items-center pt-2 border-top border-white border-opacity-25">
-                <span class="small opacity-75">{{ getExperienceCount(destinations[4].id) }} Tours</span>
-                <span class="small fw-bold text-accent" style="color: #E7DCC3;">Ver destino <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
-              </div>
-            </div>
-          </router-link>
-        </div>
-
-        <!-- Tarjetas adicionales si se añaden más de 5 destinos en portada -->
-        <div v-for="extra in destinations.slice(5)" :key="extra.id" class="col-12 col-md-4">
-          <router-link 
-            :to="{ path: '/experiencias', query: { city: extra.id } }"
-            class="destination-showcase-card d-block text-decoration-none rounded-4 position-relative overflow-hidden shadow-lg" 
-            style="height: 300px;"
-          >
-            <img :src="extra.image" :alt="extra.name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover">
-            <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
-            <div class="dest-card-content position-relative z-2 p-4 d-flex flex-column justify-content-between h-100 text-white">
-              <div>
-                <span class="badge rounded-pill bg-dark bg-opacity-75 text-accent px-2 py-1 small fw-bold mb-2 border border-secondary border-opacity-50" style="color: #E7DCC3 !important; font-size: 0.68rem;">
-                  {{ extra.tag }}
-                </span>
-                <h3 class="h5 fw-bold font-serif mb-1 text-white">{{ extra.name }}</h3>
-                <span class="small opacity-75 d-block" style="font-size: 0.78rem;">{{ extra.subtitle }}</span>
-              </div>
-              <div class="d-flex justify-content-between align-items-center pt-2 border-top border-white border-opacity-25">
-                <span class="small opacity-75">{{ getExperienceCount(extra.id) }} Tours</span>
-                <span class="small fw-bold text-accent" style="color: #E7DCC3;">Ver destino <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
+                <div class="dest-meta-line dest-meta-line--spot mb-1">
+                  <span class="d-none d-md-inline">{{ spot.tag }}</span>
+                  <span class="d-none d-md-inline mx-1 opacity-50">·</span>
+                  <span class="tabular-nums">{{ getExperienceCount(spot.id) }} tours</span>
+                </div>
+                <h3 class="dest-title dest-title--spot h4 mb-1 mb-md-1">{{ spot.name }}</h3>
+                <span class="dest-mini-sub d-none d-md-block mb-3">{{ spot.subtitle }}</span>
+                <div class="dest-link dest-link--spot d-inline-flex align-items-center gap-1 gap-md-2">
+                  <span class="d-none d-md-inline">Ver destino</span>
+                  <span class="d-md-none">Ver</span>
+                  <ArrowRight :size="13" :stroke-width="1.8" class="dest-arrow" aria-hidden="true" />
+                </div>
               </div>
             </div>
           </router-link>
@@ -234,25 +229,22 @@ const goToAllExperiences = () => {
       </div>
 
       <!-- CTA BANNER INTEGRAL: ACCESO DIRECTO AL CATÁLOGO UNIFICADO -->
-      <div class="unified-catalog-cta-box p-4 p-md-5 rounded-4 shadow-xl text-center text-white position-relative overflow-hidden">
-        <div class="position-relative z-2 max-w-700 mx-auto">
-        <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill mb-3 shadow-sm" style="background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(231, 220, 195, 0.5); backdrop-filter: blur(8px);">
-          <i class="bi bi-compass" style="color: #E7DCC3; font-size: 0.85rem;"></i>
-          <span class="fw-bold text-white small" style="letter-spacing: 0.05em; font-size: 0.8rem;">{{ destSection.ctaBadge || 'Catálogo Wamani Experience' }}</span>
-        </div>
-          <h3 class="display-6 fw-bold mb-3 font-brush" style="font-family: 'Caveat', cursive !important;">
+      <div class="unified-catalog-cta-box p-4 p-md-5 text-center text-white position-relative overflow-hidden" data-reveal>
+        <div class="position-relative z-2 max-w-700 mx-auto py-2">
+          <h3 class="cta-banner-title display-6 mb-3">
             {{ destSection.ctaTitle || '¿Buscas una fecha, tour o cotización inmediata?' }}
           </h3>
-          <p class="mb-4 opacity-95 lead" style="font-size: 1.05rem;">
-            {{ destSection.ctaDescription || `Accede a nuestras más de ${totalExperiences} expediciones activas. Cotiza según el número de pasajeros, filtra por nivel de dificultad o modalidad privada/grupal y reserva en segundos.` }}
+          <p class="cta-banner-desc mb-4 mx-auto">
+            {{ destSection.ctaDescription || `Accede a nuestras más de ${totalExperiences} expediciones activas. Cotiza según el número de pasajeros, filtra por modalidad privada o grupal y reserva en segundos.` }}
           </p>
           <div class="d-flex flex-wrap justify-content-center gap-3">
             <button 
-              class="btn btn-accent-custom py-3 px-5 fw-bold text-uppercase rounded-pill shadow-lg d-inline-flex align-items-center gap-2"
+              type="button"
+              class="btn-banner-ivory py-3 px-5 fw-semibold rounded-pill d-inline-flex align-items-center gap-2"
               @click="goToAllExperiences"
             >
-              <i class="bi bi-grid-3x3-gap-fill"></i>
-              <span>{{ destSection.ctaButtonText || 'Ver Catálogo Completo & Reservar' }}</span>
+              <span>{{ destSection.ctaButtonText || 'Ver catálogo completo y reservar' }}</span>
+              <ArrowRight :size="16" :stroke-width="1.8" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -263,58 +255,179 @@ const goToAllExperiences = () => {
 </template>
 
 <style scoped lang="scss">
-@import '@/assets/styles/variables';
-
 .max-w-700 { max-width: 700px; }
 .max-w-500 { max-width: 500px; }
 
 .destination-showcase-card {
-  border: 1px solid rgba(231, 220, 195, 0.35);
-  transition: transform 0.4s ease, box-shadow 0.4s ease, border-color 0.3s ease;
+  border-radius: 20px;
+  border: 1px solid rgba(20, 126, 121, 0.14);
+  box-shadow: 0 12px 32px -14px rgba(9, 47, 45, 0.25);
+  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.4s cubic-bezier(0.22, 1, 0.36, 1);
 
   .dest-card-img {
-    transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .dest-card-overlay {
-    background: linear-gradient(180deg, rgba(0,0,0,0.15) 0%, rgba(13, 91, 87, 0.95) 85%);
-    transition: background 0.4s ease;
+    background: linear-gradient(
+      180deg,
+      rgba(9, 47, 45, 0.08) 0%,
+      rgba(9, 47, 45, 0.12) 38%,
+      rgba(9, 47, 45, 0.88) 100%
+    );
+    transition: background 0.35s ease;
   }
 
   &:hover {
-    transform: translateY(-8px);
-    border-color: #E7DCC3;
-    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45) !important;
+    transform: translateY(-5px);
+    box-shadow: 0 22px 44px -14px rgba(9, 47, 45, 0.36);
 
     .dest-card-img {
-      transform: scale(1.08);
+      transform: scale(1.06);
     }
 
-    .dest-card-overlay {
-      background: linear-gradient(180deg, rgba(20, 126, 121, 0.25) 0%, rgba(13, 91, 87, 0.98) 85%);
+    .dest-arrow {
+      transform: translateX(4px);
     }
+  }
+}
+
+.dest-meta-line {
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #CFE6E3;
+  letter-spacing: 0.01em;
+}
+
+.dest-title {
+  font-family: var(--font-display) !important;
+  font-weight: 600;
+  color: #F6FAF9 !important;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+
+.dest-desc {
+  font-size: 0.9375rem;
+  color: rgba(246, 250, 249, 0.9) !important;
+  line-height: 1.58;
+}
+
+.dest-mini-sub {
+  font-size: 0.875rem;
+  color: rgba(207, 230, 227, 0.92);
+}
+
+.dest-link {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #F6FAF9;
+  border-bottom: 1px solid rgba(207, 230, 227, 0.55);
+  padding-bottom: 0.2rem;
+
+  .dest-arrow {
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 
 .unified-catalog-cta-box {
-  background: linear-gradient(135deg, #0D5B57 0%, #147E79 50%, #0D5B57 100%);
-  border: 1px solid #E7DCC3;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(135deg, #275A57 0%, #316A66 56%, #3D7A75 100%);
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 16px 36px -18px rgba(31, 74, 71, 0.3);
 }
 
-.btn-accent-custom {
-  background-color: #E7DCC3;
-  color: #0D5B57;
+.cta-banner-title {
+  font-family: var(--font-display) !important;
+  font-weight: 600;
+  color: #F6FAF9 !important;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+
+.cta-banner-desc {
+  color: rgba(246, 250, 249, 0.9) !important;
+  font-size: 1rem;
+  line-height: 1.65;
+  max-width: 60ch;
+}
+
+.btn-banner-ivory {
+  background-color: #F6FAF9;
+  color: #1D4B48 !important;
   border: none;
-  letter-spacing: 0.08em;
+  font-family: var(--font-sans);
   font-size: 0.9rem;
-  transition: all 0.3s ease;
+  letter-spacing: 0.01em;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
 
   &:hover {
-    background-color: #ffffff;
-    color: #0D5B57;
+    background-color: #CFE6E3;
     transform: translateY(-2px);
-    box-shadow: 0 10px 24px rgba(231, 220, 195, 0.4);
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+}
+
+.destination-showcase-card--lead {
+  min-height: 410px;
+}
+
+.destination-showcase-card--spot {
+  height: 320px;
+}
+
+@media (max-width: 767.98px) {
+  .destination-showcase-card {
+    border-radius: 14px;
+  }
+
+  .destination-showcase-card--lead {
+    min-height: 225px;
+  }
+
+  .destination-showcase-card--spot {
+    height: 168px;
+  }
+
+  .dest-meta-line {
+    font-size: 0.6875rem;
+  }
+
+  .dest-meta-line--spot {
+    font-size: 0.625rem;
+  }
+
+  .dest-title--lead {
+    font-size: 1.12rem !important;
+    line-height: 1.12;
+  }
+
+  .dest-title--spot {
+    font-size: 0.88rem !important;
+    line-height: 1.14;
+  }
+
+  .dest-link {
+    font-size: 0.75rem;
+  }
+
+  .dest-link--spot {
+    font-size: 0.7rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .destination-showcase-card,
+  .dest-card-img,
+  .dest-arrow,
+  .btn-banner-ivory {
+    transition: none;
   }
 }
 </style>

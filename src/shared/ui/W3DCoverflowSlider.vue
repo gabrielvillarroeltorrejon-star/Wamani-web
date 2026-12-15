@@ -223,7 +223,7 @@ onUnmounted(() => {
 
     <!-- TÍTULO INTEGRADO DENTRO DEL CARRUSEL -->
     <div class="coverflow-header text-center mb-2 z-3 position-relative">
-      <h2 class="coverflow-section-title font-brush display-3 text-white mb-1" style="font-family: 'Caveat', cursive !important; text-shadow: 0 3px 12px rgba(0,0,0,0.85);">
+      <h2 class="coverflow-section-title font-serif display-4 text-white mb-1" style="text-shadow: 0 3px 12px rgba(0,0,0,0.85);">
         {{ title || 'Tours Destacados' }}
       </h2>
       <p class="text-white fw-semibold small mb-0 font-sans" style="color: #FFFFFF !important; font-size: 0.95rem; text-shadow: 0 2px 6px rgba(0,0,0,0.85);">
@@ -259,7 +259,7 @@ onUnmounted(() => {
         <!-- Contenido y Textos Inferiores -->
         <div class="coverflow-info">
           <div v-if="exp.languages && exp.languages.length" class="mb-1">
-            <span class="badge bg-dark bg-opacity-75 border border-secondary border-opacity-40 px-2 py-1" style="font-size: 0.72rem; color: #E7DCC3 !important;">
+            <span class="badge bg-dark bg-opacity-75 border border-secondary border-opacity-40 px-2 py-1" style="font-size: 0.72rem; color: #CFE6E3 !important;">
               <i class="bi bi-translate me-1"></i>{{ formatLanguages(exp.languages) }}
             </span>
           </div>
@@ -491,12 +491,12 @@ onUnmounted(() => {
       gap: 0.5rem;
       padding: 0.5rem 1.25rem;
       border-radius: 9999px;
-      background-color: #E7DCC3 !important;
+      background-color: #CFE6E3 !important;
       color: #0D5B57 !important;
       font-weight: 700;
       font-size: 0.85rem;
       letter-spacing: 0.02em;
-      border: 1px solid #E7DCC3;
+      border: 1px solid #CFE6E3;
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
       cursor: pointer;
       transition: all 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -507,13 +507,13 @@ onUnmounted(() => {
 
       &:hover {
         transform: translateY(-2px) scale(1.04);
-        box-shadow: 0 6px 20px rgba(231, 220, 195, 0.6);
-        background-color: #F7F1E1 !important;
-        color: #083D39 !important;
-        border-color: #F7F1E1;
+        box-shadow: 0 6px 20px rgba(207, 230, 227, 0.6);
+        background-color: #E3F0EE !important;
+        color: #1E4B48 !important;
+        border-color: #E3F0EE;
 
         span, i {
-          color: #083D39 !important;
+          color: #1E4B48 !important;
         }
       }
 

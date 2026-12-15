@@ -95,10 +95,10 @@ onUnmounted(() => {
           </WCard>
         </div>
       </template>
-      <div v-else class="w-100 text-center py-5 text-white">
-        <i class="bi bi-chat-square-quote fs-1 text-accent mb-3 d-block"></i>
-        <p class="mb-0 fw-medium">Las reseñas están siendo validadas y se sincronizarán pronto.</p>
-        <a :href="tripadvisorUrl" target="_blank" rel="noopener noreferrer" class="text-accent text-decoration-underline small mt-2 d-inline-block">Ver opiniones directamente en TripAdvisor</a>
+      <div v-else class="w-100 text-center py-5 editorial-card px-4">
+        <i class="bi bi-chat-square-quote fs-1 mb-3 d-block" style="color: #147E79;" aria-hidden="true"></i>
+        <p class="mb-2 fw-medium" style="color: #1C1C1E;">Las reseñas están siendo validadas y se sincronizarán pronto.</p>
+        <a :href="tripadvisorUrl" target="_blank" rel="noopener noreferrer" class="fw-semibold text-decoration-underline small d-inline-block" style="color: #0D5B57;">Ver opiniones directamente en TripAdvisor</a>
       </div>
     </div>
 

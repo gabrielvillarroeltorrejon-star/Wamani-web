@@ -39,10 +39,40 @@ function getTodayCL() {
   return new Date().toISOString().split('T')[0];
 }
 
+const SUPPORTED_QUOTE_CURRENCIES = ['CLP', 'USD', 'BRL', 'EUR'];
+
+function isMissingQuoteColumnError(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '');
+  return code === '42703' || code === 'PGRST204' || /column .*(currency|exchange_rate).* does not exist|could not find the '?(currency|exchange_rate)'? column/i.test(msg);
+}
+
+function normalizeQuoteCurrency(rawCurrency) {
+  const upper = String(rawCurrency || 'CLP').trim().toUpperCase();
+  return SUPPORTED_QUOTE_CURRENCIES.includes(upper) ? upper : 'CLP';
+}
+
+function normalizeExchangeRate(currency, rawRate) {
+  if (currency === 'CLP') return 1;
+  const parsed = Number(rawRate);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 10000) / 10000 : 1;
+}
+
 function mapQuoteRow(row) {
   if (!row) return null;
   const today = getTodayCL();
   const isExpired = row.status === 'pending' && Boolean(row.valid_until) && String(row.valid_until) < today;
+  const rawItems = Array.isArray(row.items) ? row.items : [];
+  const metaFromItems = rawItems.find((it) => it && typeof it === 'object' && it._quoteMeta)?._quoteMeta;
+  const currency = normalizeQuoteCurrency(row.currency ?? metaFromItems?.currency ?? 'CLP');
+  const exchangeRate = normalizeExchangeRate(currency, row.exchange_rate ?? metaFromItems?.exchangeRate ?? 1);
+  const cleanedItems = rawItems.map((it) => {
+    if (!it || typeof it !== 'object') return it;
+    const { _quoteMeta, ...rest } = it;
+    return rest;
+  });
+
   return {
     id: row.id,
     code: row.code,
@@ -55,9 +85,11 @@ function mapQuoteRow(row) {
     defaultPax: Math.max(1, Number(row.default_pax) || 1),
     discountAmount: Math.max(0, Number(row.discount_amount) || 0),
     taxMode: row.tax_mode || 'iva_incluido',
+    currency,
+    exchangeRate,
     notes: row.notes || '',
     validUntil: row.valid_until || '',
-    items: Array.isArray(row.items) ? row.items : [],
+    items: cleanedItems,
     buyOrder: row.buy_order || null,
     bookingId: row.booking_id || null,
     paidAt: row.paid_at || null,
@@ -143,17 +175,50 @@ export default async function handler(req, res) {
     }
 
     const body = req.body || {};
+    const currency = normalizeQuoteCurrency(body.currency);
+    const exchangeRate = normalizeExchangeRate(currency, body.exchangeRate);
     const rawItems = Array.isArray(body.items) ? body.items : [];
     const normalizedItems = rawItems
-      .map((it, idx) => ({
-        id: String(it?.id || `it-${idx + 1}`).trim().slice(0, 64),
-        title: String(it?.title || '').trim().slice(0, 160),
-        description: String(it?.description || '').trim().slice(0, 500),
-        quantity: Math.max(1, Math.min(30, Math.floor(Number(it?.quantity) || Number(body.defaultPax) || 1))),
-        unitPrice: Math.round(Number(it?.unitPrice) || 0),
-        defaultDate: String(it?.defaultDate || '').trim().slice(0, 20),
-        defaultTimeSlot: String(it?.defaultTimeSlot || 'AM').trim().slice(0, 40)
-      }))
+      .map((it, idx) => {
+        const hasSplitPax = it?.adultsCount !== undefined || it?.childrenCount !== undefined;
+        const adultsCount = hasSplitPax
+          ? Math.max(0, Math.min(30, Math.floor(Number(it?.adultsCount) || 0)))
+          : Math.max(1, Math.min(30, Math.floor(Number(it?.quantity) || Number(body.defaultPax) || 1)));
+        const childrenCount = hasSplitPax
+          ? Math.max(0, Math.min(30, Math.floor(Number(it?.childrenCount) || 0)))
+          : 0;
+        const totalQty = Math.max(1, Math.min(30, adultsCount + childrenCount));
+        const hasChildPrice =
+          it?.childUnitPrice !== null &&
+          it?.childUnitPrice !== undefined &&
+          it?.childUnitPrice !== '' &&
+          Number.isFinite(Number(it?.childUnitPrice)) &&
+          Number(it?.childUnitPrice) >= 0;
+        const childUnitPrice = hasChildPrice ? Math.round(Number(it.childUnitPrice)) : null;
+        const hasMaxAge =
+          it?.childMaxAge !== null &&
+          it?.childMaxAge !== undefined &&
+          it?.childMaxAge !== '' &&
+          Number.isFinite(Number(it?.childMaxAge));
+        const childMaxAge = hasMaxAge
+          ? Math.max(1, Math.min(13, Math.floor(Number(it.childMaxAge))))
+          : null;
+
+        return {
+          id: String(it?.id || `it-${idx + 1}`).trim().slice(0, 64),
+          tourId: it?.tourId ? String(it.tourId).trim().slice(0, 64) : undefined,
+          title: String(it?.title || '').trim().slice(0, 160),
+          description: String(it?.description || '').trim().slice(0, 500),
+          quantity: totalQty,
+          adultsCount,
+          childrenCount,
+          unitPrice: Math.round(Number(it?.unitPrice) || 0),
+          childUnitPrice,
+          childMaxAge,
+          defaultDate: String(it?.defaultDate || '').trim().slice(0, 20),
+          defaultTimeSlot: String(it?.defaultTimeSlot || 'AM').trim().slice(0, 40)
+        };
+      })
       .filter((it) => it.title.length > 0 && Number.isFinite(it.unitPrice) && it.unitPrice >= 100);
 
     if (normalizedItems.length === 0) {
@@ -180,17 +245,31 @@ export default async function handler(req, res) {
       tax_mode: ['iva_incluido', 'factura', 'exento', 'neto_mas_iva'].includes(body.taxMode)
         ? body.taxMode
         : 'iva_incluido',
+      currency,
+      exchange_rate: exchangeRate,
       notes: String(body.notes || '').trim().slice(0, 1500),
       valid_until: validUntil,
       items: normalizedItems
     };
 
     const dbClient = getDbClientForAdmin(auth.token);
-    const { data: inserted, error } = await dbClient
+    let { data: inserted, error } = await dbClient
       .from('custom_quotes')
       .insert(record)
       .select('*')
       .single();
+
+    if (error && isMissingQuoteColumnError(error)) {
+      const { currency: _c, exchange_rate: _r, ...legacyRecord } = record;
+      legacyRecord.items = normalizedItems.map((it, idx) =>
+        idx === 0 ? { ...it, _quoteMeta: { currency, exchangeRate } } : it
+      );
+      ({ data: inserted, error } = await dbClient
+        .from('custom_quotes')
+        .insert(legacyRecord)
+        .select('*')
+        .single());
+    }
 
     if (error) {
       if (isMissingTableError(error)) {

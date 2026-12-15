@@ -1,12 +1,26 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ChevronLeft, ChevronRight, Image as ImageIcon } from 'lucide-vue-next';
 import { useContentStore } from '@/shared/stores/contentStore';
+import { useEditorialReveal } from '@/shared/composables/useEditorialReveal';
 
 const contentStore = useContentStore();
 
-// Lógica de Carrusel Automático y Navegación
+const galleryHeader = computed(() => {
+  return (
+    contentStore.content.home.gallerySection || {
+      badge: 'FOTOGRAFÍA & PAISAJES',
+      title: 'Galería Visual de Expediciones',
+      description:
+        'Postales reales capturadas por nuestros guías y viajeros en la cordillera, valles vitivinícolas y costa central de Chile.'
+    }
+  );
+});
+
 const gallerySectionRef = ref<HTMLElement | null>(null);
 const carouselRef = ref<HTMLElement | null>(null);
+useEditorialReveal(gallerySectionRef);
+
 let autoScrollTimer: ReturnType<typeof setInterval> | null = null;
 let galleryObserver: IntersectionObserver | null = null;
 const isHovered = ref(false);
@@ -20,7 +34,7 @@ const startAutoScroll = () => {
   autoScrollTimer = setInterval(() => {
     if (!carouselRef.value || isHovered.value || !isVisibleInViewport.value || document.hidden) return;
     const el = carouselRef.value;
-    const scrollStep = 370;
+    const scrollStep = 380;
 
     if (el.scrollLeft + el.clientWidth >= el.scrollWidth - 15) {
       el.scrollTo({ left: 0, behavior: 'smooth' });
@@ -40,7 +54,7 @@ const stopAutoScroll = () => {
 const scrollCarousel = (direction: 'left' | 'right') => {
   if (!carouselRef.value) return;
   const el = carouselRef.value;
-  const scrollStep = 370;
+  const scrollStep = 380;
   if (direction === 'left') {
     if (el.scrollLeft <= 10) {
       el.scrollTo({ left: el.scrollWidth, behavior: 'smooth' });
@@ -84,107 +98,98 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section id="galeria" ref="gallerySectionRef" class="home-gallery-section py-5 position-relative overflow-hidden">
-    <div class="container py-4">
-      
-      <!-- ENCABEZADO EDITORIAL (Sin botones de filtro) -->
-      <div class="text-center mb-5">
-        <span class="badge px-3 py-2 rounded-pill font-sans text-uppercase tracking-wider fw-bold text-accent mb-3" style="background: rgba(231, 220, 195, 0.15); border: 1px solid rgba(231, 220, 195, 0.3); letter-spacing: 0.15em;">
-          <i class="bi bi-camera-fill me-1"></i> {{ contentStore.content.home.gallerySection?.badge || 'FOTOGRAFÍA & PAISAJES' }}
-        </span>
-        <h2 class="display-4 font-brush fw-bold mb-3 text-white" style="font-family: 'Caveat', cursive !important; text-shadow: 0 3px 10px rgba(0,0,0,0.35);">
-          {{ contentStore.content.home.gallerySection?.title || 'Galería Visual de Expediciones' }}
+  <section
+    id="galeria"
+    ref="gallerySectionRef"
+    class="home-gallery-section editorial-section-sand py-4 py-lg-5 position-relative overflow-hidden"
+  >
+    <div class="container py-2 py-lg-3">
+      <!-- ENCABEZADO DIRECTO EN H2 -->
+      <div class="text-center mb-5" data-reveal>
+        <h2 class="editorial-heading display-5 mb-3">
+          {{ galleryHeader.title }}
         </h2>
-        <p class="lead opacity-90 max-w-700 mx-auto mb-0" style="font-size: 1.15rem; color: #FAFAFA !important;">
-          {{ contentStore.content.home.gallerySection?.description || 'Postales reales capturadas por nuestros guías y viajeros en la cordillera, valles vitivinícolas y costa central de Chile.' }}
+        <p class="editorial-lead max-w-700 mx-auto mb-0">
+          {{ galleryHeader.description }}
         </p>
       </div>
 
-      <!-- CONTENEDOR DEL CARRUSEL CON BOTONES DE NAVEGACIÓN -->
-      <div 
+      <!-- CARRUSEL HORIZONTAL EDITORIAL -->
+      <div
         class="gallery-carousel-wrapper position-relative"
         @mouseenter="handleMouseEnter"
         @mouseleave="handleMouseLeave"
-        @touchstart="handleMouseEnter"
+        @touchstart.passive="handleMouseEnter"
         @touchend="handleMouseLeave"
       >
-        <!-- Botón Mover a la Izquierda -->
-        <button 
-          type="button" 
-          class="gallery-nav-btn prev-btn shadow-lg"
+        <button
+          type="button"
+          class="gallery-nav-btn prev-btn shadow-sm"
           @click="scrollCarousel('left')"
           aria-label="Fotografía anterior"
         >
-          <i class="bi bi-chevron-left"></i>
+          <ChevronLeft :size="20" :stroke-width="1.8" aria-hidden="true" />
         </button>
 
-        <!-- Track del Carrusel (Movimiento Automático + Manual) -->
-        <div 
-          ref="carouselRef" 
-          class="gallery-carousel-track d-flex gap-4 py-2 px-1"
-        >
-          <div 
-            v-for="(img, idx) in contentStore.galleryImages" 
-            :key="img.id || idx" 
+        <div ref="carouselRef" class="gallery-carousel-track d-flex gap-4 py-2 px-1">
+          <div
+            v-for="(img, idx) in contentStore.galleryImages"
+            :key="img.id || idx"
             class="gallery-card-item flex-shrink-0"
           >
-            <!-- TARJETA FIJA / NO CLICKEABLE -->
-            <div class="gallery-card rounded-4 overflow-hidden position-relative shadow">
-              <!-- Imagen de Fondo -->
-              <img 
-                :src="img.url" 
-                :alt="img.title" 
-                width="340"
-                height="420"
-                class="gallery-card-img w-100 h-100 object-fit-cover" 
-                loading="lazy"
-                decoding="async"
-              >
-              
-              <!-- Gradiente de Contraste para Lectura Perfecta -->
-              <div class="gallery-card-overlay position-absolute bottom-0 start-0 w-100 p-4 d-flex flex-column justify-content-end text-white">
-                <!-- Título Completo (Sin cortes) -->
-                <h4 class="h5 fw-bold mb-2 font-serif text-white gallery-title">
+            <!-- TARJETA FIJA / NO CLICKEABLE (Título y descripción completos) -->
+            <div class="gallery-card editorial-card overflow-hidden position-relative d-flex flex-column">
+              <div class="gallery-img-frame position-relative overflow-hidden">
+                <img
+                  :src="img.url"
+                  :alt="img.title"
+                  width="360"
+                  height="280"
+                  class="gallery-card-img w-100 h-100 object-fit-cover"
+                  loading="lazy"
+                  decoding="async"
+                >
+              </div>
+
+              <div class="gallery-card-body p-4 d-flex flex-column justify-content-start flex-grow-1">
+                <h3 class="h5 fw-semibold mb-2 gallery-title">
                   {{ img.title }}
-                </h4>
-                
-                <!-- Leyenda / Descripción Completa (Sin cortes ni elipsis) -->
-                <p v-if="img.caption" class="gallery-caption mb-0 text-beige lh-base">
+                </h3>
+                <p v-if="img.caption" class="gallery-caption mb-0 lh-base">
                   {{ img.caption }}
                 </p>
               </div>
             </div>
           </div>
 
-          <div v-if="contentStore.galleryImages.length === 0" class="w-100 text-center py-5 text-white opacity-75">
-            <i class="bi bi-images fs-1 text-accent d-block mb-3"></i>
-            Aún no hay fotografías publicadas en la galería oficial.
+          <div v-if="contentStore.galleryImages.length === 0" class="w-100 text-center py-5">
+            <ImageIcon :size="36" :stroke-width="1.4" class="mb-3 text-brand-teal" aria-hidden="true" />
+            <p class="editorial-lead mb-0">
+              Aún no hay fotografías publicadas en la galería oficial.
+            </p>
           </div>
         </div>
 
-        <!-- Botón Mover a la Derecha -->
-        <button 
-          type="button" 
-          class="gallery-nav-btn next-btn shadow-lg"
+        <button
+          type="button"
+          class="gallery-nav-btn next-btn shadow-sm"
           @click="scrollCarousel('right')"
           aria-label="Siguiente fotografía"
         >
-          <i class="bi bi-chevron-right"></i>
+          <ChevronRight :size="20" :stroke-width="1.8" aria-hidden="true" />
         </button>
       </div>
-
     </div>
   </section>
 </template>
 
 <style scoped lang="scss">
-.home-gallery-section {
-  background: #092F2D;
-  position: relative;
-}
-
 .max-w-700 {
   max-width: 700px;
+}
+
+.text-brand-teal {
+  color: #147E79;
 }
 
 .gallery-carousel-wrapper {
@@ -197,10 +202,10 @@ onUnmounted(() => {
   scroll-behavior: smooth;
   scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
-  scrollbar-width: none; // Firefox
-  
+  scrollbar-width: none;
+
   &::-webkit-scrollbar {
-    display: none; // Chrome, Safari, Edge
+    display: none;
   }
 }
 
@@ -212,94 +217,79 @@ onUnmounted(() => {
 
 /* TARJETA FIJA / NO CLICKEABLE */
 .gallery-card {
-  height: 420px;
-  background: #0D5B57;
-  border: 1px solid rgba(231, 220, 195, 0.28);
-  cursor: default; // Fija, no clickeable
+  min-height: 430px;
+  height: 100%;
+  background-color: #FFFFFF;
+  cursor: default;
   user-select: none;
-  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
 
-  &:hover {
-    border-color: rgba(231, 220, 195, 0.6);
-    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45) !important;
-  }
+.gallery-img-frame {
+  height: 270px;
+  flex-shrink: 0;
 }
 
 .gallery-card-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
   display: block;
 }
 
-/* GRADIENTE DE FONDO PARA TEXTO 100% VISIBLE Y LEGIBLE */
-.gallery-card-overlay {
-  background: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(9, 47, 45, 0.45) 30%,
-    rgba(9, 47, 45, 0.88) 65%,
-    #072624 100%
-  );
-  min-height: 160px;
-  box-sizing: border-box;
+.gallery-card-body {
+  background-color: #FFFFFF;
 }
 
 .gallery-title {
-  color: #FFFFFF !important;
-  font-size: 1.18rem;
-  line-height: 1.35;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  font-family: var(--font-display) !important;
+  color: #1C1C1E !important;
+  font-size: 1.28rem;
+  font-weight: 700;
+  line-height: 1.22;
   word-wrap: break-word;
 }
 
 .gallery-caption {
-  color: #E7DCC3 !important;
-  font-size: 0.88rem;
-  line-height: 1.5;
-  opacity: 0.95;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  color: #4C4C4C !important;
+  font-size: 0.86rem;
+  line-height: 1.55;
   word-wrap: break-word;
   white-space: normal;
 }
 
-/* BOTONES DE NAVEGACIÓN DEL CARRUSEL (EMIL KOWALSKI STYLE) */
 .gallery-nav-btn {
   position: absolute;
-  top: 50%;
+  top: 40%;
   transform: translateY(-50%);
-  width: 48px;
-  height: 48px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
-  background: #0A4945;
-  border: 1.5px solid #E7DCC3;
-  color: #E7DCC3;
+  background: rgba(246, 250, 249, 0.94);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(20, 126, 121, 0.25);
+  color: #0D5B57;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.25rem;
   cursor: pointer;
   z-index: 10;
-  transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease, color 0.22s ease, box-shadow 0.22s ease;
 
   &:hover {
-    background: #E7DCC3;
-    color: #0D5B57;
-    border-color: #E7DCC3;
-    transform: translateY(-50%) scale(1.08);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    background: #0D5B57;
+    color: #F6FAF9;
+    border-color: #0D5B57;
+    transform: translateY(-50%) scale(1.06);
+    box-shadow: 0 10px 24px rgba(9, 47, 45, 0.22);
   }
 
   &:active {
-    transform: translateY(-50%) scale(0.94);
+    transform: translateY(-50%) scale(0.95);
   }
 
   &.prev-btn {
-    left: -20px;
+    left: -18px;
   }
 
   &.next-btn {
-    right: -20px;
+    right: -18px;
   }
 }
 
@@ -307,22 +297,17 @@ onUnmounted(() => {
   .gallery-card-item {
     width: 320px;
   }
-  
-  .gallery-card {
-    height: 400px;
-  }
 
   .gallery-nav-btn {
     width: 42px;
     height: 42px;
-    font-size: 1.1rem;
 
     &.prev-btn {
-      left: 4px;
+      left: 6px;
     }
 
     &.next-btn {
-      right: 4px;
+      right: 6px;
     }
   }
 }
@@ -330,10 +315,6 @@ onUnmounted(() => {
 @media (max-width: 575.98px) {
   .gallery-card-item {
     width: 290px;
-  }
-  
-  .gallery-card {
-    height: 380px;
   }
 }
 </style>

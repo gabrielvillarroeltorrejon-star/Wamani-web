@@ -662,7 +662,7 @@ const DEFAULT_CONTENT: SectionContent = {
       description: 'Desde la Cordillera de los Andes hasta la costa del Pacífico, recorremos los paisajes más emblemáticos de Chile Central. Elige tu territorio y conoce sus expediciones guiadas.',
       ctaBadge: 'Catálogo Wamani Experience',
       ctaTitle: '¿Buscas una fecha, tour o cotización inmediata?',
-      ctaDescription: 'Accede a nuestras expediciones activas. Cotiza según el número de pasajeros, filtra por nivel de dificultad o modalidad privada/grupal y reserva en segundos.',
+      ctaDescription: 'Accede a nuestras expediciones activas. Cotiza según el número de pasajeros, filtra por modalidad privada o grupal y reserva en segundos.',
       ctaButtonText: 'Ver Catálogo Completo & Reservar'
     },
     packagesSection: {
@@ -744,7 +744,7 @@ const DEFAULT_CONTENT: SectionContent = {
     destinationsTitle: 'Nuestros Destinos en Chile',
     destinationsSubtitle: 'Haz clic en un territorio para explorar sus expediciones y detalles locales',
     catalogTitle: 'Explorar Expediciones',
-    catalogSubtitle: 'Ajusta fecha, pasajeros y dificultad para cotizar en tiempo real',
+    catalogSubtitle: 'Ajusta fecha y pasajeros para cotizar en tiempo real',
     corporateBanner: {
       badge: 'Empresas, Universidades & Grupos Privados',
       title: '¿Necesitas una expedición personalizada o a medida?',
@@ -1273,7 +1273,9 @@ export const useContentStore = defineStore('content', () => {
               difficulty: resolvedDifficulty,
               pricing: {
                 basePrice: Number(e.base_price) || backupExp?.pricing?.basePrice || 50000,
-                currency: 'CLP' as const
+                currency: 'CLP' as const,
+                childPrice: e.child_price ?? backupExp?.pricing?.childPrice ?? undefined,
+                childMaxAge: e.child_max_age ?? backupExp?.pricing?.childMaxAge ?? undefined
               },
               duration: backupExp?.duration || (e.duration ? e.duration : { value: 8, unit: 'hours' }),
               languages: resolvedLanguages,

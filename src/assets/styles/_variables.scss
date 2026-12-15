@@ -2,18 +2,28 @@
 // Wamani Experience - Variables Oficiales (Manual de Marca)
 // -----------------------------------------
 
-// 1. Colores Oficiales del Manual de Marca Wamani Experience
-$verde-wamani:       #147E79; // Color principal: naturaleza, profundidad y confianza
-$blanco-andino:      #FAFAFA; // Off-white sofisticado (taste.md)
-$gris-piedra:        #4C4C4C; // Textos secundarios
-$beige-tierra:       #E7DCC3; // Aplicaciones naturales, fondos cálidos
+// 1. Colores Oficiales Wamani (Base suave derivada de #147E79)
+$verde-wamani:       #147E79; // Color principal oficial: naturaleza, profundidad y confianza
+$blanco-andino:      #F8FCFB; // Blanco glaciar puro para textos sobre oscuro
+$gris-piedra:        #2C4644; // Tinta secundaria armonizada con #147E79
+$beige-tierra:       #CFE6E3; // Menta glaciar clara: acento armónico sobre verde profundo
 
 // Variantes y matices armónicos de marca
-$verde-wamani-dark:  #0D5B57; // Tono profundo para footers y fondos de alta jerarquía
-$verde-wamani-light: #116A66; // Tono accesible WCAG AA para hovers interactivos
-$beige-tierra-light: #F7F4EC; // Fondo cálido suave para contraste de lectura
-$gris-piedra-dark:   #1C1C1E; // Texto oscuro de máxima legibilidad
-$gris-piedra-light:  #707070; // Texto secundario suave
+$verde-wamani-dark:  #0D5B57; // Tono profundo para CTAs, sidebar y bloques destacados
+$verde-wamani-abyss: #083432; // Tono abisal botánico para Hero scrim y Footer
+$verde-wamani-light: #18918B; // Tono accesible para hovers interactivos
+$beige-tierra-light: #B2D4CE; // Bruma glaciar suave para capítulos alternados
+$gris-piedra-dark:   #0B2423; // Tinta principal de máxima legibilidad
+$gris-piedra-light:  #4F6A68; // Metadatos y textos auxiliares
+
+// Sistema Orgánico Luminoso (Base Teal Suave #147E79)
+$canvas-ivory:       #C5DFDB; // Lienzo principal: verde agua mineral con presencia media
+$canvas-sand:        #B2D4CE; // Capítulos alternados: matiz continuo un paso más envolvente
+$surface-pure:       #FFFFFF; // Tarjetas editoriales elevadas y buscador
+$ink-primary:        #0B2423; // Tinta principal verde-obsidiana
+$ink-secondary:      #2C4644; // Tinta de lectura de alto contraste
+$ink-muted:          #4F6A68; // Metadatos y subtítulos sutiles
+$border-sand:        rgba(20, 126, 121, 0.16); // Divisores hair-line y bordes sutiles
 
 // Alias retrocompatibles de arquitectura
 $dark-mountain:      $verde-wamani-dark;
@@ -44,11 +54,11 @@ $theme-colors: (
   "verde-wamani":    $verde-wamani
 );
 
-// 3. Tipografía Oficial del Manual
-// Principal: Montserrat | Secundaria: Playfair Display
-$font-family-sans-serif: 'Montserrat', system-ui, -apple-system, sans-serif;
-$font-family-serif:      'Playfair Display', Georgia, serif;
-$font-family-brush:      'Caveat', cursive;
+// 3. Tipografía Oficial Wamani Editorial Wellness
+// Display/Títulos: Cormorant Garamond | UI/Cuerpo/Tarifas: Plus Jakarta Sans
+$font-family-sans-serif: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+$font-family-serif:      'Cormorant Garamond', Georgia, serif;
+$font-family-brush:      $font-family-serif;
 
 $headings-font-family:   $font-family-sans-serif;
 $headings-font-weight:   700;

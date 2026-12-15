@@ -28,6 +28,10 @@
       "destination": "/api/availability"
     },
     {
+      "source": "/api/exchange-rates",
+      "destination": "/api/exchange-rates"
+    },
+    {
       "source": "/api/health",
       "destination": "/api/health"
     },

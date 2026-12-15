@@ -217,6 +217,7 @@ export function calculateCustomQuotePricing(quoteRow) {
 
   const validatedItems = [];
   let subtotal = 0;
+  let childSavingsAmount = 0;
 
   for (const quoteItem of rawItems) {
     if (!quoteItem || typeof quoteItem !== 'object') continue;
@@ -225,14 +226,45 @@ export function calculateCustomQuotePricing(quoteRow) {
       throw new Error(`Tarifa inválida para ítem de cotización: ${quoteItem.title || quoteItem.id || ''}`);
     }
 
-    const itemQty = Math.max(1, Math.min(30, Math.floor(Number(quoteItem.quantity) || defaultPax)));
-    subtotal += unitPrice * itemQty;
+    const hasSplitPax = quoteItem.adultsCount !== undefined || quoteItem.childrenCount !== undefined;
+    const adultsCount = hasSplitPax
+      ? Math.max(0, Math.min(30, Math.floor(Number(quoteItem.adultsCount) || 0)))
+      : Math.max(1, Math.min(30, Math.floor(Number(quoteItem.quantity) || defaultPax)));
+    const childrenCount = hasSplitPax
+      ? Math.max(0, Math.min(30, Math.floor(Number(quoteItem.childrenCount) || 0)))
+      : 0;
+    const itemQty = Math.max(1, Math.min(30, adultsCount + childrenCount));
+
+    const hasExplicitChildPrice =
+      quoteItem.childUnitPrice !== null &&
+      quoteItem.childUnitPrice !== undefined &&
+      quoteItem.childUnitPrice !== '' &&
+      Number.isFinite(Number(quoteItem.childUnitPrice)) &&
+      Number(quoteItem.childUnitPrice) >= 0;
+    const effectiveChildPrice = hasExplicitChildPrice
+      ? Math.round(Number(quoteItem.childUnitPrice))
+      : unitPrice;
+
+    const lineTotal = (adultsCount * unitPrice) + (childrenCount * effectiveChildPrice);
+    subtotal += lineTotal;
+    if (childrenCount > 0 && unitPrice > effectiveChildPrice) {
+      childSavingsAmount += childrenCount * (unitPrice - effectiveChildPrice);
+    }
+
     validatedItems.push({
       itemId: String(quoteItem.id || `it-${validatedItems.length + 1}`),
-      tourId: String(quoteItem.id || `it-${validatedItems.length + 1}`),
+      tourId: String(quoteItem.tourId || quoteItem.id || `it-${validatedItems.length + 1}`),
       tourTitle: String(quoteItem.title || 'Experiencia Wamani'),
       quantity: itemQty,
+      adultsCount,
+      childrenCount,
       unitPrice,
+      childUnitPrice: hasExplicitChildPrice ? effectiveChildPrice : null,
+      childMaxAge:
+        quoteItem.childMaxAge != null && Number.isFinite(Number(quoteItem.childMaxAge))
+          ? Math.max(1, Math.min(13, Math.floor(Number(quoteItem.childMaxAge))))
+          : null,
+      lineTotal,
       scheduleDate: String(quoteItem.defaultDate || '').trim(),
       scheduleTime: String(quoteItem.defaultTimeSlot || 'AM').trim(),
       isExtra: false
@@ -251,6 +283,17 @@ export function calculateCustomQuotePricing(quoteRow) {
     ? Math.round(baseAfterDiscount * 1.19)
     : Math.round(baseAfterDiscount);
 
+  const metaFromItems = rawItems.find((it) => it && typeof it === 'object' && it._quoteMeta)?._quoteMeta;
+  const rawCur = String(quoteRow.currency ?? metaFromItems?.currency ?? 'CLP').trim().toUpperCase();
+  const currency = ['CLP', 'USD', 'BRL', 'EUR'].includes(rawCur) ? rawCur : 'CLP';
+  const rawRate = Number(quoteRow.exchange_rate ?? metaFromItems?.exchangeRate ?? 1);
+  const exchangeRate = currency === 'CLP' || !Number.isFinite(rawRate) || rawRate <= 0
+    ? 1
+    : Math.round(rawRate * 10000) / 10000;
+  const convertedAmount = currency === 'CLP'
+    ? finalAmount
+    : Math.round((finalAmount / exchangeRate) * 100) / 100;
+
   const experienceTitle = (
     validatedItems.length === 1
       ? validatedItems[0].tourTitle
@@ -259,8 +302,12 @@ export function calculateCustomQuotePricing(quoteRow) {
 
   return {
     amount: finalAmount,
+    convertedAmount,
+    currency,
+    exchangeRate,
     subtotal,
     discountAmount,
+    childSavingsAmount,
     pax: resolvedPax,
     experienceTitle,
     experienceSlug: `quote:${quoteRow.code}`,

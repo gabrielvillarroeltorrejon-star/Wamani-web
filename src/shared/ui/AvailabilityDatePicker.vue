@@ -217,7 +217,7 @@ const reasonLabel = (status?: DateAvailabilityStatus) => {
           <button
             type="button"
             class="btn btn-sm btn-outline-light rounded-circle d-flex align-items-center justify-content-center"
-            style="width: 32px; height: 32px; border-color: rgba(231,220,195,0.35);"
+            style="width: 32px; height: 32px; border-color: rgba(207, 230, 227,0.35);"
             :disabled="!canGoPrevMonth"
             aria-label="Mes anterior"
             @click="prevMonth"
@@ -228,7 +228,7 @@ const reasonLabel = (status?: DateAvailabilityStatus) => {
           <button
             type="button"
             class="btn btn-sm btn-outline-light rounded-circle d-flex align-items-center justify-content-center"
-            style="width: 32px; height: 32px; border-color: rgba(231,220,195,0.35);"
+            style="width: 32px; height: 32px; border-color: rgba(207, 230, 227,0.35);"
             :disabled="!canGoNextMonth"
             aria-label="Mes siguiente"
             @click="nextMonth"
@@ -291,17 +291,17 @@ const reasonLabel = (status?: DateAvailabilityStatus) => {
 
 <style scoped lang="scss">
 .text-beige {
-  color: #E7DCC3 !important;
+  color: #CFE6E3 !important;
 }
 
 .avail-pill-ok {
-  background-color: #E7DCC3;
-  color: #083D39;
+  background-color: #E3F0EE;
+  color: #0A423F;
 }
 
 .wamani-datepicker__trigger {
-  background-color: #052624;
-  border: 1px solid rgba(231, 220, 195, 0.35);
+  background-color: #1E4B48;
+  border: 1px solid rgba(207, 230, 227, 0.35);
   border-radius: 12px;
   padding: 0.68rem 0.9rem;
   color: #FFFFFF;
@@ -309,8 +309,8 @@ const reasonLabel = (status?: DateAvailabilityStatus) => {
   transition: border-color 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
 
   &:hover {
-    border-color: #E7DCC3;
-    background-color: #062f2c;
+    border-color: #CFE6E3;
+    background-color: #245754;
   }
 
   &:active {
@@ -319,9 +319,9 @@ const reasonLabel = (status?: DateAvailabilityStatus) => {
 }
 
 .wamani-datepicker__panel {
-  background-color: #052624;
-  border: 1px solid rgba(231, 220, 195, 0.32);
-  box-shadow: 0 14px 30px -6px rgba(0, 0, 0, 0.45);
+  background-color: #1E4B48;
+  border: 1px solid rgba(207, 230, 227, 0.32);
+  box-shadow: 0 14px 30px -6px rgba(7, 36, 34, 0.38);
 }
 
 .wamani-datepicker__grid {
@@ -334,7 +334,7 @@ const reasonLabel = (status?: DateAvailabilityStatus) => {
   text-align: center;
   font-size: 0.68rem;
   font-weight: 700;
-  color: #E7DCC3;
+  color: #CFE6E3;
   opacity: 0.85;
   text-transform: uppercase;
   padding-bottom: 2px;
@@ -359,11 +359,11 @@ const reasonLabel = (status?: DateAvailabilityStatus) => {
 
   &--available {
     background: rgba(20, 126, 121, 0.35);
-    border-color: rgba(231, 220, 195, 0.2);
+    border-color: rgba(207, 230, 227, 0.2);
 
     &:hover {
-      background: rgba(231, 220, 195, 0.22);
-      border-color: #E7DCC3;
+      background: rgba(207, 230, 227, 0.22);
+      border-color: #CFE6E3;
     }
 
     &:active {
@@ -376,13 +376,13 @@ const reasonLabel = (status?: DateAvailabilityStatus) => {
   }
 
   &--selected {
-    background: #E7DCC3 !important;
-    color: #083D39 !important;
+    background: #CFE6E3 !important;
+    color: #1E4B48 !important;
     border-color: #FFFFFF !important;
-    box-shadow: 0 4px 12px rgba(231, 220, 195, 0.35);
+    box-shadow: 0 4px 12px rgba(207, 230, 227, 0.35);
 
     .wamani-datepicker__spots {
-      color: #083D39 !important;
+      color: #1E4B48 !important;
     }
   }
 
@@ -411,7 +411,7 @@ const reasonLabel = (status?: DateAvailabilityStatus) => {
 .wamani-datepicker__spots {
   font-size: 0.6rem;
   font-weight: 700;
-  color: #E7DCC3;
+  color: #CFE6E3;
   line-height: 1;
 }
 
@@ -421,7 +421,7 @@ const reasonLabel = (status?: DateAvailabilityStatus) => {
   border-radius: 999px;
   display: inline-block;
 
-  &--open { background: #147E79; border: 1px solid #E7DCC3; }
+  &--open { background: #147E79; border: 1px solid #CFE6E3; }
   &--low { background: #FBBF24; }
   &--off { background: rgba(255, 255, 255, 0.25); }
 }

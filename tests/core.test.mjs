@@ -13,7 +13,13 @@ import {
   getDayOfWeek,
   getNextAvailableDate
 } from '../api/_lib/availability.js';
-import { formatConvertedFromCLP } from '../src/shared/lib/currency.ts';
+import { formatConvertedFromCLP, convertCLPByRate, formatMoney } from '../src/shared/lib/currency.ts';
+import {
+  DEFAULT_CHILE_RATES,
+  parseMindicadorPayload,
+  parseDolarApiChilePayload,
+  mergeChileanRates
+} from '../api/_lib/exchangeRates.js';
 
 test('rutUtils valida RUTs de 7 y 8 dígitos y rechaza inválidos', () => {
   assert.equal(cleanRut('12.345.678-5'), '123456785');
@@ -295,4 +301,144 @@ test('validateExperienceDateAndQuota rechaza tours pausados, días bloqueados y 
   );
   assert.equal(valid.available, true);
   assert.equal(valid.remaining, 2);
+});
+
+test('convertCLPByRate y formatMoney recalculan desde CLP usando divisa y tipo de cambio editable (USD, BRL, EUR)', () => {
+  assert.equal(convertCLPByRate(95000, 'USD', 950), 100);
+  assert.equal(convertCLPByRate(105000, 'EUR', 1050), 100);
+  assert.equal(convertCLPByRate(36000, 'BRL', 180), 200);
+  assert.equal(convertCLPByRate(95000, 'CLP', 1), 95000);
+
+  const usdFormatted = formatMoney(convertCLPByRate(100000, 'USD', 950), 'USD', { decimals: 2 });
+  const eurFormatted = formatMoney(convertCLPByRate(105000, 'EUR', 1050), 'EUR', { decimals: 2 });
+  assert.ok(usdFormatted.includes('105.26'));
+  assert.ok(eurFormatted.includes('€') && eurFormatted.includes('100'));
+});
+
+test('calculateCustomQuotePricing soporta tarifa adulto + niño, ahorro familiar, divisa y tipo de cambio editable', () => {
+  const futureDate = new Date(Date.now() + 10 * 86400000).toISOString().split('T')[0];
+
+  const familyQuote = calculateCustomQuotePricing({
+    id: 'qt-fam-1',
+    code: 'WAM-FAM2026',
+    status: 'pending',
+    default_pax: 3,
+    discount_amount: 0,
+    tax_mode: 'iva_incluido',
+    currency: 'USD',
+    exchange_rate: 950,
+    valid_until: futureDate,
+    items: [
+      {
+        id: 'it-1',
+        tourId: 'exp-1',
+        title: 'Valle Nevado Familiar',
+        adultsCount: 2,
+        childrenCount: 1,
+        quantity: 3,
+        unitPrice: 65000,
+        childUnitPrice: 40000,
+        childMaxAge: 11,
+        defaultDate: futureDate,
+        defaultTimeSlot: 'AM'
+      }
+    ]
+  });
+
+  assert.equal(familyQuote.pax, 3);
+  assert.equal(familyQuote.subtotal, 170000);
+  assert.equal(familyQuote.amount, 170000);
+  assert.equal(familyQuote.childSavingsAmount, 25000);
+  assert.equal(familyQuote.currency, 'USD');
+  assert.equal(familyQuote.exchangeRate, 950);
+  assert.equal(familyQuote.convertedAmount, 178.95);
+
+  const fallbackMetaQuote = calculateCustomQuotePricing({
+    id: 'qt-meta-1',
+    code: 'WAM-EUR2026',
+    status: 'pending',
+    default_pax: 2,
+    discount_amount: 0,
+    tax_mode: 'iva_incluido',
+    valid_until: futureDate,
+    items: [
+      {
+        id: 'it-1',
+        title: 'Viña Premium',
+        adultsCount: 2,
+        childrenCount: 0,
+        quantity: 2,
+        unitPrice: 52500,
+        _quoteMeta: { currency: 'EUR', exchangeRate: 1050 }
+      }
+    ]
+  });
+
+  assert.equal(fallbackMetaQuote.currency, 'EUR');
+  assert.equal(fallbackMetaQuote.exchangeRate, 1050);
+  assert.equal(fallbackMetaQuote.amount, 105000);
+  assert.equal(fallbackMetaQuote.convertedAmount, 100);
+
+  // Restricción de edad infantil máxima: cualquier valor > 13 se acota a 13 años
+  const clampedAgeQuote = calculateCustomQuotePricing({
+    id: 'qt-age-13',
+    code: 'WAM-AGE13',
+    status: 'pending',
+    default_pax: 2,
+    discount_amount: 0,
+    tax_mode: 'iva_incluido',
+    valid_until: futureDate,
+    items: [
+      {
+        id: 'it-age',
+        title: 'Tour Familiar',
+        adultsCount: 1,
+        childrenCount: 1,
+        quantity: 2,
+        unitPrice: 60000,
+        childUnitPrice: 35000,
+        childMaxAge: 16
+      }
+    ]
+  });
+  assert.equal(clampedAgeQuote.validatedItems[0].childMaxAge, 13);
+});
+
+test('exchangeRates parsea fuentes chilenas (mindicador.cl Banco Central + cl.dolarapi.com) con prioridad y fallback seguro', () => {
+  const mindicadorSample = {
+    fecha: '2026-12-08T00:00:00.000Z',
+    dolar: { codigo: 'dolar', valor: 962.45, fecha: '2026-12-08T00:00:00.000Z' },
+    euro: { codigo: 'euro', valor: 1045.8, fecha: '2026-12-08T00:00:00.000Z' }
+  };
+  const dolarApiSample = [
+    { moneda: 'USD', venta: 965, ultimoCierre: 960, fechaActualizacion: '2026-12-08T12:00:00Z' },
+    { moneda: 'EUR', venta: 1050, ultimoCierre: 1040, fechaActualizacion: '2026-12-08T12:00:00Z' },
+    { moneda: 'BRL', venta: 178.4, ultimoCierre: 177, fechaActualizacion: '2026-12-08T12:00:00Z' }
+  ];
+
+  const mParsed = parseMindicadorPayload(mindicadorSample);
+  const dParsed = parseDolarApiChilePayload(dolarApiSample);
+  const merged = mergeChileanRates(mParsed, dParsed, '2026-12-08T14:00:00Z');
+
+  assert.equal(merged.ok, true);
+  assert.equal(merged.isLive, true);
+  assert.equal(merged.rates.USD.rate, 962.45);
+  assert.match(merged.rates.USD.source, /Banco Central de Chile/i);
+  assert.equal(merged.rates.EUR.rate, 1045.8);
+  assert.match(merged.rates.EUR.source, /Banco Central de Chile/i);
+  assert.equal(merged.rates.BRL.rate, 178.4);
+  assert.match(merged.rates.BRL.source, /DolarApi Chile/i);
+
+  // Si mindicador.cl falla, USD y EUR usan DolarApi Chile en vivo
+  const withoutMindicador = mergeChileanRates({}, dParsed, '2026-12-08T14:00:00Z');
+  assert.equal(withoutMindicador.isLive, true);
+  assert.equal(withoutMindicador.rates.USD.rate, 965);
+  assert.match(withoutMindicador.rates.USD.source, /DolarApi Chile/i);
+
+  // Si ambas fuentes fallan, responde referencia local estable sin romper el cotizador
+  const offlineFallback = mergeChileanRates({}, {}, '2026-12-08T14:00:00Z');
+  assert.equal(offlineFallback.isLive, false);
+  assert.equal(offlineFallback.rates.USD.rate, DEFAULT_CHILE_RATES.USD);
+  assert.equal(offlineFallback.rates.EUR.rate, DEFAULT_CHILE_RATES.EUR);
+  assert.equal(offlineFallback.rates.BRL.rate, DEFAULT_CHILE_RATES.BRL);
 });

@@ -14,6 +14,13 @@ import {
 } from '@/shared/stores/contentStore';
 import { uploadImageToStorageOrBase64, uploadMultipleImagesToStorage } from '@/shared/lib/supabaseStorage';
 import { formatLanguages } from '@/shared/lib/formatters';
+import {
+  DEFAULT_CLP_PER_UNIT,
+  CURRENCY_META,
+  convertCLPByRate,
+  formatMoney,
+  type SupportedCurrency
+} from '@/shared/lib/currency';
 import type { Experience, ExperienceAvailability } from '@/entities/experience/model/schemas';
 import {
   normalizeAvailability,
@@ -172,6 +179,8 @@ const expForm = ref({
   destinationId: 'Cordillera de Santiago',
   difficulty: 'moderate' as 'easy' | 'moderate' | 'hard' | 'expert',
   basePrice: 50000,
+  childPrice: null as number | null,
+  childMaxAge: 13 as number | null,
   durationValue: 8,
   durationUnit: 'hours' as 'hours' | 'days',
   minPax: 1,
@@ -652,6 +661,8 @@ const openAddModal = () => {
     destinationId: 'Cordillera de Santiago',
     difficulty: 'moderate',
     basePrice: 50000,
+    childPrice: null,
+    childMaxAge: 13,
     durationValue: 8,
     durationUnit: 'hours',
     minPax: 1,
@@ -694,6 +705,8 @@ const openEditModal = (exp: Experience) => {
     destinationId: exp.destinationId,
     difficulty: exp.difficulty,
     basePrice: exp.pricing.basePrice,
+    childPrice: exp.pricing?.childPrice ?? null,
+    childMaxAge: exp.pricing?.childMaxAge ? Math.min(13, exp.pricing.childMaxAge) : 13,
     durationValue: exp.duration?.value || 8,
     durationUnit: exp.duration?.unit || 'hours',
     minPax: exp.capacity?.min || 1,
@@ -807,6 +820,22 @@ const saveExperience = async () => {
       .map(s => s.trim())
       .filter(Boolean);
 
+    const rawChildPrice = expForm.value.childPrice;
+    const parsedChildPrice =
+      rawChildPrice !== null &&
+      rawChildPrice !== undefined &&
+      String(rawChildPrice) !== '' &&
+      Number.isFinite(Number(rawChildPrice)) &&
+      Number(rawChildPrice) >= 0
+        ? Math.round(Number(rawChildPrice))
+        : null;
+    const parsedChildMaxAge =
+      expForm.value.childMaxAge !== null &&
+      expForm.value.childMaxAge !== undefined &&
+      String(expForm.value.childMaxAge) !== ''
+        ? Math.max(1, Math.min(13, Math.floor(Number(expForm.value.childMaxAge) || 13)))
+        : 13;
+
     const parsedExp: Omit<Experience, 'id' | 'slug'> = {
       status: 'active',
       title: expForm.value.title,
@@ -817,7 +846,9 @@ const saveExperience = async () => {
       difficulty: expForm.value.difficulty,
       pricing: {
         currency: 'CLP',
-        basePrice: Number(expForm.value.basePrice)
+        basePrice: Number(expForm.value.basePrice),
+        childPrice: parsedChildPrice,
+        childMaxAge: parsedChildMaxAge
       },
       coverImage: {
         url: expForm.value.coverImageUrl || 'https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&w=600&q=80',
@@ -1916,10 +1947,16 @@ const saveLegalContent = () => {
 // ==============================================================================
 export interface QuoteItem {
   id: string;
+  tourId?: string;
   title: string;
   description: string;
   quantity: number;
+  adultsCount?: number;
+  childrenCount?: number;
   unitPrice: number;
+  childUnitPrice?: number | null;
+  childMaxAge?: number | null;
+  childAges?: (number | '')[];
   defaultDate?: string;
   defaultTimeSlot?: string;
 }
@@ -1936,6 +1973,8 @@ export interface SavedCustomQuote {
   defaultPax: number;
   discountAmount: number;
   taxMode: string;
+  currency?: SupportedCurrency;
+  exchangeRate?: number;
   notes?: string;
   validUntil: string;
   items: QuoteItem[];
@@ -1944,6 +1983,8 @@ export interface SavedCustomQuote {
 }
 
 const defaultQuoteActivityDate = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
+
+const quoteCurrencyOptions: SupportedCurrency[] = ['CLP', 'USD', 'BRL', 'EUR'];
 
 const quoteForm = ref({
   quoteNumber: `COT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -1958,20 +1999,204 @@ const quoteForm = ref({
   activityDate: defaultQuoteActivityDate,
   paxTotal: 1,
   taxMode: 'iva_incluido' as 'iva_incluido' | 'factura' | 'exento' | 'neto_mas_iva',
+  currency: 'CLP' as SupportedCurrency,
+  exchangeRate: 1,
   discountAmount: 0,
-  notes: 'Precios finales con IVA incluido (19%). Incluye acompañamiento de guías certificados, seguro de accidentes personales y transporte privado según programa. Válido por 15 días corridos.',
+  notes: 'Valores finales con IVA incluido (19%). Incluye transporte privado según programa y acompañamiento de guía certificado.',
   items: [
     {
       id: 'it-1',
       title: 'Andes Panorámico',
       description: 'Excursión guiada hacia la Cordillera de los Andes con miradores estratégicos y recogida coordinada.',
       quantity: 1,
+      adultsCount: 1,
+      childrenCount: 0,
       unitPrice: 35000,
+      childUnitPrice: null,
+      childMaxAge: 13,
+      childAges: [],
       defaultDate: defaultQuoteActivityDate,
       defaultTimeSlot: 'AM'
     }
   ] as QuoteItem[]
 });
+
+export interface LiveRateEntry {
+  rate: number;
+  source: string;
+  updatedAt: string;
+  isLive: boolean;
+}
+
+const isLoadingRates = ref(false);
+const hasFetchedRates = ref(false);
+const ratesError = ref('');
+const ratesFetchedAt = ref('');
+
+const liveRates = ref<Record<SupportedCurrency, LiveRateEntry>>({
+  CLP: { rate: 1, source: 'Base CLP', updatedAt: '', isLive: true },
+  USD: { rate: DEFAULT_CLP_PER_UNIT.USD, source: 'Referencia local', updatedAt: '', isLive: false },
+  BRL: { rate: DEFAULT_CLP_PER_UNIT.BRL, source: 'Referencia local', updatedAt: '', isLive: false },
+  EUR: { rate: DEFAULT_CLP_PER_UNIT.EUR, source: 'Referencia local', updatedAt: '', isLive: false }
+});
+
+const activeCurrencyRateMeta = computed(() => liveRates.value[quoteForm.value.currency] || liveRates.value.CLP);
+
+const fetchLiveExchangeRates = async (forceRefresh = false) => {
+  isLoadingRates.value = true;
+  ratesError.value = '';
+  try {
+    const res = await fetch(`/api/exchange-rates${forceRefresh ? '?refresh=1' : ''}`);
+    const data = await res.json();
+    if (res.ok && data?.rates) {
+      for (const cur of quoteCurrencyOptions) {
+        if (data.rates[cur]) {
+          liveRates.value[cur] = data.rates[cur];
+        }
+      }
+      hasFetchedRates.value = true;
+      ratesFetchedAt.value = data.fetchedAt || '';
+      quoteForm.value.exchangeRate =
+        quoteForm.value.currency === 'CLP'
+          ? 1
+          : Number(liveRates.value[quoteForm.value.currency]?.rate) || DEFAULT_CLP_PER_UNIT[quoteForm.value.currency];
+      if (forceRefresh) {
+        triggerToast(
+          data.isLive
+            ? 'Tipo de cambio chileno actualizado en tiempo real.'
+            : 'Sin conexión en vivo; se mantiene tarifa de referencia.'
+        );
+      }
+    } else {
+      ratesError.value = data?.error || 'No se pudo obtener el tipo de cambio del día.';
+    }
+  } catch {
+    ratesError.value = 'No se pudo consultar la fuente chilena de divisas.';
+  } finally {
+    isLoadingRates.value = false;
+  }
+};
+
+const handleQuoteCurrencyChange = () => {
+  const cur = quoteForm.value.currency;
+  if (cur === 'CLP') {
+    quoteForm.value.exchangeRate = 1;
+    return;
+  }
+  quoteForm.value.exchangeRate = liveRates.value[cur]?.rate || DEFAULT_CLP_PER_UNIT[cur] || 1;
+  if (!hasFetchedRates.value) {
+    fetchLiveExchangeRates(false);
+  }
+};
+
+const getItemAdults = (item: QuoteItem): number => {
+  if (item.adultsCount !== undefined) {
+    return Math.max(0, Math.floor(Number(item.adultsCount) || 0));
+  }
+  return Math.max(1, Math.floor(Number(item.quantity) || 1));
+};
+
+const getItemChildren = (item: QuoteItem): number => {
+  return Math.max(0, Math.floor(Number(item.childrenCount) || 0));
+};
+
+const getItemTotalPax = (item: QuoteItem): number => {
+  return Math.max(1, getItemAdults(item) + getItemChildren(item));
+};
+
+const getItemEffectiveChildPrice = (item: QuoteItem): number => {
+  if (
+    item.childUnitPrice !== null &&
+    item.childUnitPrice !== undefined &&
+    String(item.childUnitPrice) !== '' &&
+    Number.isFinite(Number(item.childUnitPrice)) &&
+    Number(item.childUnitPrice) >= 0
+  ) {
+    return Math.round(Number(item.childUnitPrice));
+  }
+  return Math.round(Number(item.unitPrice) || 0);
+};
+
+const getItemLineTotalCLP = (item: QuoteItem): number => {
+  const adults = getItemAdults(item);
+  const children = getItemChildren(item);
+  const adultTotal = adults * (Number(item.unitPrice) || 0);
+  const childTotal = children * getItemEffectiveChildPrice(item);
+  return adultTotal + childTotal;
+};
+
+const getItemChildSavingsCLP = (item: QuoteItem): number => {
+  const children = getItemChildren(item);
+  if (children <= 0) return 0;
+  const adultPrice = Number(item.unitPrice) || 0;
+  const childPrice = getItemEffectiveChildPrice(item);
+  return adultPrice > childPrice ? children * (adultPrice - childPrice) : 0;
+};
+
+const syncItemPax = (item: QuoteItem) => {
+  const adults = getItemAdults(item);
+  const children = getItemChildren(item);
+  item.adultsCount = adults;
+  item.childrenCount = children;
+  item.quantity = Math.max(1, adults + children);
+  if (!Array.isArray(item.childAges)) {
+    item.childAges = [];
+  }
+  while (item.childAges.length < children) {
+    item.childAges.push('');
+  }
+  if (item.childAges.length > children) {
+    item.childAges.splice(children);
+  }
+};
+
+const getItemInvalidChildAges = (item: QuoteItem): { index: number; age: number; maxAge: number }[] => {
+  const maxAge = Math.max(1, Math.min(13, Math.floor(Number(item.childMaxAge) || 13)));
+  if (!Array.isArray(item.childAges)) return [];
+  return item.childAges
+    .map((raw, index) => ({ index, age: raw === '' ? 0 : Number(raw) }))
+    .filter((entry) => Number.isFinite(entry.age) && entry.age > 0 && entry.age > maxAge)
+    .map((entry) => ({ ...entry, maxAge }));
+};
+
+const promoteChildToAdult = (item: QuoteItem, childIndex: number) => {
+  const children = getItemChildren(item);
+  if (children <= 0) return;
+  item.childrenCount = children - 1;
+  item.adultsCount = getItemAdults(item) + 1;
+  if (Array.isArray(item.childAges)) {
+    item.childAges.splice(childIndex, 1);
+  }
+  syncItemPax(item);
+  triggerToast('Pasajero ajustado a tarifa adulto por superar la edad infantil máxima.');
+};
+
+const hasInvalidChildAgesInQuote = computed(() =>
+  quoteForm.value.items.some((item) => getItemInvalidChildAges(item).length > 0)
+);
+
+const effectiveExchangeRate = computed(() => {
+  if (quoteForm.value.currency === 'CLP') return 1;
+  const rate = Number(quoteForm.value.exchangeRate);
+  return Number.isFinite(rate) && rate > 0 ? rate : DEFAULT_CLP_PER_UNIT[quoteForm.value.currency] || 1;
+});
+
+const formatQuoteMoney = (amountCLP: number): string => {
+  const cur = quoteForm.value.currency;
+  const rate = effectiveExchangeRate.value;
+  const converted = convertCLPByRate(amountCLP, cur, rate);
+  return formatMoney(converted, cur, { decimals: cur === 'CLP' ? 0 : 2 });
+};
+
+const formatTourCatalogPricingOption = (tour: Experience): string => {
+  const adult = formatPrice(tour.pricing.basePrice);
+  const child = tour.pricing.childPrice;
+  if (child !== null && child !== undefined && child >= 0) {
+    const maxAge = Math.min(13, tour.pricing.childMaxAge || 13);
+    return `${tour.title} (${adult} Adulto · ${formatPrice(child)} Niño ≤${maxAge}a)`;
+  }
+  return `${tour.title} (${adult} p/p)`;
+};
 
 const selectedTourToQuote = ref('');
 const selectedPackageToQuote = ref('');
@@ -1980,12 +2205,20 @@ const addTourToQuote = () => {
   if (!selectedTourToQuote.value) return;
   const tour = contentStore.experiences.find(e => e.id === selectedTourToQuote.value);
   if (tour) {
+    const hasChild = tour.pricing.childPrice !== null && tour.pricing.childPrice !== undefined && tour.pricing.childPrice >= 0;
+    const defaultAdults = quoteForm.value.paxTotal || 1;
     quoteForm.value.items.push({
       id: `it-${Date.now()}`,
+      tourId: tour.id,
       title: tour.title,
       description: tour.summary || `Experiencia guiada en ${tour.destinationId}.`,
-      quantity: quoteForm.value.paxTotal || 1,
+      quantity: defaultAdults,
+      adultsCount: defaultAdults,
+      childrenCount: 0,
       unitPrice: tour.pricing.basePrice,
+      childUnitPrice: hasChild ? Number(tour.pricing.childPrice) : null,
+      childMaxAge: tour.pricing.childMaxAge ? Math.min(13, tour.pricing.childMaxAge) : 13,
+      childAges: [],
       defaultDate: quoteForm.value.activityDate,
       defaultTimeSlot: quoteForm.value.items.length % 2 === 1 ? 'PM' : 'AM'
     });
@@ -2003,7 +2236,12 @@ const addPackageToQuote = () => {
       title: `Paquete: ${pkg.title}`,
       description: pkg.description || 'Paquete combinado de experiencias con tarifa promocional.',
       quantity: 1,
+      adultsCount: 1,
+      childrenCount: 0,
       unitPrice: pkg.bundlePrice,
+      childUnitPrice: null,
+      childMaxAge: 13,
+      childAges: [],
       defaultDate: quoteForm.value.activityDate,
       defaultTimeSlot: 'Full Day'
     });
@@ -2013,12 +2251,18 @@ const addPackageToQuote = () => {
 };
 
 const addCustomItemToQuote = () => {
+  const defaultAdults = quoteForm.value.paxTotal || 1;
   quoteForm.value.items.push({
     id: `it-${Date.now()}`,
     title: 'Tour Personalizado / Experiencia Especial',
     description: 'Programa a medida con guiado certificado y logística coordinada.',
-    quantity: quoteForm.value.paxTotal || 1,
+    quantity: defaultAdults,
+    adultsCount: defaultAdults,
+    childrenCount: 0,
     unitPrice: 65000,
+    childUnitPrice: null,
+    childMaxAge: 13,
+    childAges: [],
     defaultDate: quoteForm.value.activityDate,
     defaultTimeSlot: quoteForm.value.items.length % 2 === 1 ? 'PM' : 'AM'
   });
@@ -2032,9 +2276,13 @@ const removeQuoteItem = (index: number) => {
   }
 };
 
-// Subtotal de los ítems con precios publicados
+// Subtotal de los ítems con tarifas adulto + niño en CLP base
 const quoteSubtotal = computed(() => {
-  return quoteForm.value.items.reduce((sum, item) => sum + (Number(item.quantity) * Number(item.unitPrice)), 0);
+  return quoteForm.value.items.reduce((sum, item) => sum + getItemLineTotalCLP(item), 0);
+});
+
+const quoteTotalChildSavings = computed(() => {
+  return quoteForm.value.items.reduce((sum, item) => sum + getItemChildSavingsCLP(item), 0);
 });
 
 const quoteDiscount = computed(() => {
@@ -2091,12 +2339,13 @@ const downloadQuotePdf = async (): Promise<File | null> => {
     const opt = {
       margin: [6, 8, 6, 8] as [number, number, number, number],
       filename: `Cotizacion-${quoteForm.value.quoteNumber}.pdf`,
-      image: { type: 'jpeg' as const, quality: 0.98 },
+      image: { type: 'png' as const, quality: 1 },
       html2canvas: {
-        scale: 2,
+        scale: 3,
         useCORS: true,
         logging: false,
         letterRendering: true,
+        backgroundColor: '#FFFFFF',
         scrollY: 0
       },
       jsPDF: { unit: 'mm' as const, format: 'letter' as const, orientation: 'portrait' as const }
@@ -2118,13 +2367,37 @@ const downloadQuotePdf = async (): Promise<File | null> => {
   }
 };
 
+const formatQuoteItemWhatsappLine = (it: QuoteItem, idx: number): string => {
+  const adults = getItemAdults(it);
+  const children = getItemChildren(it);
+  const childPrice = getItemEffectiveChildPrice(it);
+  const lineTotal = getItemLineTotalCLP(it);
+  const parts: string[] = [];
+  if (adults > 0) parts.push(`${adults} Adulto${adults > 1 ? 's' : ''} x ${formatQuoteMoney(it.unitPrice)}`);
+  if (children > 0) {
+    const ageTag = it.childMaxAge ? ` ≤${it.childMaxAge}a` : '';
+    parts.push(`${children} Niño${children > 1 ? 's' : ''}${ageTag} x ${formatQuoteMoney(childPrice)}`);
+  }
+  const breakdown = parts.length > 0 ? parts.join(' + ') : `${getItemTotalPax(it)} pax x ${formatQuoteMoney(it.unitPrice)}`;
+  return `${idx + 1}. *${it.title}*\n   • ${breakdown} = *${formatQuoteMoney(lineTotal)}*`;
+};
+
 const sendQuoteWhatsApp = async () => {
+  if (hasInvalidChildAgesInQuote.value) {
+    triggerToast('Revisa las edades infantiles: hay niños que superan la edad máxima de su tour.');
+    return;
+  }
   // Descarga y genera el PDF de 1 página
   const pdfFile = await downloadQuotePdf();
 
-  const itemsText = quoteForm.value.items.map((it, idx) => 
-    `${idx + 1}. *${it.title}*\n   • ${it.quantity} pax x ${formatPrice(it.unitPrice)} = *${formatPrice(it.quantity * it.unitPrice)}*`
-  ).join('\n');
+  const itemsText = quoteForm.value.items.map((it, idx) => formatQuoteItemWhatsappLine(it, idx)).join('\n');
+  const cur = quoteForm.value.currency;
+  const fxNote = cur !== 'CLP'
+    ? `\n💱 *Tipo de cambio aplicado:* 1 ${cur} = ${formatPrice(effectiveExchangeRate.value)} CLP\n💵 *Equivalente Webpay CLP:* ${formatPrice(quoteTotal.value)} CLP`
+    : '';
+  const savingsNote = quoteTotalChildSavings.value > 0
+    ? `🎁 Ahorro Tarifa Infantil: -${formatQuoteMoney(quoteTotalChildSavings.value)}\n`
+    : '';
 
   const text = encodeURIComponent(
     `🏔️ *COTIZACIÓN OFICIAL WAMANI EXPERIENCE* 🏔️\n` +
@@ -2132,11 +2405,13 @@ const sendQuoteWhatsApp = async () => {
     `*Cliente:* ${quoteForm.value.clientName || 'Estimado(a) Viajero(a)'}\n` +
     `*Fecha Propuesta:* ${quoteForm.value.activityDate || 'A coordinar'}\n` +
     `*Pasajeros:* ${quoteForm.value.paxTotal} personas\n` +
-    `*Destino:* ${quoteForm.value.destination}\n\n` +
+    `*Destino:* ${quoteForm.value.destination}\n` +
+    `*Moneda:* ${CURRENCY_META[cur].label}\n\n` +
     `📋 *DETALLE DE SERVICIOS:*\n${itemsText}\n\n` +
-    (quoteDiscount.value > 0 ? `🔹 Descuento Especial: -${formatPrice(quoteDiscount.value)}\n` : '') +
-    `💰 *TOTAL FINAL (IVA 19% INCLUIDO):* *${formatPrice(quoteTotal.value)} CLP*\n` +
-    `   _(Neto: ${formatPrice(quoteNeto.value)} + IVA 19%: ${formatPrice(quoteIva.value)})_\n\n` +
+    savingsNote +
+    (quoteDiscount.value > 0 ? `🔹 Descuento Especial: -${formatQuoteMoney(quoteDiscount.value)}\n` : '') +
+    `💰 *TOTAL FINAL:* *${formatQuoteMoney(quoteTotal.value)} ${cur}*` +
+    (cur === 'CLP' ? ` _(Neto: ${formatQuoteMoney(quoteNeto.value)} + IVA 19%: ${formatQuoteMoney(quoteIva.value)})_` : fxNote) + `\n\n` +
     `📎 *Te adjuntamos el archivo PDF formal de 1 página con membrete oficial, itinerarios y datos bancarios.*\n\n` +
     `📌 *Condiciones:* ${quoteForm.value.notes}\n` +
     `📅 *Validez:* Oferta vigente hasta ${quoteForm.value.validUntil}\n\n` +
@@ -2169,10 +2444,25 @@ const sendQuoteWhatsApp = async () => {
 };
 
 const sendQuoteEmail = () => {
+  if (hasInvalidChildAgesInQuote.value) {
+    triggerToast('Revisa las edades infantiles: hay niños que superan la edad máxima de su tour.');
+    return;
+  }
+  const cur = quoteForm.value.currency;
   const subject = encodeURIComponent(`Cotización Oficial Wamani Experience - ${quoteForm.value.quoteNumber}`);
-  const itemsText = quoteForm.value.items.map((it, idx) => 
-    `${idx + 1}. ${it.title} (${it.quantity} pax x ${formatPrice(it.unitPrice)}) = ${formatPrice(it.quantity * it.unitPrice)}`
-  ).join('\n');
+  const itemsText = quoteForm.value.items.map((it, idx) => {
+    const adults = getItemAdults(it);
+    const children = getItemChildren(it);
+    const childPrice = getItemEffectiveChildPrice(it);
+    const parts: string[] = [];
+    if (adults > 0) parts.push(`${adults} Adulto(s) x ${formatQuoteMoney(it.unitPrice)}`);
+    if (children > 0) parts.push(`${children} Niño(s)${it.childMaxAge ? ` ≤${it.childMaxAge}a` : ''} x ${formatQuoteMoney(childPrice)}`);
+    return `${idx + 1}. ${it.title} (${parts.join(' + ')}) = ${formatQuoteMoney(getItemLineTotalCLP(it))}`;
+  }).join('\n');
+
+  const fxLine = cur !== 'CLP'
+    ? `Tipo de Cambio Aplicado: 1 ${cur} = ${formatPrice(effectiveExchangeRate.value)} CLP (Equivalente CLP: ${formatPrice(quoteTotal.value)} CLP)\n`
+    : `Neto: ${formatQuoteMoney(quoteNeto.value)} | IVA (19%): ${formatQuoteMoney(quoteIva.value)}\n`;
 
   const body = encodeURIComponent(
     `Estimado(a) ${quoteForm.value.clientName || 'Cliente'},\n\n` +
@@ -2181,12 +2471,14 @@ const sendQuoteEmail = () => {
     `Fecha de Emisión: ${quoteForm.value.date}\n` +
     `Fecha Estimada de Actividad: ${quoteForm.value.activityDate}\n` +
     `Total Pasajeros: ${quoteForm.value.paxTotal}\n` +
-    `Destino: ${quoteForm.value.destination}\n\n` +
+    `Destino: ${quoteForm.value.destination}\n` +
+    `Moneda de Cotización: ${CURRENCY_META[cur].label}\n\n` +
     `DETALLE DE SERVICIOS:\n` +
     `${itemsText}\n\n` +
-    (quoteDiscount.value > 0 ? `Descuento Aplicado: -${formatPrice(quoteDiscount.value)}\n` : '') +
-    `TOTAL FINAL A PAGAR: ${formatPrice(quoteTotal.value)} CLP (IVA 19% Incluido)\n` +
-    `Neto: ${formatPrice(quoteNeto.value)} CLP | IVA (19%): ${formatPrice(quoteIva.value)} CLP\n\n` +
+    (quoteTotalChildSavings.value > 0 ? `Ahorro Tarifa Infantil: -${formatQuoteMoney(quoteTotalChildSavings.value)}\n` : '') +
+    (quoteDiscount.value > 0 ? `Descuento Aplicado: -${formatQuoteMoney(quoteDiscount.value)}\n` : '') +
+    `TOTAL FINAL A PAGAR: ${formatQuoteMoney(quoteTotal.value)} ${cur}\n` +
+    `${fxLine}\n` +
     `CONDICIONES Y NOTAS:\n${quoteForm.value.notes}\n\n` +
     (generatedQuoteLink.value ? `LINK DIRECTO PARA RESERVAR Y PAGAR CON WEBPAY PLUS:\n${generatedQuoteLink.value}\n\n` : '') +
     `Correo de Notificación: ${contentStore.content.contact.email}\n\n` +
@@ -2239,13 +2531,22 @@ const fetchSavedQuotes = async () => {
 };
 
 watch(activeTab, (tab) => {
-  if (tab === 'quote-generator' && isAuthenticated.value) {
-    fetchSavedQuotes();
+  if (tab === 'quote-generator') {
+    if (isAuthenticated.value) {
+      fetchSavedQuotes();
+    }
+    if (!hasFetchedRates.value) {
+      fetchLiveExchangeRates(false);
+    }
   }
 });
 
 const publishInteractiveQuoteLink = async () => {
   quoteLinkError.value = '';
+  if (hasInvalidChildAgesInQuote.value) {
+    quoteLinkError.value = 'Hay niños con edad superior al máximo permitido en su tour. Ajusta la edad o pásalos a tarifa adulto antes de generar el link.';
+    return;
+  }
   isPublishingQuote.value = true;
   try {
     const headers = await getAdminAuthHeaders();
@@ -2261,18 +2562,34 @@ const publishInteractiveQuoteLink = async () => {
         defaultPax: Math.max(1, Number(quoteForm.value.paxTotal) || 1),
         discountAmount: Math.max(0, Number(quoteForm.value.discountAmount) || 0),
         taxMode: quoteForm.value.taxMode,
+        currency: quoteForm.value.currency,
+        exchangeRate: effectiveExchangeRate.value,
         notes: quoteForm.value.notes,
         validUntil: quoteForm.value.validUntil,
         replacesQuoteId: editingQuoteSource.value?.status === 'pending' ? editingQuoteSource.value.id : undefined,
-        items: quoteForm.value.items.map((it) => ({
-          id: it.id,
-          title: it.title,
-          description: it.description,
-          quantity: Math.max(1, Number(it.quantity) || Number(quoteForm.value.paxTotal) || 1),
-          unitPrice: Math.round(Number(it.unitPrice) || 0),
-          defaultDate: it.defaultDate || quoteForm.value.activityDate,
-          defaultTimeSlot: it.defaultTimeSlot || 'AM'
-        }))
+        items: quoteForm.value.items.map((it) => {
+          const adultsCount = getItemAdults(it);
+          const childrenCount = getItemChildren(it);
+          const hasChildPrice =
+            it.childUnitPrice !== null &&
+            it.childUnitPrice !== undefined &&
+            String(it.childUnitPrice) !== '' &&
+            Number(it.childUnitPrice) >= 0;
+          return {
+            id: it.id,
+            tourId: it.tourId,
+            title: it.title,
+            description: it.description,
+            quantity: Math.max(1, adultsCount + childrenCount),
+            adultsCount,
+            childrenCount,
+            unitPrice: Math.round(Number(it.unitPrice) || 0),
+            childUnitPrice: hasChildPrice ? Math.round(Number(it.childUnitPrice)) : null,
+            childMaxAge: it.childMaxAge ? Math.max(1, Math.min(13, Math.floor(Number(it.childMaxAge)))) : null,
+            defaultDate: it.defaultDate || quoteForm.value.activityDate,
+            defaultTimeSlot: it.defaultTimeSlot || 'AM'
+          };
+        })
       })
     });
     const data = await res.json();
@@ -2318,6 +2635,11 @@ const editSavedQuote = (sq: SavedCustomQuote) => {
   editingQuoteSource.value = { id: sq.id, code: sq.code, status: sq.status };
 
   const fallbackDate = sq.items?.[0]?.defaultDate || defaultQuoteActivityDate;
+  const savedCurrency = (['CLP', 'USD', 'BRL', 'EUR'].includes(String(sq.currency || '')) ? sq.currency : 'CLP') as SupportedCurrency;
+  const savedRate = savedCurrency === 'CLP'
+    ? 1
+    : (Number(sq.exchangeRate) > 0 ? Number(sq.exchangeRate) : DEFAULT_CLP_PER_UNIT[savedCurrency]);
+
   quoteForm.value = {
     ...quoteForm.value,
     clientName: sq.clientName || '',
@@ -2328,18 +2650,33 @@ const editSavedQuote = (sq: SavedCustomQuote) => {
     activityDate: fallbackDate,
     paxTotal: Math.max(1, Number(sq.defaultPax) || 1),
     taxMode: (['iva_incluido', 'factura', 'exento', 'neto_mas_iva'].includes(sq.taxMode) ? sq.taxMode : 'iva_incluido') as 'iva_incluido' | 'factura' | 'exento' | 'neto_mas_iva',
+    currency: savedCurrency,
+    exchangeRate: savedRate,
     discountAmount: Math.max(0, Number(sq.discountAmount) || 0),
     notes: sq.notes ?? quoteForm.value.notes,
     validUntil: sq.validUntil || new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0],
-    items: (Array.isArray(sq.items) ? sq.items : []).map((it, idx) => ({
-      id: it.id || `it-${Date.now()}-${idx}`,
-      title: it.title || '',
-      description: it.description || '',
-      quantity: Math.max(1, Number(it.quantity) || Number(sq.defaultPax) || 1),
-      unitPrice: Math.round(Number(it.unitPrice) || 0),
-      defaultDate: it.defaultDate || fallbackDate,
-      defaultTimeSlot: it.defaultTimeSlot || 'AM'
-    }))
+    items: (Array.isArray(sq.items) ? sq.items : []).map((it, idx) => {
+      const hasSplit = it.adultsCount !== undefined || it.childrenCount !== undefined;
+      const adultsCount = hasSplit
+        ? Math.max(0, Number(it.adultsCount) || 0)
+        : Math.max(1, Number(it.quantity) || Number(sq.defaultPax) || 1);
+      const childrenCount = hasSplit ? Math.max(0, Number(it.childrenCount) || 0) : 0;
+      return {
+        id: it.id || `it-${Date.now()}-${idx}`,
+        tourId: it.tourId,
+        title: it.title || '',
+        description: it.description || '',
+        quantity: Math.max(1, adultsCount + childrenCount),
+        adultsCount,
+        childrenCount,
+        unitPrice: Math.round(Number(it.unitPrice) || 0),
+        childUnitPrice: it.childUnitPrice !== undefined && it.childUnitPrice !== null ? Math.round(Number(it.childUnitPrice)) : null,
+        childMaxAge: it.childMaxAge ? Math.min(13, it.childMaxAge) : 13,
+        childAges: Array.from({ length: childrenCount }, () => ''),
+        defaultDate: it.defaultDate || fallbackDate,
+        defaultTimeSlot: it.defaultTimeSlot || 'AM'
+      };
+    })
   };
 
   setTimeout(() => {
@@ -2517,13 +2854,13 @@ const saveEditGalleryForm = () => {
 </script>
 
 <template>
-  <div class="admin-container min-vh-100 py-5 font-sans">
+  <div class="admin-container admin-workspace-shell min-vh-100 py-5 font-sans">
     <!-- 1. LOGIN SUPABASE AUTH OVERLAY -->
     <div v-if="!isAuthenticated" class="login-overlay d-flex align-items-center justify-content-center px-3">
-      <div class="card p-5 border-0 login-card text-center text-white" style="max-width: 440px; border-radius: 28px; background: #147E79; border: 1px solid rgba(231, 220, 195, 0.4); box-shadow: 0 25px 60px rgba(0, 0, 0, 0.5);">
-        <img src="/Logo Wamani.png" alt="Wamani Logo" height="85" width="85" class="mb-4 mx-auto d-block" />
-        <h2 class="h3 fw-bold font-serif mb-2 text-white">Panel de Control Wamani</h2>
-        <p class="small text-white opacity-85 mb-4">Inicia sesión con tu cuenta administrativa verificada (Supabase Auth).</p>
+      <div class="card p-5 border-0 login-card text-center text-white" style="max-width: 440px; border-radius: 24px; background: linear-gradient(160deg, #0D4B47 0%, #083432 100%); border: 1px solid rgba(227, 240, 238, 0.18); box-shadow: 0 28px 64px -16px rgba(0, 0, 0, 0.55);">
+        <img src="/Logo Wamani.png" alt="Wamani Logo" height="76" width="76" class="mb-4 mx-auto d-block" />
+        <h2 class="h3 fw-semibold font-serif mb-2 text-white">Panel de control Wamani</h2>
+        <p class="small mb-4" style="color: rgba(227, 240, 238, 0.82);">Inicia sesión con tu cuenta administrativa verificada.</p>
         
         <div v-if="isCheckingSession" class="py-4">
           <div class="spinner-border text-accent" role="status"></div>
@@ -2570,20 +2907,20 @@ const saveEditGalleryForm = () => {
 
     <!-- 2. MAIN ADMIN CONSOLE PANEL -->
     <div v-else class="container py-3">
-      <!-- HEADER CONSOLE -->
+      <!-- HEADER CONSOLE (directo en H1, sin badge decorativo) -->
       <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center mb-4 gap-3 admin-header-card p-4 rounded-4">
-        <div>
-          <span class="badge bg-accent text-dark-mountain px-3 py-2 mb-2 tracking-wide fw-bold">
-            <i class="bi bi-shield-lock-fill me-1"></i> ADMINISTRACIÓN GENERAL WAMANI
-          </span>
-          <h1 class="h2 fw-bold text-white font-serif mb-1">Gestor Total del Sitio Web</h1>
-          <p class="text-white opacity-85 mb-0 small">Administra tours, textos del inicio, página nosotros, integrantes, contacto y reservas CRM en tiempo real.</p>
+        <div class="d-flex align-items-center gap-3">
+          <img src="/Logo Wamani.png" alt="Wamani Experience" width="52" height="52" class="object-fit-contain flex-shrink-0" />
+          <div>
+            <h1 class="h2 fw-semibold text-white font-serif mb-1">Gestor de Wamani Experience</h1>
+            <p class="mb-0 small" style="color: rgba(227, 240, 238, 0.82);">Administra reservas CRM, cotizador oficial, tours, contenido editorial y medios de pago en tiempo real.</p>
+          </div>
         </div>
         <div class="d-flex flex-wrap gap-2 align-items-center">
           <a href="/" target="_blank" class="btn btn-outline-accent px-3 py-2 fw-semibold d-flex align-items-center" title="Abrir sitio web en vivo">
-            <i class="bi bi-box-arrow-up-right me-2"></i>Ver Sitio Web
+            <i class="bi bi-box-arrow-up-right me-2"></i>Ver sitio web
           </a>
-          <button class="btn btn-outline-light px-3 py-2 d-flex align-items-center" @click="handleLogout" title="Cerrar Sesión">
+          <button class="btn btn-outline-light px-3 py-2 d-flex align-items-center" @click="handleLogout" title="Cerrar sesión">
             <i class="bi bi-box-arrow-right me-1"></i> Salir
           </button>
         </div>
@@ -2638,62 +2975,62 @@ const saveEditGalleryForm = () => {
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2"
                   :class="{ active: activeTab === 'crm' }"
                   @click="activeTab = 'crm'"
                 >
                   <i class="bi bi-graph-up-arrow"></i>CRM Reservas
-                  <span v-if="pendingBookingsCount > 0" class="badge bg-warning text-dark rounded-pill">{{ pendingBookingsCount }}</span>
+                  <span v-if="pendingBookingsCount > 0" class="badge bg-warning text-dark rounded-pill tabular-nums">{{ pendingBookingsCount }}</span>
                 </button>
               </li>
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2"
                   :class="{ active: activeTab === 'quote-generator' }"
                   @click="activeTab = 'quote-generator'"
                 >
-                  <i class="bi bi-file-earmark-spreadsheet-fill"></i>Cotizador Oficial
+                  <i class="bi bi-file-earmark-spreadsheet-fill"></i>Cotizador oficial
                 </button>
               </li>
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2 tabular-nums"
                   :class="{ active: activeTab === 'services' }"
                   @click="activeTab = 'services'"
                 >
-                  <i class="bi bi-compass-fill"></i>Catálogo Tours ({{ contentStore.experiences.length }})
+                  <i class="bi bi-compass-fill"></i>Catálogo tours ({{ contentStore.experiences.length }})
                 </button>
               </li>
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2 tabular-nums"
                   :class="{ active: activeTab === 'packages' }"
                   @click="activeTab = 'packages'"
                 >
-                  <i class="bi bi-box-seam"></i>Paquetes de Tours ({{ contentStore.tourPackages.length }})
+                  <i class="bi bi-box-seam"></i>Paquetes ({{ contentStore.tourPackages.length }})
                 </button>
               </li>
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2"
                   :class="{ active: activeTab === 'promotions' }"
                   @click="activeTab = 'promotions'"
                 >
-                  <i class="bi bi-ticket-perforated"></i>Códigos Descuento
+                  <i class="bi bi-ticket-perforated"></i>Códigos descuento
                 </button>
               </li>
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2"
                   :class="{ active: activeTab === 'gateway' }"
                   @click="activeTab = 'gateway'"
                 >
-                  <i class="bi bi-credit-card-2-front-fill"></i>Pasarela & Ajustes
+                  <i class="bi bi-credit-card-2-front-fill"></i>Pasarela y ajustes
                 </button>
               </li>
             </ul>
@@ -2702,57 +3039,57 @@ const saveEditGalleryForm = () => {
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2"
                   :class="{ active: activeTab === 'content-home' }"
                   @click="activeTab = 'content-home'"
                 >
-                  <i class="bi bi-house-door-fill"></i>Inicio & Portada
+                  <i class="bi bi-house-door-fill"></i>Inicio y portada
                 </button>
               </li>
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2"
                   :class="{ active: activeTab === 'cards-home' }"
                   @click="activeTab = 'cards-home'"
                 >
-                  <i class="bi bi-grid-3x3-gap-fill"></i>Tarjetas Servicio
+                  <i class="bi bi-grid-3x3-gap-fill"></i>Tarjetas servicio
                 </button>
               </li>
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2 tabular-nums"
                   :class="{ active: activeTab === 'destinations-mgmt' }"
                   @click="activeTab = 'destinations-mgmt'"
                 >
-                  <i class="bi bi-geo-alt-fill"></i>Destinos Web ({{ contentStore.content.destinations.length }})
+                  <i class="bi bi-geo-alt-fill"></i>Destinos web ({{ contentStore.content.destinations.length }})
                 </button>
               </li>
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2"
                   :class="{ active: activeTab === 'listing-page' }"
                   @click="activeTab = 'listing-page'"
                 >
-                  <i class="bi bi-window-desktop"></i>Catálogo & Banners
+                  <i class="bi bi-window-desktop"></i>Catálogo y banners
                 </button>
               </li>
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2"
                   :class="{ active: activeTab === 'transport-mgmt' }"
                   @click="activeTab = 'transport-mgmt'"
                 >
-                  <i class="bi bi-car-front-fill"></i>Transporte & Cotizador
+                  <i class="bi bi-car-front-fill"></i>Transporte y cotizador
                 </button>
               </li>
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2 tabular-nums"
                   :class="{ active: activeTab === 'gallery-mgmt' }"
                   @click="activeTab = 'gallery-mgmt'"
                 >
@@ -2762,41 +3099,41 @@ const saveEditGalleryForm = () => {
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2"
                   :class="{ active: activeTab === 'content-about' }"
                   @click="activeTab = 'content-about'"
                 >
-                  <i class="bi bi-building"></i>Nosotros & Calidad
+                  <i class="bi bi-building"></i>Nosotros y calidad
                 </button>
               </li>
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2"
                   :class="{ active: activeTab === 'advisors' }"
                   @click="activeTab = 'advisors'"
                 >
-                  <i class="bi bi-people-fill"></i>Equipo & Asesores
+                  <i class="bi bi-people-fill"></i>Equipo y asesores
                 </button>
               </li>
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2"
                   :class="{ active: activeTab === 'contact' }"
                   @click="activeTab = 'contact'"
                 >
-                  <i class="bi bi-telephone-fill"></i>Contacto, Redes & Footer
+                  <i class="bi bi-telephone-fill"></i>Contacto y footer
                 </button>
               </li>
               <li class="nav-item">
                 <button
                   type="button"
-                  class="nav-link py-2 px-3 fw-bold rounded-3 transition-all d-inline-flex align-items-center gap-2"
+                  class="nav-link py-2 px-3 fw-semibold rounded-3 d-inline-flex align-items-center gap-2"
                   :class="{ active: activeTab === 'legal' }"
                   @click="activeTab = 'legal'"
                 >
-                  <i class="bi bi-shield-check"></i>Legal & SERNATUR
+                  <i class="bi bi-shield-check"></i>Legal y SERNATUR
                 </button>
               </li>
             </ul>
@@ -2913,7 +3250,14 @@ const saveEditGalleryForm = () => {
                     </span>
                   </td>
                   <td class="fw-bold text-accent font-monospace fs-6">
-                    {{ formatPrice(exp.pricing.basePrice) }}
+                    <div>{{ formatPrice(exp.pricing.basePrice) }}</div>
+                    <div
+                      v-if="exp.pricing.childPrice !== null && exp.pricing.childPrice !== undefined"
+                      class="small fw-semibold mt-1"
+                      style="font-size: 0.72rem; color: #7EE8CF;"
+                    >
+                      Niño ≤{{ Math.min(13, exp.pricing.childMaxAge || 13) }}a: {{ formatPrice(exp.pricing.childPrice) }}
+                    </div>
                   </td>
                   <td class="text-end text-nowrap">
                     <button
@@ -3055,18 +3399,18 @@ const saveEditGalleryForm = () => {
             </div>
           </div>
 
-          <!-- 2. Experiencias Destacadas (Slider 3D) & Sección Servicios -->
+          <!-- 2. Experiencias Destacadas (Vitrina Principal) & Sección Servicios -->
           <div class="col-lg-6">
             <div class="admin-module-card p-4 rounded-4 h-100 shadow-sm">
               <h4 class="h6 text-accent fw-bold text-uppercase tracking-wider mb-3">
-                <i class="bi bi-stars me-2"></i>Carrusel 3D Experiencias Destacadas
+                <i class="bi bi-stars me-2"></i>Vitrina Principal de Experiencias (Portada)
               </h4>
               <div class="mb-3">
-                <label class="form-label small fw-bold text-white">Título Carrusel 3D</label>
+                <label class="form-label small fw-bold text-white">Título Vitrina Destacada</label>
                 <input v-model="homeForm.featured.title" type="text" class="form-control admin-input text-white">
               </div>
               <div class="mb-4">
-                <label class="form-label small fw-bold text-white">Subtítulo Carrusel 3D</label>
+                <label class="form-label small fw-bold text-white">Subtítulo Vitrina Destacada</label>
                 <input v-model="homeForm.featured.subtitle" type="text" class="form-control admin-input text-white">
               </div>
 
@@ -4515,6 +4859,65 @@ const saveEditGalleryForm = () => {
                   <label class="form-label small fw-semibold text-white mb-1">Total Pax</label>
                   <input v-model="quoteForm.paxTotal" type="number" min="1" class="form-control form-control-sm admin-input text-white">
                 </div>
+
+                <!-- Moneda de Cotización & Tipo de Cambio Automático Chileno -->
+                <div class="col-6 mt-2">
+                  <label class="form-label small fw-semibold text-accent mb-1">
+                    <i class="bi bi-currency-exchange me-1"></i>Moneda de Cotización
+                  </label>
+                  <select
+                    v-model="quoteForm.currency"
+                    class="form-select form-select-sm admin-input text-white fw-semibold"
+                    @change="handleQuoteCurrencyChange"
+                  >
+                    <option v-for="cur in quoteCurrencyOptions" :key="cur" :value="cur">
+                      {{ CURRENCY_META[cur].label }}
+                    </option>
+                  </select>
+                </div>
+                <div class="col-6 mt-2">
+                  <div class="d-flex justify-content-between align-items-center mb-1">
+                    <label class="form-label small fw-semibold text-accent mb-0">
+                      Tipo de Cambio del Día
+                    </label>
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-link text-accent p-0 text-decoration-none"
+                      style="font-size: 0.7rem;"
+                      :disabled="isLoadingRates"
+                      title="Consultar fuente chilena en tiempo real"
+                      @click="fetchLiveExchangeRates(true)"
+                    >
+                      <span v-if="isLoadingRates" class="spinner-border spinner-border-sm me-1" style="width: 0.68rem; height: 0.68rem;"></span>
+                      <i v-else class="bi bi-arrow-clockwise me-1"></i>Actualizar
+                    </button>
+                  </div>
+                  <div
+                    class="form-control form-control-sm admin-input text-white font-monospace fw-bold d-flex align-items-center justify-content-between"
+                    style="background-color: rgba(8, 40, 38, 0.75); cursor: default;"
+                  >
+                    <span v-if="quoteForm.currency === 'CLP'">Moneda base (1:1)</span>
+                    <span v-else>1 {{ quoteForm.currency }} = {{ formatPrice(effectiveExchangeRate) }} CLP</span>
+                    <span
+                      class="badge rounded-pill"
+                      :style="activeCurrencyRateMeta.isLive ? 'background: rgba(46, 204, 113, 0.22); color: #7EE8CF; font-size: 0.62rem;' : 'background: rgba(231, 220, 195, 0.2); color: #E7DCC3; font-size: 0.62rem;'"
+                    >
+                      {{ activeCurrencyRateMeta.isLive ? 'AUTO' : 'REF' }}
+                    </span>
+                  </div>
+                </div>
+                <div v-if="quoteForm.currency !== 'CLP' || ratesError" class="col-12">
+                  <div class="px-2 py-1 rounded-2 small text-white-50 d-flex justify-content-between align-items-center flex-wrap gap-1" style="background: rgba(13, 91, 87, 0.35); border: 1px solid rgba(231, 220, 195, 0.2); font-size: 0.71rem;">
+                    <span>
+                      <i class="bi bi-bank2 me-1 text-accent"></i>
+                      Fuente: <strong class="text-white">{{ activeCurrencyRateMeta.source }}</strong>
+                      <span v-if="ratesError" class="text-warning ms-1">({{ ratesError }})</span>
+                    </span>
+                    <span v-if="quoteForm.currency !== 'CLP'" class="font-monospace text-accent fw-bold">
+                      $100.000 CLP = {{ formatQuoteMoney(100000) }}
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -4527,12 +4930,12 @@ const saveEditGalleryForm = () => {
               </div>
 
               <!-- Selector rápido desde Catálogo de Tours -->
-              <label class="form-label small text-white-50 mb-1" style="font-size: 0.72rem;">Añadir Tour Individual:</label>
+              <label class="form-label small text-white-50 mb-1" style="font-size: 0.72rem;">Añadir Tour Individual (Adulto / Niño):</label>
               <div class="input-group input-group-sm mb-3">
                 <select v-model="selectedTourToQuote" class="form-select admin-input text-white">
                   <option value="">-- Seleccionar Tour del Catálogo --</option>
                   <option v-for="t in contentStore.experiences" :key="t.id" :value="t.id">
-                    {{ t.title }} ({{ formatPrice(t.pricing.basePrice) }} p/p)
+                    {{ formatTourCatalogPricingOption(t) }}
                   </option>
                 </select>
                 <button class="btn btn-accent fw-bold text-dark-mountain" type="button" @click="addTourToQuote">
@@ -4565,18 +4968,87 @@ const saveEditGalleryForm = () => {
                   </div>
                   <input v-model="it.description" type="text" class="form-control form-control-sm admin-input text-white mb-2 py-0" style="font-size: 0.78rem;" placeholder="Detalle / Inclusiones...">
                   <div class="row g-2">
+                    <div class="col-4">
+                      <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-dark text-white-50 border-secondary border-opacity-25" style="font-size: 0.7rem;">Adultos</span>
+                        <input v-model.number="it.adultsCount" type="number" min="0" class="form-control admin-input text-white text-center" @input="syncItemPax(it)">
+                      </div>
+                    </div>
+                    <div class="col-8">
+                      <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-dark text-white-50 border-secondary border-opacity-25" style="font-size: 0.7rem;">$ Adulto CLP</span>
+                        <input v-model.number="it.unitPrice" type="number" step="500" class="form-control admin-input text-white text-end font-monospace">
+                      </div>
+                    </div>
+
+                    <div class="col-4">
+                      <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-dark text-white-50 border-secondary border-opacity-25" style="font-size: 0.7rem;">Niños</span>
+                        <input v-model.number="it.childrenCount" type="number" min="0" class="form-control admin-input text-white text-center" @input="syncItemPax(it)">
+                      </div>
+                    </div>
                     <div class="col-5">
                       <div class="input-group input-group-sm">
-                        <span class="input-group-text bg-dark text-white-50 border-secondary border-opacity-25" style="font-size: 0.72rem;">Cant/Pax</span>
-                        <input v-model="it.quantity" type="number" min="1" class="form-control admin-input text-white text-center">
+                        <span class="input-group-text bg-dark text-white-50 border-secondary border-opacity-25" style="font-size: 0.7rem;">$ Niño</span>
+                        <input v-model.number="it.childUnitPrice" type="number" min="0" step="500" class="form-control admin-input text-white text-end font-monospace" placeholder="Igual adulto">
                       </div>
                     </div>
-                    <div class="col-7">
+                    <div class="col-3">
                       <div class="input-group input-group-sm">
-                        <span class="input-group-text bg-dark text-white-50 border-secondary border-opacity-25" style="font-size: 0.72rem;">$ Unit</span>
-                        <input v-model="it.unitPrice" type="number" step="1000" class="form-control admin-input text-white text-end font-monospace">
+                        <span class="input-group-text bg-dark text-white-50 border-secondary border-opacity-25" style="font-size: 0.68rem;">Edad≤</span>
+                        <input
+                          v-model.number="it.childMaxAge"
+                          type="number"
+                          min="1"
+                          max="13"
+                          class="form-control admin-input text-white text-center"
+                          placeholder="13"
+                          @change="it.childMaxAge = it.childMaxAge ? Math.max(1, Math.min(13, Math.floor(Number(it.childMaxAge)))) : 13"
+                        >
                       </div>
                     </div>
+
+                    <!-- Edades y Validación Infantil por ítem -->
+                    <div v-if="getItemChildren(it) > 0" class="col-12">
+                      <div class="p-2 rounded-2" style="background: rgba(8, 40, 38, 0.75); border: 1px solid rgba(231, 220, 195, 0.2);">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
+                          <span class="small text-white-50" style="font-size: 0.7rem;">
+                            Edades niños (máx. {{ Math.min(13, it.childMaxAge || 13) }} años para tarifa infantil):
+                          </span>
+                          <span
+                            v-if="getItemChildSavingsCLP(it) > 0"
+                            class="badge rounded-pill"
+                            style="background-color: rgba(46, 204, 113, 0.18); color: #7EE8CF; font-size: 0.66rem;"
+                          >
+                            Ahorro familia: -{{ formatQuoteMoney(getItemChildSavingsCLP(it)) }}
+                          </span>
+                        </div>
+                        <div class="d-flex flex-wrap gap-1 align-items-center">
+                          <div v-for="cIdx in getItemChildren(it)" :key="cIdx" style="width: 72px;">
+                            <input
+                              v-if="it.childAges"
+                              v-model.number="it.childAges[cIdx - 1]"
+                              type="number"
+                              min="0"
+                              max="17"
+                              class="form-control form-control-sm admin-input text-white text-center font-monospace py-0"
+                              :class="{ 'is-invalid border-danger': Number(it.childAges[cIdx - 1]) > Math.min(13, it.childMaxAge || 13) }"
+                              :placeholder="`N${cIdx}`"
+                            >
+                          </div>
+                        </div>
+                        <div v-for="inv in getItemInvalidChildAges(it)" :key="inv.index" class="mt-1 d-flex justify-content-between align-items-center gap-2 text-warning" style="font-size: 0.7rem;">
+                          <span>
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                            Niño #{{ inv.index + 1 }} ({{ inv.age }} años) supera el máximo ({{ inv.maxAge }}a).
+                          </span>
+                          <button type="button" class="btn btn-xs btn-outline-warning py-0 px-2" style="font-size: 0.68rem;" @click="promoteChildToAdult(it, inv.index)">
+                            Pasar a adulto
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
                     <div class="col-6">
                       <div class="input-group input-group-sm">
                         <span class="input-group-text bg-dark text-white-50 border-secondary border-opacity-25" style="font-size: 0.7rem;">Fecha</span>
@@ -4644,284 +5116,325 @@ const saveEditGalleryForm = () => {
           <div class="col-12 col-xl-7">
             <div 
               id="quote-preview-paper" 
-              class="quote-preview-paper p-4 rounded-4 shadow-lg position-relative mx-auto" 
-              style="max-width: 820px; background: #FFFFFF; border: 1.5px solid #BDD7D1; color: #082826; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;"
+              class="quote-preview-paper rounded-2 shadow-lg position-relative mx-auto" 
+              style="max-width: 820px; background: #FFFFFF; border: 1px solid #D2DFDC; color: #111E1D; padding: 28px 32px 24px; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;"
             >
-              <!-- Barra de acento de marca en la parte superior (Gradiente Verde Corporativo Wamani) -->
+              <!-- Filete superior sobrio de marca -->
               <div 
-                class="position-absolute top-0 start-0 w-100 rounded-top-4" 
-                style="height: 6px; background: linear-gradient(90deg, #082826 0%, #0D5B57 70%, #177C77 100%);"
+                class="position-absolute top-0 start-0 w-100 rounded-top-2" 
+                style="height: 4px; background: #082826;"
               ></div>
 
-              <!-- 1. CABECERA CORPORATIVA DE LA COTIZACIÓN -->
-              <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-3 pt-1" style="border-color: #C4DDD7 !important;">
+              <!-- 1. CABECERA CORPORATIVA FORMAL -->
+              <div class="d-flex justify-content-between align-items-start pb-3 mb-3" style="border-bottom: 1.5px solid #082826;">
                 <div class="d-flex gap-3 align-items-center">
-                  <div class="rounded-3 d-flex align-items-center justify-content-center shadow-xs" style="background: #F0F6F5; border: 1.5px solid #C4DDD7; width: 60px; height: 60px; padding: 4px;">
-                    <img src="/Logo Wamani.png" alt="Wamani Logo" height="50" width="50" class="object-fit-contain">
-                  </div>
+                  <img
+                    src="/Logo Wamani.png"
+                    alt="Wamani Experience"
+                    height="52"
+                    width="52"
+                    class="object-fit-contain flex-shrink-0"
+                  >
                   <div>
-                    <div class="d-flex align-items-center gap-2 mb-1">
-                      <h2 class="h4 fw-bold font-serif mb-0" style="color: #082826; letter-spacing: 0.03em;">WAMANI EXPERIENCE</h2>
-                      <span style="background: rgba(13, 91, 87, 0.12); color: #082826; border: 1px solid rgba(13, 91, 87, 0.25); border-radius: 9999px; padding: 2px 10px; font-size: 0.67rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;">
-                        Turismo & Ecoturismo
-                      </span>
+                    <h2
+                      class="mb-0"
+                      style="font-family: 'Cormorant Garamond', Georgia, serif; font-size: 1.55rem; font-weight: 700; color: #082826; letter-spacing: 0.04em; line-height: 1.05;"
+                    >
+                      WAMANI EXPERIENCE
+                    </h2>
+                    <div style="font-size: 0.67rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.14em; color: #0E5A54; margin-top: 2px;">
+                      Operador de Turismo &amp; Expediciones · Chile
                     </div>
-                    <div class="lh-sm" style="font-size: 0.73rem; color: #082826;">
+                    <div style="font-size: 0.72rem; color: #2D3F3D; line-height: 1.48; margin-top: 6px;">
                       <div>
-                        <strong>R.U.T.:</strong> {{ contentStore.content.legal.rut }} &nbsp;&bull;&nbsp; 
-                        <strong>SERNATUR:</strong> N° {{ contentStore.content.legal.sernaturRegistry }} &nbsp;&bull;&nbsp; 
-                        <span>{{ contentStore.content.legal.city }}, Chile</span>
+                        <strong style="color: #082826;">R.U.T.:</strong> {{ contentStore.content.legal.rut }}
+                        <span style="color: #9FB2AE; margin: 0 6px;">|</span>
+                        <strong style="color: #082826;">SERNATUR:</strong> N° {{ contentStore.content.legal.sernaturRegistry }}
                       </div>
-                      <div class="mt-0.5">
-                        <strong>Contacto:</strong> {{ contentStore.content.contact.email }} &nbsp;&bull;&nbsp; 
-                        <strong>Tel:</strong> {{ contentStore.content.contact.phone }}
+                      <div>
+                        <span>{{ contentStore.content.contact.email }}</span>
+                        <span style="color: #9FB2AE; margin: 0 6px;">|</span>
+                        <span>{{ contentStore.content.contact.phone }}</span>
                       </div>
                     </div>
                   </div>
                 </div>
 
-                <!-- Tarjeta de Folio y Fecha en Verde Wamani -->
-                <div class="text-end">
-                  <div class="rounded-3 text-center overflow-hidden shadow-xs" style="background: #F0F6F5; border: 1.5px solid #C4DDD7; min-width: 185px;">
-                    <div style="background: #082826; color: #FFFFFF; padding: 4px 10px; font-size: 0.67rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase;">
-                      COTIZACIÓN OFICIAL
-                    </div>
-                    <div style="padding: 7px 10px;">
-                      <div style="font-family: monospace; font-size: 1.05rem; font-weight: 800; color: #082826; line-height: 1.2;">{{ quoteForm.quoteNumber }}</div>
-                      <div style="font-size: 0.72rem; color: #082826; margin-top: 2px;">Fecha: <strong>{{ quoteForm.date }}</strong></div>
-                    </div>
+                <!-- Bloque Formal de Folio y Fechas -->
+                <div class="text-end flex-shrink-0 ps-3" style="border-left: 1px solid #D2DFDC; min-width: 195px;">
+                  <div style="font-size: 0.64rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #0E5A54;">
+                    Cotización Oficial
                   </div>
-                  <div style="font-size: 0.71rem; color: #0D5B57; font-weight: 700; text-align: right; margin-top: 4px;">
-                    <i class="bi bi-clock-history me-1"></i>Válida hasta: {{ quoteForm.validUntil }}
+                  <div style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.06rem; font-weight: 700; color: #082826; margin-top: 2px; letter-spacing: 0.02em; white-space: nowrap;">
+                    N° {{ quoteForm.quoteNumber }}
+                  </div>
+                  <div style="font-size: 0.72rem; color: #2D3F3D; margin-top: 6px; line-height: 1.5;">
+                    <div>Emisión: <strong style="color: #082826;">{{ quoteForm.date }}</strong></div>
+                    <div>Válida hasta: <strong style="color: #0E5A54;">{{ quoteForm.validUntil }}</strong></div>
                   </div>
                 </div>
               </div>
 
-              <!-- 2. BLOQUE CLIENTE & EXPERIENCIA (EN TONOS VERDE ALPINO) -->
-              <div 
-                class="row g-2 mb-3 rounded-3 shadow-xs" 
-                style="background: #F0F6F5; border: 1.5px solid #C4DDD7; border-left: 5px solid #082826; padding: 12px 14px; margin-left: 0; margin-right: 0;"
+              <!-- 2. ANTECEDENTES DEL CLIENTE Y DEL PROGRAMA (GRILLA FORMAL) -->
+              <div
+                class="row g-0 mb-3 rounded-1"
+                style="background: #F6F9F8; border: 1px solid #D2DFDC;"
               >
-                <!-- Destinatario / Cliente -->
-                <div class="col-sm-6 border-end" style="border-color: #C4DDD7 !important; padding-right: 14px;">
-                  <div style="color: #0D5B57; font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 3px;">
-                    <i class="bi bi-person-fill me-1"></i> DATOS DEL CLIENTE / DESTINATARIO
+                <!-- Antecedentes del Cliente -->
+                <div class="col-sm-6 p-3" style="border-right: 1px solid #D2DFDC;">
+                  <div style="font-size: 0.63rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; color: #0E5A54; margin-bottom: 6px;">
+                    Antecedentes del Cliente
                   </div>
-                  <div style="font-size: 0.95rem; font-weight: 800; color: #082826; margin-bottom: 2px;">
+                  <div style="font-size: 0.92rem; font-weight: 700; color: #082826; margin-bottom: 4px;">
                     {{ quoteForm.clientName || 'Cliente Particular' }}
                   </div>
-                  <div style="font-size: 0.74rem; color: #082826; line-height: 1.4;">
-                    <span v-if="quoteForm.clientRut"><strong>RUT:</strong> {{ quoteForm.clientRut }} &nbsp;&bull;&nbsp; </span>
-                    <span>{{ quoteForm.clientCity || 'Chile' }}</span>
-                  </div>
-                  <div style="font-size: 0.74rem; color: #082826; line-height: 1.4;">
-                    <span v-if="quoteForm.clientPhone"><strong>Tel:</strong> {{ quoteForm.clientPhone }}</span>
-                    <span v-if="quoteForm.clientPhone && quoteForm.clientEmail"> &nbsp;&bull;&nbsp; </span>
-                    <span v-if="quoteForm.clientEmail"><strong>Correo:</strong> {{ quoteForm.clientEmail }}</span>
+                  <div style="font-size: 0.73rem; color: #2D3F3D; line-height: 1.55;">
+                    <div v-if="quoteForm.clientRut || quoteForm.clientCity">
+                      <span v-if="quoteForm.clientRut"><strong style="color: #082826;">RUT / Doc.:</strong> {{ quoteForm.clientRut }}</span>
+                      <span v-if="quoteForm.clientRut && quoteForm.clientCity" style="color: #9FB2AE; margin: 0 6px;">|</span>
+                      <span v-if="quoteForm.clientCity">{{ quoteForm.clientCity }}</span>
+                    </div>
+                    <div v-if="quoteForm.clientEmail || quoteForm.clientPhone">
+                      <span v-if="quoteForm.clientEmail"><strong style="color: #082826;">Correo:</strong> {{ quoteForm.clientEmail }}</span>
+                      <span v-if="quoteForm.clientEmail && quoteForm.clientPhone" style="color: #9FB2AE; margin: 0 6px;">|</span>
+                      <span v-if="quoteForm.clientPhone"><strong style="color: #082826;">Tel.:</strong> {{ quoteForm.clientPhone }}</span>
+                    </div>
                   </div>
                 </div>
 
-                <!-- Detalle de la Propuesta / Destino -->
-                <div class="col-sm-6 ps-sm-3">
-                  <div style="color: #0D5B57; font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 3px;">
-                    <i class="bi bi-compass-fill me-1"></i> DETALLES DE LA EXPERIENCIA
+                <!-- Detalles del Programa -->
+                <div class="col-sm-6 p-3">
+                  <div style="font-size: 0.63rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; color: #0E5A54; margin-bottom: 6px;">
+                    Detalles del Programa
                   </div>
-                  <div style="font-size: 0.95rem; font-weight: 800; color: #082826; margin-bottom: 2px;">
+                  <div style="font-size: 0.92rem; font-weight: 700; color: #082826; margin-bottom: 4px;">
                     {{ quoteForm.destination || 'Santiago / Chile Central' }}
                   </div>
-                  <div style="display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 0.74rem; color: #082826;">
-                    <span><strong>Fecha Programa:</strong> {{ quoteForm.activityDate }}</span>
-                    <span style="background: #082826; color: #FFFFFF; font-size: 0.68rem; font-weight: 700; padding: 2px 8px; border-radius: 6px;">
-                      <i class="bi bi-people-fill me-1"></i>{{ quoteForm.paxTotal }} Pasajeros
-                    </span>
+                  <div style="font-size: 0.73rem; color: #2D3F3D; line-height: 1.55;">
+                    <div>
+                      <strong style="color: #082826;">Fecha servicio:</strong> {{ quoteForm.activityDate }}
+                      <span style="color: #9FB2AE; margin: 0 6px;">|</span>
+                      <strong style="color: #082826;">Pasajeros:</strong> {{ quoteForm.paxTotal }}
+                    </div>
+                    <div>
+                      <strong style="color: #082826;">Moneda:</strong> {{ quoteForm.currency }}
+                      <span style="color: #9FB2AE; margin: 0 6px;">|</span>
+                      <strong style="color: #082826;">Régimen:</strong>
+                      {{
+                        quoteForm.taxMode === 'exento'
+                          ? 'Exento de IVA'
+                          : quoteForm.taxMode === 'neto_mas_iva'
+                            ? 'Neto + IVA 19%'
+                            : quoteForm.taxMode === 'factura'
+                              ? 'Factura (IVA 19%)'
+                              : 'IVA 19% incluido'
+                      }}
+                    </div>
                   </div>
                 </div>
               </div>
 
-              <!-- 3. TABLA DE SERVICIOS COTIZADOS -->
-              <div class="table-responsive mb-3 rounded-3 overflow-hidden shadow-xs" style="border: 1.5px solid #C4DDD7;">
-                <table class="table align-middle table-sm mb-0">
-                  <thead style="background: #082826; color: #FFFFFF;">
-                    <tr>
-                      <th class="py-2 ps-3 text-center" style="font-size: 0.72rem; width: 35px; border: none; letter-spacing: 0.06em;">#</th>
-                      <th class="py-2" style="font-size: 0.72rem; border: none; letter-spacing: 0.06em;">DESCRIPCIÓN DEL SERVICIO & INCLUSIONES</th>
-                      <th class="py-2 text-center" style="font-size: 0.72rem; width: 85px; border: none; letter-spacing: 0.06em;">PAX / CANT</th>
-                      <th class="py-2 text-end" style="font-size: 0.72rem; width: 110px; border: none; letter-spacing: 0.06em;">VALOR UNIT.</th>
-                      <th class="py-2 text-end pe-3" style="font-size: 0.72rem; width: 125px; border: none; letter-spacing: 0.06em;">TOTAL</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr 
-                      v-for="(it, idx) in quoteForm.items" 
-                      :key="it.id" 
-                      :style="{ background: idx % 2 === 0 ? '#FFFFFF' : '#F5F9F8' }"
-                      style="border-bottom: 1px solid #D6E8E4;"
-                    >
-                      <td class="ps-3 text-center fw-bold" style="font-size: 0.76rem; color: #0D5B57;">{{ idx + 1 }}</td>
-                      <td class="py-2">
-                        <strong class="d-block" style="color: #082826; font-size: 0.84rem;">{{ it.title }}</strong>
-                        <span class="lh-sm d-block" style="color: #082826; opacity: 0.85; font-size: 0.72rem;">{{ it.description }}</span>
-                      </td>
-                      <td class="text-center fw-bold py-2" style="color: #082826; font-size: 0.8rem;">{{ it.quantity }}</td>
-                      <td class="text-end font-monospace py-2" style="color: #082826; font-size: 0.8rem;">{{ formatPrice(it.unitPrice) }}</td>
-                      <td class="text-end pe-3 font-monospace fw-bold py-2" style="color: #082826; font-size: 0.84rem;">{{ formatPrice(it.quantity * it.unitPrice) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
+              <!-- 3. DETALLE DE SERVICIOS COTIZADOS (TABLA FORMAL DE ALTO CONTRASTE) -->
+              <div class="mb-3">
+                <div style="font-size: 0.63rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; color: #0E5A54; margin-bottom: 6px;">
+                  Detalle de Servicios Cotizados
+                </div>
+                <div class="rounded-1 overflow-hidden" style="border: 1px solid #D2DFDC; background: #FFFFFF;">
+                  <table class="quote-formal-table">
+                    <thead>
+                      <tr>
+                        <th style="width: 36px; text-align: center;">N°</th>
+                        <th style="text-align: left;">Servicio y Descripción</th>
+                        <th style="width: 72px; text-align: center;">Pax</th>
+                        <th style="width: 112px; text-align: right;">Tarifa Unit.</th>
+                        <th style="width: 118px; text-align: right;">Subtotal</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr 
+                        v-for="(it, idx) in quoteForm.items" 
+                        :key="it.id" 
+                        :style="{ backgroundColor: idx % 2 === 0 ? '#FFFFFF' : '#F6F9F8' }"
+                      >
+                        <td style="text-align: center; font-size: 0.75rem; color: #0E5A54; font-weight: 700;">{{ idx + 1 }}</td>
+                        <td style="text-align: left;">
+                          <div style="color: #082826; font-size: 0.84rem; font-weight: 700; line-height: 1.28;">{{ it.title }}</div>
+                          <div v-if="it.description" style="color: #2D3F3D; font-size: 0.72rem; line-height: 1.45; margin-top: 2px;">{{ it.description }}</div>
+                          <div
+                            v-if="getItemChildren(it) > 0"
+                            style="font-size: 0.7rem; color: #1B302E; margin-top: 5px; padding-top: 4px; border-top: 1px dashed #D2DFDC;"
+                          >
+                            <span><strong style="color: #082826;">{{ getItemAdults(it) }}</strong> Adulto(s) &times; {{ formatQuoteMoney(it.unitPrice) }}</span>
+                            <span style="color: #8CA19D; margin: 0 5px;">&bull;</span>
+                            <span><strong style="color: #082826;">{{ getItemChildren(it) }}</strong> Niño(s) (hasta {{ Math.min(13, it.childMaxAge || 13) }} años) &times; {{ formatQuoteMoney(getItemEffectiveChildPrice(it)) }}</span>
+                            <span v-if="getItemChildSavingsCLP(it) > 0" style="color: #0E5A54; font-weight: 700;">
+                              &nbsp;&mdash; Ahorro infantil: -{{ formatQuoteMoney(getItemChildSavingsCLP(it)) }}
+                            </span>
+                          </div>
+                        </td>
+                        <td style="text-align: center; color: #082826; font-size: 0.79rem; font-weight: 700;">
+                          <div>{{ getItemTotalPax(it) }}</div>
+                          <div v-if="getItemChildren(it) > 0" style="font-size: 0.65rem; color: #0E5A54; font-weight: 600;">
+                            {{ getItemAdults(it) }}A · {{ getItemChildren(it) }}N
+                          </div>
+                        </td>
+                        <td style="text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; color: #111E1D; font-size: 0.76rem; white-space: nowrap;">
+                          <div>{{ formatQuoteMoney(it.unitPrice) }}</div>
+                          <div v-if="getItemChildren(it) > 0" style="font-size: 0.66rem; color: #0E5A54; font-weight: 600;">
+                            Niño: {{ formatQuoteMoney(getItemEffectiveChildPrice(it)) }}
+                          </div>
+                        </td>
+                        <td style="text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; color: #082826; font-size: 0.83rem; font-weight: 700; white-space: nowrap;">
+                          {{ formatQuoteMoney(getItemLineTotalCLP(it)) }}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
-              <!-- 4. SECCIÓN INFERIOR BALANCEADA EN 2 COLUMNAS (TOTALMENTE INTEGRADA EN TONOS VERDE) -->
-              <div class="row g-3 mb-3">
-                <!-- Columna Izquierda: Medios de Pago, Banco Santander, Webpay y Monedas -->
+              <!-- 4. CONDICIONES, MEDIOS DE PAGO Y RESUMEN ECONÓMICO (50 / 50 EQUILIBRADO) -->
+              <div class="row g-3 mb-3 align-items-stretch">
+                <!-- Columna Izquierda: Condiciones & Transferencia -->
                 <div class="col-sm-6">
-                  <div class="rounded-3 h-100 d-flex flex-column justify-content-between shadow-xs" style="background: #F0F6F5; border: 1.5px solid #C4DDD7; border-left: 5px solid #082826; padding: 14px;">
+                  <div class="h-100 d-flex flex-column justify-content-between rounded-1 p-3" style="background: #F6F9F8; border: 1px solid #D2DFDC;">
                     <div>
-                      <div class="d-flex align-items-center justify-content-between mb-2">
-                        <div style="color: #0D5B57; font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;">
-                          <i class="bi bi-shield-check me-1"></i> CONDICIONES & MEDIOS DE PAGO
-                        </div>
-                        <span style="background: #082826; color: #FFFFFF; font-size: 0.64rem; font-weight: 700; padding: 2px 8px; border-radius: 4px;">
-                          {{
-                            quoteForm.taxMode === 'exento'
-                              ? 'EXENTO IVA'
-                              : quoteForm.taxMode === 'neto_mas_iva'
-                                ? 'NETO + IVA 19%'
-                                : quoteForm.taxMode === 'factura'
-                                  ? 'FACTURA (IVA 19%)'
-                                  : 'IVA 19% INCLUIDO'
-                          }}
-                        </span>
+                      <div style="font-size: 0.63rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; color: #0E5A54; margin-bottom: 6px;">
+                        Condiciones Generales &amp; Medios de Pago
                       </div>
 
-                      <!-- Notas y Condiciones -->
-                      <div class="lh-sm mb-2" style="font-size: 0.72rem; color: #082826; line-height: 1.4;">
+                      <div style="font-size: 0.72rem; color: #2D3F3D; line-height: 1.5; margin-bottom: 10px;">
                         {{ quoteForm.notes }}
                       </div>
 
-                      <!-- Recuadro Datos de Transferencia Dinámicos (Gateway Settings) -->
+                      <!-- Datos de Transferencia Bancaria -->
                       <div
                         v-if="contentStore.content.gateway.bankTransfer.isEnabled !== false"
-                        class="rounded-2 lh-sm mb-2"
-                        style="background: #FFFFFF; border: 1.5px solid #C4DDD7; font-size: 0.72rem; color: #082826; padding: 9px 12px;"
+                        class="rounded-1 mb-2"
+                        style="background: #FFFFFF; border: 1px solid #D2DFDC; padding: 9px 11px; font-size: 0.71rem; color: #111E1D; line-height: 1.5;"
                       >
-                        <div class="d-flex align-items-center gap-1 fw-bold mb-1" style="color: #082826;">
-                          <i class="bi bi-bank2" style="color: #0D5B57;"></i>
-                          <span>
-                            {{ contentStore.content.gateway.bankTransfer.bankName }}
-                            &bull;
-                            {{ contentStore.content.gateway.bankTransfer.accountType }}
-                            N° {{ contentStore.content.gateway.bankTransfer.accountNumber }}
-                          </span>
+                        <div style="font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #0E5A54; margin-bottom: 4px;">
+                          Transferencia Bancaria
                         </div>
                         <div>
-                          <strong>Titular:</strong>
-                          {{ contentStore.content.gateway.bankTransfer.accountHolder || contentStore.content.legal.businessName }}
-                          &nbsp;&bull;&nbsp;
-                          <strong>RUT:</strong>
-                          {{ contentStore.content.gateway.bankTransfer.accountRut || contentStore.content.legal.rut }}
+                          <strong style="color: #082826;">{{ contentStore.content.gateway.bankTransfer.bankName }}</strong>
+                          <span style="color: #9FB2AE; margin: 0 5px;">|</span>
+                          {{ contentStore.content.gateway.bankTransfer.accountType }} N° {{ contentStore.content.gateway.bankTransfer.accountNumber }}
                         </div>
                         <div>
-                          <strong>Comprobante a:</strong>
-                          {{ contentStore.content.gateway.bankTransfer.notificationEmail || contentStore.content.contact.email }}
+                          <strong style="color: #082826;">Titular:</strong> {{ contentStore.content.gateway.bankTransfer.accountHolder || contentStore.content.legal.businessName }}
+                          <span style="color: #9FB2AE; margin: 0 5px;">|</span>
+                          <strong style="color: #082826;">RUT:</strong> {{ contentStore.content.gateway.bankTransfer.accountRut || contentStore.content.legal.rut }}
+                        </div>
+                        <div>
+                          <strong style="color: #082826;">Comprobante:</strong> {{ contentStore.content.gateway.bankTransfer.notificationEmail || contentStore.content.contact.email }}
                         </div>
                       </div>
                     </div>
 
-                    <!-- Badges de Pago: Webpay, CLP y Referencia Monedas -->
-                    <div class="d-flex flex-wrap align-items-center gap-2 pt-2 border-top" style="border-color: #D6E8E4 !important;">
-                      <!-- Webpay Badge -->
-                      <div class="d-inline-flex align-items-center gap-1.5 fw-bold" style="background: #FFFFFF; border: 1px solid #C4DDD7; border-radius: 6px; padding: 3px 8px; font-size: 0.68rem; color: #082826;">
-                        <span>Pagar con</span>
-                        <img src="/webpay-logo-transparent.png" alt="Webpay.cl" style="height: 14px; width: auto; object-fit: contain;" />
+                    <!-- Medios de pago habilitados: Transferencia + Webpay -->
+                    <div class="pt-2 d-flex flex-column gap-1" style="border-top: 1px solid #D2DFDC; font-size: 0.69rem; color: #2D3F3D;">
+                      <div class="d-flex flex-wrap align-items-center gap-1">
+                        <span>Pago mediante <strong style="color: #082826;">transferencia bancaria</strong> o en línea vía</span>
+                        <img src="/webpay-logo-transparent.png" alt="Webpay.cl" style="height: 13px; width: auto; object-fit: contain; margin-left: 2px;" />
                       </div>
-
-                      <!-- CLP Badge -->
-                      <span style="background: rgba(13, 91, 87, 0.1); color: #082826; border: 1px solid rgba(13, 91, 87, 0.2); border-radius: 6px; padding: 3px 8px; font-size: 0.68rem; font-weight: 700;">
-                        Moneda Oficial: CLP
-                      </span>
-
-                      <!-- Divisas de Referencia -->
-                      <span style="background: #082826; color: #FFFFFF; border-radius: 6px; padding: 3px 8px; font-size: 0.66rem; font-weight: 600;">
-                        USD ${{ (quoteTotal * 0.0011).toFixed(0) }} | BRL R${{ (quoteTotal * 0.0055).toFixed(0) }}
-                      </span>
+                      <div v-if="quoteForm.currency !== 'CLP'" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.67rem; color: #082826; font-weight: 600;">
+                        TC del día: 1 {{ quoteForm.currency }} = {{ formatPrice(effectiveExchangeRate) }} CLP
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                <!-- Columna Derecha: Desglose y Cajón de TOTAL A PAGAR (CORREGIDO SIN SUPERPOSICIONES) -->
+                <!-- Columna Derecha: Resumen Económico y Total -->
                 <div class="col-sm-6">
-                  <div class="rounded-3 h-100 d-flex flex-column justify-content-between shadow-xs" style="background: #F0F6F5; border: 1.5px solid #C4DDD7; padding: 14px;">
+                  <div class="h-100 d-flex flex-column justify-content-between rounded-1 p-3" style="background: #F6F9F8; border: 1px solid #D2DFDC;">
                     <div>
-                      <div class="d-flex align-items-center justify-content-between mb-2 pb-1 border-bottom" style="border-color: #D6E8E4 !important;">
-                        <div style="color: #0D5B57; font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;">
-                          <i class="bi bi-receipt me-1"></i> RESUMEN DE LIQUIDACIÓN
+                      <div class="d-flex align-items-center justify-content-between pb-2 mb-2" style="border-bottom: 1px solid #D2DFDC;">
+                        <span style="font-size: 0.63rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; color: #0E5A54;">
+                          Resumen Económico
+                        </span>
+                        <span style="font-size: 0.69rem; color: #2D3F3D; font-weight: 600;">{{ quoteForm.items.length }} servicio(s)</span>
+                      </div>
+
+                      <div class="d-flex justify-content-between py-1" style="font-size: 0.75rem; border-bottom: 1px solid #E3ECE9;">
+                        <span style="color: #2D3F3D;">Subtotal Servicios</span>
+                        <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; font-weight: 700; color: #082826; white-space: nowrap;">
+                          {{ formatQuoteMoney(quoteSubtotal) }}
+                        </span>
+                      </div>
+
+                      <div v-if="quoteTotalChildSavings > 0" class="d-flex justify-content-between py-1" style="font-size: 0.75rem; border-bottom: 1px solid #E3ECE9; color: #0E5A54;">
+                        <span style="font-weight: 600;">Ahorro Tarifa Infantil</span>
+                        <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap;">
+                          -{{ formatQuoteMoney(quoteTotalChildSavings) }}
+                        </span>
+                      </div>
+
+                      <div v-if="quoteDiscount > 0" class="d-flex justify-content-between py-1" style="font-size: 0.75rem; border-bottom: 1px solid #E3ECE9; color: #0E5A54;">
+                        <span style="font-weight: 600;">Descuento Especial</span>
+                        <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap;">
+                          -{{ formatQuoteMoney(quoteDiscount) }}
+                        </span>
+                      </div>
+
+                      <!-- Desglose tributario -->
+                      <div v-if="quoteForm.taxMode === 'iva_incluido'" class="d-flex justify-content-between py-1" style="font-size: 0.73rem; border-bottom: 1px solid #E3ECE9;">
+                        <span style="color: #2D3F3D;">I.V.A. (19% incluido)</span>
+                        <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; color: #2D3F3D; font-weight: 600; white-space: nowrap;">
+                          {{ formatQuoteMoney(quoteIva) }}
+                        </span>
+                      </div>
+                      <template v-else-if="quoteForm.taxMode === 'factura'">
+                        <div class="d-flex justify-content-between py-1" style="font-size: 0.73rem; border-bottom: 1px solid #E3ECE9;">
+                          <span style="color: #2D3F3D;">Monto Neto</span>
+                          <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; color: #2D3F3D; font-weight: 600; white-space: nowrap;">
+                            {{ formatQuoteMoney(quoteNeto) }}
+                          </span>
                         </div>
-                        <span style="font-family: monospace; font-weight: 700; color: #082826; font-size: 0.72rem;">{{ quoteForm.items.length }} ítem(s)</span>
+                        <div class="d-flex justify-content-between py-1" style="font-size: 0.73rem; border-bottom: 1px solid #E3ECE9;">
+                          <span style="color: #2D3F3D;">I.V.A. (19%)</span>
+                          <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; color: #2D3F3D; font-weight: 600; white-space: nowrap;">
+                            +{{ formatQuoteMoney(quoteIva) }}
+                          </span>
+                        </div>
+                      </template>
+                      <div v-else-if="quoteForm.taxMode === 'exento'" class="d-flex justify-content-between py-1" style="font-size: 0.73rem; border-bottom: 1px solid #E3ECE9;">
+                        <span style="color: #2D3F3D;">Condición Tributaria</span>
+                        <span style="color: #0E5A54; font-weight: 700;">Exento IVA</span>
                       </div>
-
-                      <div class="d-flex justify-content-between py-1 border-bottom" style="font-size: 0.75rem; border-color: #D6E8E4 !important;">
-                        <span style="color: #082826;">Subtotal Servicios:</span>
-                        <span style="font-family: monospace; font-weight: 700; color: #082826;">{{ formatPrice(quoteSubtotal) }}</span>
-                      </div>
-
-                      <div v-if="quoteDiscount > 0" class="d-flex justify-content-between py-1 border-bottom" style="font-size: 0.75rem; border-color: #D6E8E4 !important; color: #0D5B57;">
-                        <span class="fw-semibold"><i class="bi bi-tag-fill me-1"></i>Descuento Especial:</span>
-                        <span style="font-family: monospace; font-weight: 700;">-{{ formatPrice(quoteDiscount) }}</span>
-                      </div>
-
-                      <!-- Desglose de IVA según taxMode -->
-                      <div v-if="quoteForm.taxMode === 'iva_incluido'" class="d-flex justify-content-between py-1 border-bottom" style="font-size: 0.72rem; border-color: #D6E8E4 !important;">
-                        <span style="color: #082826;">I.V.A. (19% Incluido en tarifa):</span>
-                        <span style="font-family: monospace; font-weight: 700; color: #0D5B57;">{{ formatPrice(quoteIva) }}</span>
-                      </div>
-                      <div v-else-if="quoteForm.taxMode === 'factura'" class="d-flex justify-content-between py-1 border-bottom" style="font-size: 0.74rem; border-color: #D6E8E4 !important;">
-                        <span style="color: #082826;">Neto Facturable:</span>
-                        <span style="font-family: monospace; font-weight: 600; color: #082826;">{{ formatPrice(quoteNeto) }}</span>
-                      </div>
-                      <div v-if="quoteForm.taxMode === 'factura'" class="d-flex justify-content-between py-1 border-bottom" style="font-size: 0.74rem; border-color: #D6E8E4 !important;">
-                        <span style="color: #082826;">I.V.A. (19%):</span>
-                        <span style="font-family: monospace; font-weight: 700; color: #082826;">+{{ formatPrice(quoteIva) }}</span>
-                      </div>
-                      <div v-else-if="quoteForm.taxMode === 'exento'" class="d-flex justify-content-between py-1 border-bottom" style="font-size: 0.72rem; border-color: #D6E8E4 !important;">
-                        <span style="color: #082826;">Régimen Tributario:</span>
-                        <span class="fw-bold" style="color: #0D5B57;">Exento IVA (Turismo Receptivo)</span>
-                      </div>
-                      <div v-else-if="quoteForm.taxMode === 'neto_mas_iva'" class="d-flex justify-content-between py-1 border-bottom" style="font-size: 0.74rem; border-color: #D6E8E4 !important;">
-                        <span style="color: #082826;">I.V.A. (19% adicional):</span>
-                        <span style="font-family: monospace; font-weight: 700; color: #082826;">+{{ formatPrice(quoteIva) }}</span>
+                      <div v-else-if="quoteForm.taxMode === 'neto_mas_iva'" class="d-flex justify-content-between py-1" style="font-size: 0.73rem; border-bottom: 1px solid #E3ECE9;">
+                        <span style="color: #2D3F3D;">I.V.A. (19% adicional)</span>
+                        <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; color: #2D3F3D; font-weight: 600; white-space: nowrap;">
+                          +{{ formatQuoteMoney(quoteIva) }}
+                        </span>
                       </div>
                     </div>
 
-                    <!-- CAJÓN DESTACADO VERDE BOSQUE: TOTAL A PAGAR (ESPACIADO EXACTO Y TEXTOS PERFECTAMENTE ENMARCADOS) -->
-                    <div 
-                      class="shadow-sm" 
-                      style="background: #082826; border-radius: 10px; padding: 12px 16px; margin-top: 14px; display: flex; justify-content: space-between; align-items: center;"
+                    <!-- Bloque Total Formal (Alineado en 1 línea sin desbordes) -->
+                    <div
+                      class="rounded-1 mt-3"
+                      style="background: #082826; color: #FFFFFF; padding: 12px 14px;"
                     >
-                      <div>
-                        <div style="color: #FFFFFF; font-size: 0.74rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 2px; line-height: 1.2;">
-                          TOTAL A PAGAR:
-                        </div>
-                        <div style="color: rgba(255, 255, 255, 0.75); font-size: 0.65rem; line-height: 1.2;">
-                          Valores finales en pesos chilenos
-                        </div>
+                      <div class="d-flex justify-content-between align-items-center gap-2">
+                        <span style="font-size: 0.68rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(255, 255, 255, 0.88); white-space: nowrap;">
+                          Total a Pagar
+                        </span>
+                        <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; font-size: 1.18rem; font-weight: 700; color: #FFFFFF; line-height: 1.15; white-space: nowrap;">
+                          {{ formatQuoteMoney(quoteTotal) }} {{ quoteForm.currency }}
+                        </span>
                       </div>
-                      <div class="text-end">
-                        <div style="font-family: monospace; font-weight: 800; color: #FFFFFF; font-size: 1.32rem; letter-spacing: 0.02em; line-height: 1.1;">
-                          {{ formatPrice(quoteTotal) }} CLP
-                        </div>
+                      <div style="font-size: 0.64rem; color: rgba(255, 255, 255, 0.78); margin-top: 5px; text-align: right; line-height: 1.3;">
+                        {{ quoteForm.currency === 'CLP' ? 'Valores finales en pesos chilenos (CLP)' : `Equivalente cobro Webpay: ${formatPrice(quoteTotal)} CLP` }}
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- 5. PIE DE PÁGINA INSTITUCIONAL SERNATUR -->
-              <div class="d-flex justify-content-between align-items-center pt-2.5 border-top" style="border-color: #C4DDD7 !important; font-size: 0.68rem;">
-                <div class="d-flex align-items-center gap-2">
-                  <img src="/sernatur.webp" alt="Sernatur" height="24">
-                  <span style="color: #082826; font-weight: 700;">Agencia Oficial de Turismo Acreditada en SERNATUR Chile N° {{ contentStore.content.legal.sernaturRegistry }}</span>
-                </div>
-                <span style="color: #082826; opacity: 0.85; font-weight: 500;">{{ contentStore.content.legal.businessName }} &bull; {{ contentStore.content.legal.addressLegal }}, {{ contentStore.content.legal.city }}, Chile</span>
+              <!-- 5. PIE DE PÁGINA INSTITUCIONAL -->
+              <div class="d-flex justify-content-between align-items-center pt-2" style="border-top: 1px solid #D2DFDC; font-size: 0.66rem; color: #2D3F3D;">
+                <span style="color: #082826; font-weight: 700;">Prestador Oficial de Turismo SERNATUR N° {{ contentStore.content.legal.sernaturRegistry }}</span>
+                <span class="text-end">{{ contentStore.content.legal.businessName }} · {{ contentStore.content.legal.addressLegal }}, {{ contentStore.content.legal.city }}, Chile</span>
               </div>
 
             </div>
@@ -4972,7 +5485,10 @@ const saveEditGalleryForm = () => {
                   </td>
                   <td>
                     <div v-for="it in sq.items" :key="it.id" class="text-white">
-                      • {{ it.title }} <span class="text-accent">({{ formatPrice(it.unitPrice) }})</span>
+                      • {{ it.title }} <span class="text-accent">({{ formatPrice(it.unitPrice) }}<template v-if="it.childUnitPrice != null && it.childrenCount"> · Niño {{ formatPrice(it.childUnitPrice) }}</template>)</span>
+                    </div>
+                    <div v-if="sq.currency && sq.currency !== 'CLP'" class="text-white-50 font-monospace" style="font-size: 0.7rem;">
+                      Divisa: {{ sq.currency }} (1 {{ sq.currency }} = {{ formatPrice(sq.exchangeRate || 1) }} CLP)
                     </div>
                   </td>
                   <td class="font-monospace">{{ sq.defaultPax }} pax</td>
@@ -5437,11 +5953,34 @@ const saveEditGalleryForm = () => {
             </select>
           </div>
 
-          <div class="col-md-6">
-            <label class="form-label small fw-bold text-white">Precio Base (CLP)</label>
+          <div class="col-md-4">
+            <label class="form-label small fw-bold text-white">Precio Adulto / Base (CLP) *</label>
             <input v-model.number="expForm.basePrice" type="number" min="1000" step="500" class="form-control admin-input text-white" required>
           </div>
-          <div class="col-md-6">
+          <div class="col-md-4">
+            <label class="form-label small fw-bold text-white">Precio Niño (CLP, opcional)</label>
+            <input v-model.number="expForm.childPrice" type="number" min="0" step="500" class="form-control admin-input text-white" placeholder="Sin tarifa infantil">
+            <div
+              v-if="expForm.childPrice !== null && expForm.childPrice >= 0 && expForm.basePrice > 0 && expForm.childPrice < expForm.basePrice"
+              class="small mt-1"
+              style="color: #7EE8CF; font-size: 0.72rem;"
+            >
+              Ahorro infantil: {{ Math.round(((expForm.basePrice - expForm.childPrice) / expForm.basePrice) * 100) }}% (-{{ formatPrice(expForm.basePrice - expForm.childPrice) }})
+            </div>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-bold text-white">Edad Máx. Niño (hasta 13 años)</label>
+            <input
+              v-model.number="expForm.childMaxAge"
+              type="number"
+              min="1"
+              max="13"
+              class="form-control admin-input text-white"
+              placeholder="Ej: 13"
+              @change="expForm.childMaxAge = expForm.childMaxAge ? Math.max(1, Math.min(13, Math.floor(Number(expForm.childMaxAge)))) : 13"
+            >
+          </div>
+          <div class="col-md-12">
             <label class="form-label small fw-bold text-white">Horario</label>
             <input v-model="expForm.schedule" type="text" class="form-control admin-input text-white" placeholder="08:00 - 15:00">
           </div>
@@ -6679,19 +7218,23 @@ const saveEditGalleryForm = () => {
 <style scoped lang="scss">
 @import '@/assets/styles/variables';
 
-.admin-container {
-  padding-top: 30px;
-  background-color: #83AAA8;
+.admin-container,
+.admin-workspace-shell {
+  padding-top: 28px;
+  background:
+    radial-gradient(ellipse 80% 45% at 20% 0%, rgba(20, 126, 121, 0.24) 0%, rgba(8, 52, 50, 0) 70%),
+    linear-gradient(180deg, #093533 0%, #072624 52%, #051B1A 100%);
+  color: #F4FAF9;
   min-height: 100vh;
 }
 
-/* Colores y Tokens Globales */
+/* Colores y Tokens Sincronizados con Paleta Oficial Wamani */
 $dark-mountain: #147E79;
 $dark-inner: #0D5B57;
-$accent-turquoise: #E7DCC3;
+$accent-turquoise: #E3F0EE;
 
 .text-dark-mountain {
-  color: #0D5B57 !important;
+  color: #083432 !important;
 }
 
 .text-accent {
@@ -6704,113 +7247,129 @@ $accent-turquoise: #E7DCC3;
 
 .bg-accent {
   background-color: $accent-turquoise !important;
-  color: #4C4C4C !important;
+  color: #083432 !important;
 }
 
 .btn-accent {
   background-color: $accent-turquoise !important;
-  color: #4C4C4C !important;
+  color: #083432 !important;
   border: none;
   font-weight: 700;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, box-shadow 0.2s ease;
 
   &:hover {
     background-color: #FFFFFF !important;
-    color: #147E79 !important;
+    color: #083432 !important;
     transform: translateY(-2px);
-    box-shadow: 0 6px 18px rgba(231, 220, 195, 0.4);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.26);
+  }
+
+  &:active {
+    transform: scale(0.97);
   }
 }
 
 .btn-outline-accent {
-  border: 1px solid $accent-turquoise;
+  border: 1px solid rgba(227, 240, 238, 0.42);
   color: $accent-turquoise;
   background: transparent;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 
   &:hover {
     background-color: $accent-turquoise;
-    color: #4C4C4C;
+    border-color: $accent-turquoise;
+    color: #083432;
   }
 }
 
-/* Cards y Superficies */
+/* Cards y Superficies Wamani Profundo + Bruma #E3F0EE */
 .admin-header-card {
-  background: linear-gradient(145deg, #147E79 0%, #0D5B57 100%);
-  border: 1px solid rgba(231, 220, 195, 0.35);
-  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.25);
+  background: linear-gradient(145deg, rgba(20, 126, 121, 0.22) 0%, rgba(8, 52, 50, 0.68) 100%);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(227, 240, 238, 0.16);
+  box-shadow: 0 16px 38px -16px rgba(0, 0, 0, 0.42);
 }
 
 .admin-tabs-card {
-  background-color: #147E79;
-  border: 1px solid rgba(231, 220, 195, 0.3);
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+  background-color: rgba(8, 48, 46, 0.82);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(227, 240, 238, 0.14);
+  box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.34);
 }
 
 .admin-module-card {
-  background: linear-gradient(145deg, #147E79 0%, #0D5B57 100%);
-  border: 1px solid rgba(231, 220, 195, 0.3);
-  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.2);
+  background: linear-gradient(160deg, rgba(13, 74, 71, 0.68) 0%, rgba(8, 42, 40, 0.88) 100%);
+  border: 1px solid rgba(227, 240, 238, 0.14);
+  box-shadow: 0 14px 34px -14px rgba(0, 0, 0, 0.36);
+  transition: border-color 0.22s ease;
+
+  &:hover {
+    border-color: rgba(227, 240, 238, 0.24);
+  }
 }
 
 .admin-sub-card {
-  background-color: #0D5B57;
-  border: 1px solid rgba(231, 220, 195, 0.25);
+  background-color: rgba(6, 33, 31, 0.78);
+  border: 1px solid rgba(227, 240, 238, 0.14);
 }
 
 .admin-kpi-card {
-  background: linear-gradient(145deg, #147E79 0%, #0D5B57 100%);
-  border: 1px solid rgba(231, 220, 195, 0.35);
+  background: linear-gradient(145deg, rgba(20, 126, 121, 0.28) 0%, rgba(8, 44, 42, 0.88) 100%);
+  border: 1px solid rgba(227, 240, 238, 0.18);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Inputs & Form Controls */
 .admin-input {
-  background-color: #0D5B57 !important;
-  border: 1px solid rgba(231, 220, 195, 0.3) !important;
-  color: #FFFFFF !important;
+  background-color: rgba(6, 32, 30, 0.92) !important;
+  border: 1px solid rgba(227, 240, 238, 0.2) !important;
+  border-radius: 10px !important;
+  color: #F4FAF9 !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 
   &::placeholder {
-    color: rgba(255, 255, 255, 0.4) !important;
+    color: rgba(227, 240, 238, 0.48) !important;
   }
 
   &:focus {
-    background-color: #083E3B !important;
-    border-color: $accent-turquoise !important;
-    box-shadow: 0 0 0 0.25rem rgba(231, 220, 195, 0.25) !important;
+    background-color: #052220 !important;
+    border-color: #62C2BC !important;
+    box-shadow: 0 0 0 3px rgba(20, 126, 121, 0.28) !important;
     color: #FFFFFF !important;
   }
 }
 
-/* Tablas */
+/* Tablas en Sentence Case y Tabular Nums */
 .admin-table {
-  color: #FFFFFF;
+  color: #F4FAF9;
+  font-variant-numeric: tabular-nums;
   --bs-table-bg: transparent;
-  --bs-table-color: #FFFFFF;
-  --bs-table-border-color: rgba(231, 220, 195, 0.15);
+  --bs-table-color: #F4FAF9;
+  --bs-table-border-color: rgba(227, 240, 238, 0.13);
 
   thead {
-    background-color: #0D5B57;
-    border-bottom: 2px solid rgba(231, 220, 195, 0.4);
+    background-color: rgba(13, 91, 87, 0.75);
+    border-bottom: 1.5px solid rgba(227, 240, 238, 0.24);
 
     th {
-      color: $accent-turquoise;
-      font-size: 0.85rem;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      padding: 1rem 0.75rem;
+      color: #E3F0EE;
+      font-size: 0.82rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      padding: 0.9rem 0.75rem;
     }
   }
 
   tbody tr {
-    transition: background-color 0.2s ease;
+    transition: background-color 0.18s ease;
 
     &:hover {
-      background-color: rgba(231, 220, 195, 0.08) !important;
+      background-color: rgba(227, 240, 238, 0.07) !important;
     }
 
     td {
-      padding: 1rem 0.75rem;
-      border-bottom: 1px solid rgba(231, 220, 195, 0.15);
+      padding: 0.95rem 0.75rem;
+      border-bottom: 1px solid rgba(227, 240, 238, 0.12);
     }
   }
 }
@@ -6819,7 +7378,7 @@ $accent-turquoise: #E7DCC3;
 .admin-pill-badge {
   background-color: #0D5B57;
   color: #FFFFFF;
-  border: 1px solid rgba(231, 220, 195, 0.3);
+  border: 1px solid rgba(227, 240, 238, 0.26);
 }
 
 .bg-emerald {
@@ -6836,39 +7395,39 @@ $accent-turquoise: #E7DCC3;
 
 /* Tabs & 2-Group Workspace Switcher */
 .admin-group-switcher {
-  border-bottom: 1px solid rgba(231, 220, 195, 0.18);
+  border-bottom: 1px solid rgba(227, 240, 238, 0.14);
   padding-bottom: 12px;
 }
 
 .admin-group-btn {
-  background-color: rgba(13, 91, 87, 0.65);
-  border: 1px solid rgba(231, 220, 195, 0.22);
-  color: #FFFFFF;
+  background-color: rgba(13, 91, 87, 0.45);
+  border: 1px solid rgba(227, 240, 238, 0.16);
+  color: #F4FAF9;
   cursor: pointer;
-  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
 
   &:hover {
-    background-color: rgba(231, 220, 195, 0.14);
-    border-color: rgba(231, 220, 195, 0.45);
+    background-color: rgba(227, 240, 238, 0.12);
+    border-color: rgba(227, 240, 238, 0.36);
   }
 
   &:active {
-    transform: scale(0.96);
+    transform: scale(0.985);
   }
 
   &.active {
-    background-color: $accent-turquoise;
-    border-color: $accent-turquoise;
-    color: #0D5B57;
-    box-shadow: 0 6px 20px -4px rgba(0, 0, 0, 0.22);
+    background-color: #E3F0EE;
+    border-color: #E3F0EE;
+    color: #083432;
+    box-shadow: 0 8px 22px -6px rgba(0, 0, 0, 0.26);
 
     .admin-group-icon {
       background-color: #0D5B57;
-      color: $accent-turquoise;
+      color: #E3F0EE;
     }
 
     .admin-group-sub {
-      color: rgba(13, 91, 87, 0.85);
+      color: rgba(8, 52, 50, 0.8);
     }
   }
 }
@@ -6880,18 +7439,18 @@ $accent-turquoise: #E7DCC3;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.15rem;
-  background-color: rgba(231, 220, 195, 0.14);
-  color: $accent-turquoise;
+  font-size: 1.12rem;
+  background-color: rgba(227, 240, 238, 0.12);
+  color: #E3F0EE;
   flex-shrink: 0;
-  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .admin-group-sub {
   display: block;
-  color: rgba(255, 255, 255, 0.78);
-  font-size: 0.78rem;
-  line-height: 1.3;
+  color: rgba(227, 240, 238, 0.76);
+  font-size: 0.8rem;
+  line-height: 1.35;
 }
 
 .admin-subtabs-wrap {
@@ -6901,29 +7460,29 @@ $accent-turquoise: #E7DCC3;
 }
 
 .nav-pills .nav-link {
-  color: #FFFFFF;
-  background-color: rgba(13, 91, 87, 0.45);
-  border: 1px solid rgba(231, 220, 195, 0.14);
+  color: #E3F0EE;
+  background-color: rgba(13, 91, 87, 0.38);
+  border: 1px solid rgba(227, 240, 238, 0.12);
   font-size: 0.85rem;
-  letter-spacing: 0.02em;
-  transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  letter-spacing: 0.01em;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   
   &:hover {
-    background-color: rgba(231, 220, 195, 0.16);
-    border-color: rgba(231, 220, 195, 0.38);
-    color: $accent-turquoise;
+    background-color: rgba(227, 240, 238, 0.14);
+    border-color: rgba(227, 240, 238, 0.34);
+    color: #FFFFFF;
   }
 
   &:active {
-    transform: scale(0.96);
+    transform: scale(0.97);
   }
   
   &.active {
-    color: #0D5B57 !important;
-    background-color: $accent-turquoise !important;
-    border-color: $accent-turquoise !important;
+    color: #083432 !important;
+    background-color: #E3F0EE !important;
+    border-color: #E3F0EE !important;
     font-weight: 700 !important;
-    box-shadow: 0 4px 15px rgba(231, 220, 195, 0.35);
+    box-shadow: 0 4px 16px -4px rgba(0, 0, 0, 0.28);
   }
 }
 
@@ -6934,15 +7493,15 @@ $accent-turquoise: #E7DCC3;
   left: 0;
   width: 100vw;
   height: 100vh;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgba(5, 25, 24, 0.74);
   backdrop-filter: blur(8px);
   z-index: 1100;
 }
 
 .modal-card {
-  background: linear-gradient(145deg, #147E79 0%, #0D5B57 100%);
-  border: 1px solid rgba(231, 220, 195, 0.5);
-  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.6);
+  background: linear-gradient(150deg, #0E5450 0%, #083432 100%);
+  border: 1px solid rgba(227, 240, 238, 0.26);
+  box-shadow: 0 28px 64px -16px rgba(0, 0, 0, 0.62);
 }
 
 /* Toast */
@@ -6952,17 +7511,17 @@ $accent-turquoise: #E7DCC3;
   right: 2rem;
   z-index: 1200;
   min-width: 280px;
-  background: #147E79;
-  border: 1px solid $accent-turquoise;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  background: #0D5B57;
+  border: 1px solid rgba(227, 240, 238, 0.4);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
 }
 
 .text-monospace {
-  font-family: monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .transition-all {
-  transition: all 0.25s ease;
+  transition: background-color 0.22s ease, border-color 0.22s ease, color 0.22s ease, transform 0.22s ease;
 }
 
 .text-truncate-2 {
@@ -7120,6 +7679,44 @@ $accent-turquoise: #E7DCC3;
 .slide-fade-leave-to {
   transform: translateY(20px);
   opacity: 0;
+}
+
+.quote-formal-table {
+  width: 100%;
+  border-collapse: collapse;
+  background-color: #FFFFFF;
+  color: #111E1D;
+
+  thead tr {
+    background-color: #082826;
+  }
+
+  thead th {
+    background-color: #082826 !important;
+    color: #FFFFFF !important;
+    font-size: 0.67rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 9px 10px;
+    border: none !important;
+  }
+
+  tbody tr {
+    border-bottom: 1px solid #E3ECE9;
+
+    &:last-child {
+      border-bottom: none;
+    }
+  }
+
+  tbody td {
+    background-color: transparent !important;
+    color: #111E1D;
+    padding: 10px;
+    vertical-align: middle;
+    border: none !important;
+  }
 }
 
 @media print {

@@ -135,16 +135,6 @@ const formatCurrency = (val: number, currency: string = 'CLP') => {
   return new Intl.NumberFormat('es-CL', { style: 'currency', currency, maximumFractionDigits: 0 }).format(val);
 };
 
-const formatDifficulty = (diff?: string) => {
-  if (!diff) return 'Fácil';
-  const map: Record<string, string> = {
-    easy: 'Fácil',
-    moderate: 'Moderada',
-    hard: 'Alta Exigencia'
-  };
-  return map[diff] || diff;
-};
-
 const formattedIncluded = computed(() => {
   if (!props.experience || !props.experience.included) return [];
   const langsStr = formatLanguages(props.experience.languages);
@@ -294,14 +284,11 @@ const goToWhatsApp = (expTitle: string) => {
               <!-- Metadatos y Botón de Salto Rápido a Reserva -->
               <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
                 <div class="d-flex align-items-center flex-wrap gap-2">
-                  <span class="badge px-3 py-2 rounded-pill font-sans text-uppercase tracking-wide fw-bold" style="background-color: #147E79; color: #E7DCC3; font-size: 0.75rem;">
+                  <span class="badge px-3 py-2 rounded-pill font-sans text-uppercase tracking-wide fw-bold" style="background-color: #147E79; color: #CFE6E3; font-size: 0.75rem;">
                     {{ experience.categories ? experience.categories[0] : 'EXPERIENCIA' }}
                   </span>
                   <span class="small fw-semibold" style="color: #147E79 !important;">
                     <i class="bi bi-clock me-1 text-accent"></i> {{ experience.duration.value }} {{ experience.duration.unit === 'hours' ? 'horas' : 'días' }}
-                  </span>
-                  <span class="small fw-semibold" style="color: #147E79 !important;">
-                    <i class="bi bi-bar-chart-fill me-1 text-accent"></i> {{ formatDifficulty(experience.difficulty) }}
                   </span>
                   <span v-if="experience.languages && experience.languages.length" class="small fw-semibold d-inline-flex align-items-center" style="color: #147E79 !important;">
                     <i class="bi bi-translate me-1 text-accent"></i> {{ formatLanguages(experience.languages) }}
@@ -311,7 +298,7 @@ const goToWhatsApp = (expTitle: string) => {
                 <button 
                   type="button" 
                   class="btn btn-sm rounded-pill px-3 py-1 fw-bold text-decoration-none shadow-sm d-inline-flex align-items-center gap-2 border-0" 
-                  style="background-color: #E7DCC3; color: #0D5B57; font-size: 0.82rem;"
+                  style="background-color: #CFE6E3; color: #0D5B57; font-size: 0.82rem;"
                   @click="scrollToReservation"
                 >
                   <i class="bi bi-calendar2-check-fill"></i> Ir a Configurar Reserva ↓
@@ -319,7 +306,7 @@ const goToWhatsApp = (expTitle: string) => {
               </div>
 
               <!-- Título y Bajada -->
-              <h2 class="font-brush fw-bold display-5 mb-2 mt-1" style="color: #147E79 !important; font-family: 'Caveat', cursive !important;">
+              <h2 class="font-serif fw-semibold display-5 mb-2 mt-1" style="color: #147E79 !important;">
                 {{ experience.title }}
               </h2>
               <p class="lead mb-4 fw-semibold" style="color: #232323 !important; font-size: 1.15rem;">
@@ -395,10 +382,10 @@ const goToWhatsApp = (expTitle: string) => {
             <div id="modal-reservation-box" class="custom-modal-sidebar p-4 p-md-5">
               
               <div class="mb-4 text-center text-md-start">
-                <span class="badge fw-bold px-3 py-1 mb-2 text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.1em; background-color: #E7DCC3; color: #0D5B57;">
+                <span class="badge fw-bold px-3 py-1 mb-2 text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.1em; background-color: #CFE6E3; color: #0D5B57;">
                   Área de Reserva Segura
                 </span>
-                <h3 class="font-brush fw-bold display-6 mb-1 text-white" style="font-family: 'Caveat', cursive !important;">
+                <h3 class="font-serif fw-semibold display-6 mb-1 text-white">
                   Configura tu Viaje
                 </h3>
                 <p class="small text-white text-opacity-75 mb-0">
@@ -411,9 +398,9 @@ const goToWhatsApp = (expTitle: string) => {
                 <!-- Columna Izquierda: Fecha y Pasajeros -->
                 <div class="col-md-6 d-flex flex-column gap-3">
                   <!-- Selector de Fecha -->
-                  <div class="p-3 rounded-4" style="background-color: #0A4744; border: 1px solid rgba(231, 220, 195, 0.35);">
+                  <div class="p-3 rounded-4" style="background-color: #0A4744; border: 1px solid rgba(207, 230, 227, 0.35);">
                     <label for="modal-date-input" class="form-label small fw-bold text-white mb-2 d-flex align-items-center" style="color: #FFFFFF !important;">
-                      <i class="bi bi-calendar-event me-2" style="color: #E7DCC3;"></i>Fecha de Excursión
+                      <i class="bi bi-calendar-event me-2" style="color: #CFE6E3;"></i>Fecha de Excursión
                     </label>
                     <AvailabilityDatePicker
                       input-id="modal-date-input"
@@ -429,10 +416,10 @@ const goToWhatsApp = (expTitle: string) => {
                   </div>
 
                   <!-- Selector de Pasajeros (+ / -) -->
-                  <div class="p-3 rounded-4" style="background-color: #0A4744; border: 1px solid rgba(231, 220, 195, 0.35);">
+                  <div class="p-3 rounded-4" style="background-color: #0A4744; border: 1px solid rgba(207, 230, 227, 0.35);">
                     <label class="form-label small fw-bold text-white mb-2 d-flex justify-content-between align-items-center" style="color: #FFFFFF !important;">
-                      <span><i class="bi bi-people-fill me-2" style="color: #E7DCC3;"></i>Número de Pasajeros</span>
-                      <span class="badge fw-bold" style="background-color: #E7DCC3; color: #0D5B57;">{{ modalPax }} {{ modalPax === 1 ? 'persona' : 'personas' }}</span>
+                      <span><i class="bi bi-people-fill me-2" style="color: #CFE6E3;"></i>Número de Pasajeros</span>
+                      <span class="badge fw-bold" style="background-color: #CFE6E3; color: #0D5B57;">{{ modalPax }} {{ modalPax === 1 ? 'persona' : 'personas' }}</span>
                     </label>
                     <div class="d-flex align-items-center justify-content-between gap-2">
                       <button 
@@ -465,7 +452,7 @@ const goToWhatsApp = (expTitle: string) => {
 
                 <!-- Columna Derecha: Tarifa y Totales -->
                 <div class="col-md-6">
-                  <div class="price-box-card rounded-4 p-4 shadow-sm h-100 d-flex flex-column justify-content-between" style="background-color: #0D5B57; border: 1px solid rgba(231, 220, 195, 0.35);">
+                  <div class="price-box-card rounded-4 p-4 shadow-sm h-100 d-flex flex-column justify-content-between" style="background-color: #0D5B57; border: 1px solid rgba(207, 230, 227, 0.35);">
                     <div>
                       <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-25">
                         <span class="small text-white fw-semibold" style="color: #FFFFFF !important;">Tarifa por persona</span>
@@ -473,11 +460,11 @@ const goToWhatsApp = (expTitle: string) => {
                       </div>
                       <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-25">
                         <span class="small text-white fw-semibold" style="color: #FFFFFF !important;">Cantidad de viajeros</span>
-                        <span class="fw-bold" style="color: #E7DCC3;">× {{ modalPax }}</span>
+                        <span class="fw-bold" style="color: #CFE6E3;">× {{ modalPax }}</span>
                       </div>
                       <div v-if="experience.languages && experience.languages.length" class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-white border-opacity-25">
                         <span class="small text-white fw-semibold" style="color: #FFFFFF !important;">Idiomas de guiado</span>
-                        <span class="fw-bold text-end" style="color: #E7DCC3; font-size: 0.88rem;"><i class="bi bi-translate me-1"></i>{{ formatLanguages(experience.languages) }}</span>
+                        <span class="fw-bold text-end" style="color: #CFE6E3; font-size: 0.88rem;"><i class="bi bi-translate me-1"></i>{{ formatLanguages(experience.languages) }}</span>
                       </div>
                     </div>
                     
@@ -488,7 +475,7 @@ const goToWhatsApp = (expTitle: string) => {
                       </div>
                       <div class="text-end">
                         <span class="d-block small text-white fw-semibold" style="font-size: 0.78rem; color: #FFFFFF !important;">USD {{ formatCurrency(totalModalPriceUSD, 'USD') }}</span>
-                        <span class="d-block small fw-bold" style="font-size: 0.78rem; color: #E7DCC3;">BRL {{ formatCurrency(totalModalPriceBRL, 'BRL') }}</span>
+                        <span class="d-block small fw-bold" style="font-size: 0.78rem; color: #CFE6E3;">BRL {{ formatCurrency(totalModalPriceBRL, 'BRL') }}</span>
                       </div>
                     </div>
                   </div>
@@ -520,12 +507,17 @@ const goToWhatsApp = (expTitle: string) => {
                   </div>
                 </div>
                 
-                <button class="btn btn-whatsapp-custom w-100 py-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm" @click="goToWhatsApp(experience.title)">
-                  <i class="bi bi-whatsapp fs-5"></i> Reservar vía Transferencia / WhatsApp
+                <button
+                  class="btn btn-whatsapp-custom w-100 py-3 px-4 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2 shadow-sm rounded-pill"
+                  style="background: linear-gradient(135deg, #178F89 0%, #0F736E 100%); border: 1px solid rgba(207, 230, 227, 0.5);"
+                  @click="goToWhatsApp(experience.title)"
+                >
+                  <i class="bi bi-whatsapp fs-5" aria-hidden="true"></i>
+                  <span>Reservar vía Transferencia</span>
                 </button>
                 
                 <div class="d-flex align-items-center justify-content-center gap-2 text-white small mt-1 fw-medium" style="color: #FFFFFF !important;">
-                  <i class="bi bi-shield-lock-fill" style="color: #E7DCC3;"></i>
+                  <i class="bi bi-shield-lock-fill" style="color: #CFE6E3;"></i>
                   <span>Transacción protegida por cifrado SSL 256-bit y Webpay Oficial</span>
                 </div>
 
