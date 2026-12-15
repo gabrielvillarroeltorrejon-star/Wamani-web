@@ -319,7 +319,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="app-layout" :class="{ 'wamani-theme-light': isLightThemeRoute }">
+  <div class="app-layout" :class="{ 'wamani-theme-light': isLightThemeRoute, 'wamani-theme-dark': !isLightThemeRoute }">
     <a href="#main-content" class="visually-hidden-focusable position-fixed top-0 start-0 m-2 px-3 py-2 rounded-3 bg-dark text-white fw-bold" style="z-index: 2100;">
       Saltar al contenido principal
     </a>
@@ -721,6 +721,11 @@ onUnmounted(() => {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+}
+
+.wamani-theme-dark {
+  background-color: #072624;
+  color: #F4FAF9;
 }
 
 main {

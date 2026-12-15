@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import HomeView from '@/views/home/HomeView.vue'
 
 const DEFAULT_TITLE = 'WAMANI EXPERIENCE | Expediciones y Turismo Aventura en Chile'
 const DEFAULT_DESCRIPTION =
@@ -11,7 +12,7 @@ const router = createRouter({
     {
       path: '/',
       name: 'home',
-      component: () => import('@/views/home/HomeView.vue'),
+      component: HomeView,
       meta: {
         title: DEFAULT_TITLE,
         description: DEFAULT_DESCRIPTION,

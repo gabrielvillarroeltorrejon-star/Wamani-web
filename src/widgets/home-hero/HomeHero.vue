@@ -203,7 +203,7 @@ onUnmounted(() => {
   object-fit: cover;
   object-position: 50% 42%;
   opacity: 0;
-  transition: opacity 0.7s ease;
+  transition: opacity 0.3s ease;
   pointer-events: none;
   filter: contrast(1.03) brightness(0.95);
 
