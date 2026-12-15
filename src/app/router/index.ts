@@ -132,18 +132,14 @@ const router = createRouter({
       }
     }
   ],
-  scrollBehavior(to, _from, savedPosition) {
+  scrollBehavior(to) {
     if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('wamani_scroll_top') === '1') {
       return { top: 0, left: 0 }
     }
     if (to.hash) {
       return { el: to.hash, behavior: 'smooth' }
     }
-    if (savedPosition) {
-      return savedPosition
-    } else {
-      return { top: 0, behavior: 'smooth' }
-    }
+    return { top: 0, left: 0 }
   }
 })
 

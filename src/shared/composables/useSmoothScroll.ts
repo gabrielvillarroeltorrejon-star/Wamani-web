@@ -68,6 +68,11 @@ export function useSmoothScroll({ disabled }: UseSmoothScrollOptions) {
 
     lenis.on('scroll', ScrollTrigger.update);
 
+    if (!window.location.hash) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+      lenis.scrollTo(0, { immediate: true, force: true });
+    }
+
     rafCallback = (time: number) => {
       lenis?.raf(time * 1000);
     };
@@ -84,8 +89,13 @@ export function useSmoothScroll({ disabled }: UseSmoothScrollOptions) {
 
   const scrollTo = (target: string | number | HTMLElement, immediate = false) => {
     if (lenis && !disabled.value) {
-      lenis.scrollTo(target, { immediate });
-    } else if (typeof window !== 'undefined') {
+      lenis.scrollTo(target, { immediate, force: immediate });
+    }
+    if (immediate && target === 0 && typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    } else if ((!lenis || disabled.value) && typeof window !== 'undefined') {
       if (typeof target === 'number') {
         window.scrollTo({ top: target, behavior: immediate ? 'instant' as ScrollBehavior : 'smooth' });
       }

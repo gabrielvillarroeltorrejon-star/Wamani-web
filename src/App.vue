@@ -31,7 +31,7 @@ const cartStore = useCartStore()
 
 const isLightThemeRoute = computed(() => route.name !== 'admin')
 const isSmoothScrollDisabled = computed(() => route.name === 'admin')
-useSmoothScroll({ disabled: isSmoothScrollDisabled })
+const { scrollTo: smoothScrollTo } = useSmoothScroll({ disabled: isSmoothScrollDisabled })
 
 const activeNavSection = computed(() => {
   if (route.hash === '#opiniones') return 'reviews'
@@ -83,6 +83,10 @@ watch(() => route.fullPath, () => {
   isDesktopLangOpen.value = false
   isMobileLangOpen.value = false
   runtimeError.value = null
+  if (!route.hash) {
+    scrollToTopNow()
+    requestAnimationFrame(() => scrollToTopNow())
+  }
 })
 
 onErrorCaptured((err) => {
@@ -150,6 +154,7 @@ const clearScrollTopGuard = () => {
 }
 
 const scrollToTopNow = () => {
+  smoothScrollTo(0, true)
   window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior })
   document.documentElement.scrollTop = 0
   document.body.scrollTop = 0
@@ -274,8 +279,19 @@ const handleDocumentClick = (e: MouseEvent) => {
   }
 }
 
+const handlePageShow = () => {
+  if (!window.location.hash) {
+    scrollToTopNow()
+    requestAnimationFrame(() => scrollToTopNow())
+  }
+}
+
 onMounted(() => {
+  if ('scrollRestoration' in window.history) {
+    window.history.scrollRestoration = 'manual'
+  }
   window.addEventListener('scroll', handleScroll, { passive: true })
+  window.addEventListener('pageshow', handlePageShow)
   document.addEventListener('click', handleDocumentClick)
   handleScroll()
 
@@ -288,15 +304,10 @@ onMounted(() => {
   } catch {}
 
   if (shouldResetScrollTop) {
-    if ('scrollRestoration' in window.history) {
-      window.history.scrollRestoration = 'manual'
-    }
     pinScrollToTop()
-    setTimeout(() => {
-      if ('scrollRestoration' in window.history) {
-        window.history.scrollRestoration = 'auto'
-      }
-    }, 1600)
+  } else if (!window.location.hash) {
+    scrollToTopNow()
+    requestAnimationFrame(() => scrollToTopNow())
   }
 
   // Solo cargar traductor automáticamente si el visitante ya tiene preferencia guardada distinta a español
@@ -309,6 +320,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('scroll', handleScroll)
+  window.removeEventListener('pageshow', handlePageShow)
   document.removeEventListener('click', handleDocumentClick)
   clearScrollTopGuard()
   if (langRetryTimer) {
