@@ -46,7 +46,6 @@ const loginErrorMsg = ref('');
 const isLoggingIn = ref(false);
 const isCheckingSession = ref(true);
 const isSyncingCloud = ref(false);
-const isMigratingMedia = ref(false);
 
 const verifyAdminWriteAccess = async (accessToken?: string): Promise<{ authorized: boolean; error?: string }> => {
   if (!supabase) {
@@ -127,6 +126,9 @@ const activateAdminSession = async (accessToken?: string, email?: string) => {
     console.warn('Aviso al cargar reservas admin:', bookingsRes.error);
   }
   fetchSavedQuotes();
+  if (contentStore.hasLegacyEmbeddedImages) {
+    contentStore.migrateLegacyEmbeddedImages('all').catch(() => {});
+  }
   return true;
 };
 
@@ -184,29 +186,6 @@ const handleManualCloudSync = async () => {
     triggerToast(`Error al sincronizar con la nube: ${err?.message || 'Error de conexión'}`, 'error');
   } finally {
     isSyncingCloud.value = false;
-  }
-};
-
-const handleMigrateLegacyMedia = async () => {
-  if (isMigratingMedia.value) return;
-  isMigratingMedia.value = true;
-  triggerToast('Optimizando y subiendo fotos heredadas a Supabase Storage...', 'warning');
-  try {
-    const res = await contentStore.migrateLegacyEmbeddedImages('all');
-    if (res.ok) {
-      triggerToast(
-        res.migratedCount > 0
-          ? `¡Listo! Se optimizaron y migraron ${res.migratedCount} fotos a la nube.`
-          : 'No se encontraron fotos heredadas pendientes de migración.',
-        'success'
-      );
-    } else {
-      triggerToast(`Migración parcial (${res.migratedCount} migradas). Error: ${res.error}`, 'error');
-    }
-  } catch (err: any) {
-    triggerToast(`Error migrando fotos: ${err?.message || ''}`, 'error');
-  } finally {
-    isMigratingMedia.value = false;
   }
 };
 
@@ -3397,29 +3376,6 @@ const saveEditGalleryForm = async () => {
             <i class="bi bi-box-arrow-right me-1"></i> Salir
           </button>
         </div>
-      </div>
-
-      <!-- AVISO DE FOTOS HEREDADAS EMBEBIDAS EN BASE64 -->
-      <div
-        v-if="contentStore.hasLegacyEmbeddedImages"
-        class="alert d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 rounded-4 mb-4 border-0 shadow-sm"
-        style="background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(251, 191, 36, 0.42) !important; color: #FEF3C7;"
-      >
-        <div class="small">
-          <i class="bi bi-exclamation-triangle-fill me-2 text-warning"></i>
-          <strong>Se detectaron imágenes heredadas incrustadas (Base64).</strong>
-          Estas hacen que el catálogo pese casi 4 MB y ralentizan el guardado. Puedes optimizarlas y migrarlas a Supabase Storage con un clic.
-        </div>
-        <button
-          type="button"
-          class="btn btn-warning btn-sm fw-bold text-dark text-nowrap px-3 py-2"
-          :disabled="isMigratingMedia"
-          @click="handleMigrateLegacyMedia"
-        >
-          <span v-if="isMigratingMedia" class="spinner-border spinner-border-sm me-2"></span>
-          <i v-else class="bi bi-cloud-arrow-up-fill me-1"></i>
-          {{ isMigratingMedia ? 'Optimizando fotos...' : 'Optimizar fotos heredadas' }}
-        </button>
       </div>
 
       <!-- TABS CONTROL: 2-GROUP WORKSPACE SWITCHER -->
