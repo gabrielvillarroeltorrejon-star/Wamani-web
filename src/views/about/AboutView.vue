@@ -10,7 +10,7 @@ const contentStore = useContentStore();
     <!-- Hero Editorial Panorámico -->
     <section
       class="about-hero position-relative d-flex align-items-end"
-      :style="`background-image: url(${contentStore.content.about.heroImage || '/961c6329-cc6b-4e0d-bff5-df7f6ce1f26b.jpg'})`"
+      :style="{ backgroundImage: `url(&quot;${contentStore.content.about.heroImage || '/961c6329-cc6b-4e0d-bff5-df7f6ce1f26b.jpg'}&quot;)` }"
     >
       <div class="overlay position-absolute top-0 start-0 w-100 h-100" aria-hidden="true"></div>
       <div class="about-hero-mist position-absolute bottom-0 start-0 w-100 z-1" aria-hidden="true"></div>

@@ -38,22 +38,96 @@ const contentStore = useContentStore();
 
 // Security / Authentication State (Supabase Auth JWT)
 const isAuthenticated = ref(false);
+const adminUserEmail = ref('');
 const adminEmail = ref('');
 const adminPassword = ref('');
 const loginError = ref(false);
 const loginErrorMsg = ref('');
 const isLoggingIn = ref(false);
 const isCheckingSession = ref(true);
+const isSyncingCloud = ref(false);
+const isMigratingMedia = ref(false);
 
-const activateAdminSession = async () => {
+const verifyAdminWriteAccess = async (accessToken?: string): Promise<{ authorized: boolean; error?: string }> => {
+  if (!supabase) {
+    return { authorized: false, error: 'Supabase Auth no está configurado en este entorno.' };
+  }
+  let token = accessToken || '';
+  if (!token) {
+    try {
+      const { data } = await supabase.auth.getSession();
+      token = data?.session?.access_token || '';
+    } catch {
+      token = '';
+    }
+  }
+  if (!token) {
+    return { authorized: false, error: 'No hay sesión activa válida.' };
+  }
+
+  try {
+    const res = await fetch('/api/admin-content', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (res.status === 401 || res.status === 403) {
+      let msg = 'Tu cuenta no tiene permisos de administrador en Supabase.';
+      try {
+        const payload = await res.json();
+        if (payload?.error) msg = payload.error;
+      } catch {}
+      return { authorized: false, error: msg };
+    }
+    if (res.ok) {
+      const payload = await res.json();
+      if (payload?.authorized === true) {
+        return { authorized: true };
+      }
+      return { authorized: false, error: payload?.error || 'Cuenta sin permisos administrativos.' };
+    }
+  } catch {
+    // Fallback al RPC directo si el endpoint serverless aún no responde (ej. preview estático)
+  }
+
+  try {
+    const { data: isAdminRpc, error: rpcErr } = await supabase.rpc('is_admin');
+    if (!rpcErr && isAdminRpc === false) {
+      return {
+        authorized: false,
+        error: 'Tu cuenta no está registrada como administrador en public.admin_users en Supabase.'
+      };
+    }
+  } catch {
+    // Continuar solo si el RPC no existe en local
+  }
+  return { authorized: true };
+};
+
+const activateAdminSession = async (accessToken?: string, email?: string) => {
+  const perm = await verifyAdminWriteAccess(accessToken);
+  if (!perm.authorized) {
+    if (supabase) await supabase.auth.signOut();
+    isAuthenticated.value = false;
+    adminUserEmail.value = '';
+    loginError.value = true;
+    loginErrorMsg.value = perm.error || 'Tu cuenta no tiene permisos de administrador.';
+    return false;
+  }
+
   isAuthenticated.value = true;
+  if (email) adminUserEmail.value = email;
   loginError.value = false;
   loginErrorMsg.value = '';
-  const res = await contentStore.fetchAdminBookings();
-  if (!res.ok && res.error) {
-    console.warn('Aviso al cargar reservas admin:', res.error);
+
+  const [, bookingsRes] = await Promise.all([
+    contentStore.syncFromSupabase(),
+    contentStore.fetchAdminBookings()
+  ]);
+  if (!bookingsRes.ok && bookingsRes.error) {
+    console.warn('Aviso al cargar reservas admin:', bookingsRes.error);
   }
   fetchSavedQuotes();
+  return true;
 };
 
 const handleLogin = async () => {
@@ -81,7 +155,7 @@ const handleLogin = async () => {
     }
 
     adminPassword.value = '';
-    await activateAdminSession();
+    await activateAdminSession(data.session.access_token, data.user?.email || adminEmail.value.trim());
   } catch {
     loginError.value = true;
     loginErrorMsg.value = 'Error de conexión al verificar credenciales.';
@@ -95,6 +169,45 @@ const handleLogout = async () => {
     await supabase.auth.signOut();
   }
   isAuthenticated.value = false;
+  adminUserEmail.value = '';
+};
+
+const handleManualCloudSync = async () => {
+  if (isSyncingCloud.value) return;
+  isSyncingCloud.value = true;
+  try {
+    await contentStore.syncFromSupabase();
+    await contentStore.fetchAdminBookings();
+    fetchSavedQuotes();
+    triggerToast('Datos sincronizados correctamente desde Supabase.', 'success');
+  } catch (err: any) {
+    triggerToast(`Error al sincronizar con la nube: ${err?.message || 'Error de conexión'}`, 'error');
+  } finally {
+    isSyncingCloud.value = false;
+  }
+};
+
+const handleMigrateLegacyMedia = async () => {
+  if (isMigratingMedia.value) return;
+  isMigratingMedia.value = true;
+  triggerToast('Optimizando y subiendo fotos heredadas a Supabase Storage...', 'warning');
+  try {
+    const res = await contentStore.migrateLegacyEmbeddedImages('all');
+    if (res.ok) {
+      triggerToast(
+        res.migratedCount > 0
+          ? `¡Listo! Se optimizaron y migraron ${res.migratedCount} fotos a la nube.`
+          : 'No se encontraron fotos heredadas pendientes de migración.',
+        'success'
+      );
+    } else {
+      triggerToast(`Migración parcial (${res.migratedCount} migradas). Error: ${res.error}`, 'error');
+    }
+  } catch (err: any) {
+    triggerToast(`Error migrando fotos: ${err?.message || ''}`, 'error');
+  } finally {
+    isMigratingMedia.value = false;
+  }
 };
 
 // Tabs & Workspace Group State
@@ -135,15 +248,16 @@ onMounted(async () => {
   try {
     const { data } = await supabase.auth.getSession();
     if (data?.session) {
-      await activateAdminSession();
+      await activateAdminSession(data.session.access_token, data.session.user?.email || '');
     }
     supabase.auth.onAuthStateChange(async (_event, session) => {
       if (session) {
         if (!isAuthenticated.value) {
-          await activateAdminSession();
+          await activateAdminSession(session.access_token, session.user?.email || '');
         }
       } else {
         isAuthenticated.value = false;
+        adminUserEmail.value = '';
       }
     });
   } finally {
@@ -154,14 +268,18 @@ onMounted(async () => {
 
 // Notification State
 const toastMessage = ref('');
+const toastType = ref<'success' | 'error' | 'warning'>('success');
 const showToast = ref(false);
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
-const triggerToast = (msg: string) => {
+const triggerToast = (msg: string, type: 'success' | 'error' | 'warning' = 'success') => {
+  if (toastTimer) clearTimeout(toastTimer);
   toastMessage.value = msg;
+  toastType.value = type;
   showToast.value = true;
-  setTimeout(() => {
+  toastTimer = setTimeout(() => {
     showToast.value = false;
-  }, 3000);
+  }, type === 'error' ? 7000 : type === 'warning' ? 5000 : 3200);
 };
 
 // --- 1. EXPERIENCES CATALOG MANAGEMENT ---
@@ -176,7 +294,7 @@ const expForm = ref({
   subtitle: '',
   summary: '',
   description: '',
-  destinationId: 'Cordillera de Santiago',
+  destinationId: 'dest-cordillera-santiago',
   difficulty: 'moderate' as 'easy' | 'moderate' | 'hard' | 'expert',
   basePrice: 50000,
   childPrice: null as number | null,
@@ -288,15 +406,15 @@ const handleMultipleGalleryUpload = async (event: Event) => {
   const files = input.files;
   if (files && files.length > 0) {
     isUploadingGallery.value = true;
-    triggerToast(`Optimizando e importando ${files.length} fotos...`);
+    triggerToast(`Optimizando y subiendo ${files.length} fotos a la nube...`, 'warning');
     try {
       const urls = await uploadMultipleImagesToStorage(files, { maxWidth: 900, quality: 0.75, folder: 'gallery' });
       urls.forEach(url => {
         expForm.value.galleryUrls.push(url);
       });
-      triggerToast('¡Imágenes optimizadas y añadidas a la galería!');
+      triggerToast('¡Imágenes subidas y añadidas a la galería!');
     } catch (err: any) {
-      alert('Error al procesar imágenes: ' + (err.message || ''));
+      triggerToast(`Error al subir imágenes: ${err?.message || 'Revisa tu conexión y sesión admin.'}`, 'error');
     } finally {
       isUploadingGallery.value = false;
       input.value = '';
@@ -327,10 +445,14 @@ const filteredExperiences = computed(() => {
 
 // --- 1B. PAUSADOR Y CALENDARIO DE OPERACIÓN / CUPOS DIARIOS ---
 const handleToggleExpStatus = async (exp: Experience) => {
-  const nextStatus = await contentStore.toggleExperienceStatus(exp.id);
-  if (nextStatus === 'paused') {
+  const res = await contentStore.toggleExperienceStatus(exp.id);
+  if (!res.ok) {
+    triggerToast(`No se pudo cambiar el estado del tour: ${res.error || 'Error desconocido'}`, 'error');
+    return;
+  }
+  if (res.status === 'paused') {
     triggerToast(`Tour "${exp.title}" pausado (oculto del sitio público).`);
-  } else if (nextStatus === 'active') {
+  } else if (res.status === 'active') {
     triggerToast(`Tour "${exp.title}" reactivado y publicado nuevamente.`);
   }
 };
@@ -642,9 +764,17 @@ const saveExperienceAvailability = async () => {
     const payload: ExperienceAvailability | undefined = hasCustomAvailabilityRules(cleaned)
       ? cleaned
       : undefined;
-    await contentStore.updateExperienceAvailability(availabilityTargetExp.value.id, payload);
+    const res = await contentStore.updateExperienceAvailability(availabilityTargetExp.value.id, payload);
+    if (!res.ok) {
+      triggerToast(`No se pudo guardar el calendario: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
     showAvailabilityModal.value = false;
-    triggerToast(`Calendario y cupos de "${availabilityTargetExp.value.title}" guardados.`);
+    if (res.warning) {
+      triggerToast(res.warning, 'warning');
+    } else {
+      triggerToast(`Calendario y cupos de "${availabilityTargetExp.value.title}" guardados.`);
+    }
   } finally {
     isSavingAvailability.value = false;
   }
@@ -658,7 +788,7 @@ const openAddModal = () => {
     subtitle: '',
     summary: '',
     description: '',
-    destinationId: 'Cordillera de Santiago',
+    destinationId: 'dest-cordillera-santiago',
     difficulty: 'moderate',
     basePrice: 50000,
     childPrice: null,
@@ -741,13 +871,13 @@ const handleHeroBannerUpload = async (event: Event) => {
   const file = input.files?.[0];
   if (file) {
     isUploadingHero.value = true;
-    triggerToast('Optimizando fondo de cabecera panorámico...');
+    triggerToast('Optimizando y subiendo fondo de cabecera panorámico...', 'warning');
     try {
       const url = await uploadImageToStorageOrBase64(file, { maxWidth: 1440, quality: 0.78, folder: 'banners' });
       expForm.value.heroBannerUrl = url;
-      triggerToast('¡Fondo de cabecera optimizado y listo!');
+      triggerToast('¡Fondo de cabecera subido y listo!');
     } catch (err: any) {
-      alert('Error al procesar la imagen: ' + (err.message || ''));
+      triggerToast(`Error al subir banner: ${err?.message || 'Revisa tu sesión admin.'}`, 'error');
     } finally {
       isUploadingHero.value = false;
       input.value = '';
@@ -760,13 +890,13 @@ const handleImageUpload = async (event: Event) => {
   const file = input.files?.[0];
   if (file) {
     isUploadingCover.value = true;
-    triggerToast('Optimizando y procesando imagen de portada...');
+    triggerToast('Optimizando y subiendo imagen de portada...', 'warning');
     try {
       const url = await uploadImageToStorageOrBase64(file, { maxWidth: 1000, quality: 0.76, folder: 'covers' });
       expForm.value.coverImageUrl = url;
-      triggerToast('¡Imagen optimizada con éxito!');
+      triggerToast('¡Imagen de portada subida con éxito!');
     } catch (err: any) {
-      alert('Error al procesar la imagen: ' + (err.message || ''));
+      triggerToast(`Error al subir portada: ${err?.message || 'Revisa tu sesión admin.'}`, 'error');
     } finally {
       isUploadingCover.value = false;
       input.value = '';
@@ -836,13 +966,21 @@ const saveExperience = async () => {
         ? Math.max(1, Math.min(13, Math.floor(Number(expForm.value.childMaxAge) || 13)))
         : 13;
 
+    const matchedDest = (contentStore.content.destinations || []).find(
+      (d) => d.id === expForm.value.destinationId || d.name === expForm.value.destinationId
+    );
+    const existingExp = editingExpId.value
+      ? contentStore.experiences.find((e) => e.id === editingExpId.value)
+      : undefined;
+
     const parsedExp: Omit<Experience, 'id' | 'slug'> = {
-      status: 'active',
-      title: expForm.value.title,
+      status: existingExp?.status || 'active',
+      title: expForm.value.title.trim(),
       subtitle: expForm.value.subtitle,
       summary: expForm.value.summary,
       description: expForm.value.description,
-      destinationId: expForm.value.destinationId,
+      destinationId: matchedDest ? matchedDest.id : expForm.value.destinationId,
+      macroZone: matchedDest?.zoneId || existingExp?.macroZone || 'centro',
       difficulty: expForm.value.difficulty,
       pricing: {
         currency: 'CLP',
@@ -882,16 +1020,30 @@ const saveExperience = async () => {
     };
 
     if (modalMode.value === 'add') {
-      await contentStore.addExperience(parsedExp);
-      triggerToast('¡Servicio añadido al catálogo y publicado en la nube!');
+      const res = await contentStore.addExperience(parsedExp);
+      if (!res.ok) {
+        triggerToast(`No se pudo crear el tour en la nube: ${res.error || 'Error desconocido'}`, 'error');
+        return;
+      }
+      showExpModal.value = false;
+      triggerToast(
+        res.warning ? res.warning : '¡Servicio añadido al catálogo y publicado en la nube!',
+        res.warning ? 'warning' : 'success'
+      );
     } else if (editingExpId.value) {
-      await contentStore.updateExperience(editingExpId.value, parsedExp);
-      triggerToast('¡Servicio actualizado correctamente en la nube!');
+      const res = await contentStore.updateExperience(editingExpId.value, parsedExp);
+      if (!res.ok) {
+        triggerToast(`No se pudo actualizar el tour en la nube: ${res.error || 'Error desconocido'}`, 'error');
+        return;
+      }
+      showExpModal.value = false;
+      triggerToast(
+        res.warning ? res.warning : '¡Servicio actualizado correctamente en la nube!',
+        res.warning ? 'warning' : 'success'
+      );
     }
-
-    showExpModal.value = false;
   } catch (err: any) {
-    alert('Error al guardar el tour: ' + (err.message || ''));
+    triggerToast(`Error al guardar el tour: ${err?.message || 'Error desconocido'}`, 'error');
   } finally {
     isSavingExp.value = false;
   }
@@ -918,7 +1070,7 @@ const shareTourWhatsApp = (exp: Experience) => {
   window.open(`https://wa.me/?text=${text}`, '_blank');
 };
 
-const duplicateExperience = (exp: Experience) => {
+const duplicateExperience = async (exp: Experience) => {
   const cloned: Omit<Experience, 'id' | 'slug'> = {
     status: exp.status,
     title: `${exp.title} (Copia)`,
@@ -926,6 +1078,7 @@ const duplicateExperience = (exp: Experience) => {
     summary: exp.summary,
     description: exp.description,
     destinationId: exp.destinationId,
+    macroZone: exp.macroZone || 'centro',
     difficulty: exp.difficulty,
     pricing: { ...exp.pricing },
     coverImage: { ...exp.coverImage },
@@ -944,14 +1097,25 @@ const duplicateExperience = (exp: Experience) => {
     included: [...exp.included],
     notIncluded: [...exp.notIncluded]
   };
-  contentStore.addExperience(cloned);
-  triggerToast('¡Tour duplicado con éxito en el catálogo!');
+  const res = await contentStore.addExperience(cloned);
+  if (!res.ok) {
+    triggerToast(`No se pudo duplicar el tour: ${res.error || 'Error desconocido'}`, 'error');
+    return;
+  }
+  triggerToast(
+    res.warning ? res.warning : '¡Tour duplicado con éxito en el catálogo!',
+    res.warning ? 'warning' : 'success'
+  );
 };
 
-const deleteExp = (id: string) => {
+const deleteExp = async (id: string) => {
   if (confirm('¿Estás seguro de que deseas eliminar este servicio del catálogo?')) {
-    contentStore.deleteExperience(id);
-    triggerToast('Servicio eliminado.');
+    const res = await contentStore.deleteExperience(id);
+    if (!res.ok) {
+      triggerToast(`No se pudo eliminar el tour: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
+    triggerToast(res.warning ? res.warning : 'Servicio eliminado de la nube.', res.warning ? 'warning' : 'success');
   }
 };
 
@@ -959,6 +1123,9 @@ const deleteExp = (id: string) => {
 const showServiceItemModal = ref(false);
 const serviceItemMode = ref<'add' | 'edit'>('add');
 const editingServiceItemId = ref<string | null>(null);
+const isUploadingServiceCover = ref(false);
+const isUploadingServiceGallery = ref(false);
+const isSavingServiceItem = ref(false);
 
 const serviceItemForm = ref({
   id: '',
@@ -968,7 +1135,8 @@ const serviceItemForm = ref({
   descriptionRaw: '',
   targetAudience: '',
   characteristicsRaw: '',
-  galleryRaw: ''
+  galleryUrls: [] as string[],
+  galleryUrlInput: ''
 });
 
 const openAddServiceItemModal = () => {
@@ -982,7 +1150,8 @@ const openAddServiceItemModal = () => {
     descriptionRaw: '',
     targetAudience: '',
     characteristicsRaw: '',
-    galleryRaw: ''
+    galleryUrls: [],
+    galleryUrlInput: ''
   };
   showServiceItemModal.value = true;
 };
@@ -998,7 +1167,8 @@ const openEditServiceItemModal = (item: ServiceItem) => {
     descriptionRaw: item.description ? item.description.join('\n\n') : '',
     targetAudience: item.targetAudience || '',
     characteristicsRaw: item.characteristics ? item.characteristics.join('\n') : '',
-    galleryRaw: item.gallery ? item.gallery.join('\n') : ''
+    galleryUrls: Array.isArray(item.gallery) ? [...item.gallery] : [],
+    galleryUrlInput: ''
   };
   showServiceItemModal.value = true;
 };
@@ -1007,39 +1177,86 @@ const handleServiceCoverUpload = async (event: Event) => {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   if (file) {
-    triggerToast('Optimizando imagen de portada...');
+    isUploadingServiceCover.value = true;
+    triggerToast('Optimizando y subiendo portada del servicio...', 'warning');
     try {
       serviceItemForm.value.coverImage = await uploadImageToStorageOrBase64(file, { maxWidth: 1000, quality: 0.76, folder: 'services' });
-      triggerToast('¡Imagen optimizada y guardada!');
+      triggerToast('¡Imagen de portada subida con éxito!');
     } catch (err: any) {
-      alert('Error al procesar imagen: ' + (err.message || ''));
+      triggerToast(`Error al subir portada: ${err?.message || 'Revisa tu sesión admin.'}`, 'error');
     } finally {
+      isUploadingServiceCover.value = false;
       input.value = '';
     }
   }
 };
 
-const saveServiceItemForm = async () => {
-  const itemData: ServiceItem = {
-    id: serviceItemForm.value.id || `serv-${Date.now()}`,
-    title: serviceItemForm.value.title,
-    subtitle: serviceItemForm.value.subtitle,
-    coverImage: serviceItemForm.value.coverImage,
-    description: serviceItemForm.value.descriptionRaw.split('\n\n').map(p => p.trim()).filter(Boolean),
-    targetAudience: serviceItemForm.value.targetAudience,
-    characteristics: serviceItemForm.value.characteristicsRaw.split('\n').map(c => c.trim()).filter(Boolean),
-    gallery: serviceItemForm.value.galleryRaw.split('\n').map(g => g.trim()).filter(Boolean)
-  };
-
-  await contentStore.saveServiceItem(itemData);
-  triggerToast('¡Tarjeta de Inicio guardada con éxito!');
-  showServiceItemModal.value = false;
+const handleServiceGalleryUpload = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const files = input.files;
+  if (files && files.length > 0) {
+    isUploadingServiceGallery.value = true;
+    triggerToast(`Optimizando y subiendo ${files.length} foto(s) a la nube...`, 'warning');
+    try {
+      const urls = await uploadMultipleImagesToStorage(files, { maxWidth: 1000, quality: 0.78, folder: 'services' });
+      urls.forEach((url) => serviceItemForm.value.galleryUrls.push(url));
+      triggerToast('¡Fotos añadidas a la galería del servicio!');
+    } catch (err: any) {
+      triggerToast(`Error al subir fotos: ${err?.message || 'Revisa tu sesión admin.'}`, 'error');
+    } finally {
+      isUploadingServiceGallery.value = false;
+      input.value = '';
+    }
+  }
 };
 
-const deleteServiceItem = (id: string) => {
+const addServiceGalleryUrl = () => {
+  const url = serviceItemForm.value.galleryUrlInput.trim();
+  if (!url) return;
+  serviceItemForm.value.galleryUrls.push(url);
+  serviceItemForm.value.galleryUrlInput = '';
+  triggerToast('Foto añadida a la galería del servicio.');
+};
+
+const removeServiceGalleryImage = (idx: number) => {
+  serviceItemForm.value.galleryUrls.splice(idx, 1);
+};
+
+const saveServiceItemForm = async () => {
+  if (isSavingServiceItem.value || isUploadingServiceCover.value || isUploadingServiceGallery.value) return;
+  isSavingServiceItem.value = true;
+  try {
+    const itemData: ServiceItem = {
+      id: serviceItemForm.value.id || `serv-${Date.now()}`,
+      title: serviceItemForm.value.title.trim(),
+      subtitle: serviceItemForm.value.subtitle.trim(),
+      coverImage: serviceItemForm.value.coverImage.trim(),
+      description: serviceItemForm.value.descriptionRaw.split('\n\n').map(p => p.trim()).filter(Boolean),
+      targetAudience: serviceItemForm.value.targetAudience.trim(),
+      characteristics: serviceItemForm.value.characteristicsRaw.split('\n').map(c => c.trim()).filter(Boolean),
+      gallery: serviceItemForm.value.galleryUrls.map(g => g.trim()).filter(Boolean)
+    };
+
+    const res = await contentStore.saveServiceItem(itemData);
+    if (!res.ok) {
+      triggerToast(`No se pudo guardar la tarjeta en la nube: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
+    triggerToast('¡Tarjeta de Inicio guardada en la nube con éxito!');
+    showServiceItemModal.value = false;
+  } finally {
+    isSavingServiceItem.value = false;
+  }
+};
+
+const deleteServiceItem = async (id: string) => {
   if (confirm('¿Deseas eliminar esta tarjeta de la página de inicio?')) {
-    contentStore.deleteServiceItem(id);
-    triggerToast('Tarjeta eliminada.');
+    const res = await contentStore.deleteServiceItem(id);
+    if (!res.ok) {
+      triggerToast(`No se pudo eliminar la tarjeta: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
+    triggerToast('Tarjeta eliminada de la nube.');
   }
 };
 
@@ -1066,13 +1283,19 @@ watch(() => contentStore.content.home?.transport, (val) => {
 }, { immediate: true, deep: true });
 
 const saveTransportHeader = async () => {
-  await contentStore.updateTransportHeader({ ...transportHeaderForm.value });
-  triggerToast('¡Encabezado y Cotizador de Transporte actualizados con éxito!');
+  const res = await contentStore.updateTransportHeader({ ...transportHeaderForm.value });
+  if (!res.ok) {
+    triggerToast(`No se pudo guardar el encabezado de transporte: ${res.error || 'Error desconocido'}`, 'error');
+    return;
+  }
+  triggerToast('¡Encabezado y Cotizador de Transporte actualizados en la nube!');
 };
 
 const showTransportModal = ref(false);
 const transportModalMode = ref<'add' | 'edit'>('add');
 const editingTransportId = ref<string | null>(null);
+const isUploadingTransportImg = ref(false);
+const isSavingTransport = ref(false);
 
 const transportCardForm = ref<TransportServiceCard>({
   id: '',
@@ -1138,14 +1361,16 @@ const handleTransportImageUpload = async (event: Event) => {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   if (file) {
-    triggerToast('Optimizando fotografía del servicio...');
+    isUploadingTransportImg.value = true;
+    triggerToast('Optimizando y subiendo fotografía del servicio...', 'warning');
     try {
       const url = await uploadImageToStorageOrBase64(file, { maxWidth: 1000, quality: 0.76, folder: 'transport' });
       transportCardForm.value.imageUrl = url;
-      triggerToast('¡Fotografía optimizada y cargada!');
+      triggerToast('¡Fotografía subida y cargada!');
     } catch (err: any) {
-      alert('Error al procesar la imagen: ' + (err.message || ''));
+      triggerToast(`Error al subir imagen: ${err?.message || 'Revisa tu sesión admin.'}`, 'error');
     } finally {
+      isUploadingTransportImg.value = false;
       input.value = '';
     }
   }
@@ -1156,26 +1381,40 @@ const removeTransportImage = () => {
 };
 
 const saveTransportCardForm = async () => {
-  const lines = transportFeaturesText.value
-    .split('\n')
-    .map(l => l.trim())
-    .filter(l => l.length > 0);
+  if (isSavingTransport.value || isUploadingTransportImg.value) return;
+  isSavingTransport.value = true;
+  try {
+    const lines = transportFeaturesText.value
+      .split('\n')
+      .map(l => l.trim())
+      .filter(l => l.length > 0);
 
-  const serviceToSave: TransportServiceCard = {
-    ...transportCardForm.value,
-    id: editingTransportId.value || transportCardForm.value.id || `trans-${Date.now()}`,
-    features: lines
-  };
+    const serviceToSave: TransportServiceCard = {
+      ...transportCardForm.value,
+      id: editingTransportId.value || transportCardForm.value.id || `trans-${Date.now()}`,
+      features: lines
+    };
 
-  await contentStore.saveTransportService(serviceToSave);
-  showTransportModal.value = false;
-  triggerToast(transportModalMode.value === 'add' ? '¡Servicio de transporte añadido con éxito!' : '¡Servicio de transporte actualizado con éxito!');
+    const res = await contentStore.saveTransportService(serviceToSave);
+    if (!res.ok) {
+      triggerToast(`No se pudo guardar el servicio de transporte: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
+    showTransportModal.value = false;
+    triggerToast(transportModalMode.value === 'add' ? '¡Servicio de transporte añadido en la nube!' : '¡Servicio de transporte actualizado en la nube!');
+  } finally {
+    isSavingTransport.value = false;
+  }
 };
 
-const deleteTransportService = (id: string) => {
+const deleteTransportService = async (id: string) => {
   if (confirm('¿Estás seguro de que deseas eliminar este servicio de transporte?')) {
-    contentStore.deleteTransportService(id);
-    triggerToast('Servicio de transporte eliminado.');
+    const res = await contentStore.deleteTransportService(id);
+    if (!res.ok) {
+      triggerToast(`No se pudo eliminar el servicio: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
+    triggerToast('Servicio de transporte eliminado de la nube.');
   }
 };
 
@@ -1183,6 +1422,8 @@ const deleteTransportService = (id: string) => {
 const showAdvisorModal = ref(false);
 const advisorMode = ref<'add' | 'edit'>('add');
 const editingAdvisorId = ref<string | null>(null);
+const isUploadingAdvisorImg = ref(false);
+const isSavingAdvisor = ref(false);
 
 const advisorForm = ref({
   id: '',
@@ -1223,38 +1464,56 @@ const handleAdvisorImageUpload = async (event: Event) => {
   const file = input.files?.[0];
   if (file) {
     if (file.size > 10000000) {
-      alert('La imagen supera los 10MB.');
+      triggerToast('La imagen supera los 10MB.', 'warning');
+      input.value = '';
       return;
     }
+    isUploadingAdvisorImg.value = true;
+    triggerToast('Optimizando y subiendo fotografía del integrante...', 'warning');
     try {
       advisorForm.value.image = await uploadImageToStorageOrBase64(file, { maxWidth: 600, quality: 0.8, folder: 'advisors' });
-      triggerToast('Imagen de integrante subida.');
-    } catch {
-      alert('No se pudo procesar la fotografía.');
+      triggerToast('Imagen de integrante subida a la nube.');
+    } catch (err: any) {
+      triggerToast(`No se pudo subir la fotografía: ${err?.message || 'Revisa tu sesión admin.'}`, 'error');
     } finally {
+      isUploadingAdvisorImg.value = false;
       input.value = '';
     }
   }
 };
 
 const saveAdvisorForm = async () => {
-  const advData: Advisor = {
-    id: advisorForm.value.id || `adv-${Date.now()}`,
-    name: advisorForm.value.name,
-    role: advisorForm.value.role,
-    image: advisorForm.value.image,
-    bio: advisorForm.value.bio
-  };
+  if (isSavingAdvisor.value || isUploadingAdvisorImg.value) return;
+  isSavingAdvisor.value = true;
+  try {
+    const advData: Advisor = {
+      id: advisorForm.value.id || `adv-${Date.now()}`,
+      name: advisorForm.value.name.trim(),
+      role: advisorForm.value.role.trim(),
+      image: advisorForm.value.image.trim(),
+      bio: advisorForm.value.bio.trim()
+    };
 
-  await contentStore.saveAdvisor(advData);
-  triggerToast('¡Ficha de Integrante guardada!');
-  showAdvisorModal.value = false;
+    const res = await contentStore.saveAdvisor(advData);
+    if (!res.ok) {
+      triggerToast(`No se pudo guardar el integrante: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
+    triggerToast('¡Ficha de Integrante guardada en la nube!');
+    showAdvisorModal.value = false;
+  } finally {
+    isSavingAdvisor.value = false;
+  }
 };
 
-const deleteAdvisor = (id: string) => {
+const deleteAdvisor = async (id: string) => {
   if (confirm('¿Eliminar a este integrante del equipo/advisors?')) {
-    contentStore.deleteAdvisor(id);
-    triggerToast('Integrante eliminado.');
+    const res = await contentStore.deleteAdvisor(id);
+    if (!res.ok) {
+      triggerToast(`No se pudo eliminar el integrante: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
+    triggerToast('Integrante eliminado de la nube.');
   }
 };
 
@@ -1458,7 +1717,11 @@ const homeForm = ref(JSON.parse(JSON.stringify(contentStore.content.home)));
 const aboutForm = ref({ ...contentStore.content.about });
 const contactForm = ref({ ...contentStore.content.contact });
 const listingForm = ref<ListingPageContent>(JSON.parse(JSON.stringify(contentStore.content.listing)));
-const footerForm = ref<FooterContent>({ ...contentStore.content.footer });
+const footerForm = ref<FooterContent>({
+  brandDescription: contentStore.content.footer?.brandDescription || '',
+  operationTagline: contentStore.content.footer?.operationTagline || '',
+  mobileTagline: contentStore.content.footer?.mobileTagline || ''
+});
 const gatewayForm = ref({ 
   transbank: { ...contentStore.content.gateway.transbank },
   bankTransfer: { ...contentStore.content.gateway.bankTransfer },
@@ -1505,20 +1768,29 @@ watch(() => contentStore.content.gateway, (newGateway) => {
   }
 }, { deep: true });
 
+const isUploadingHomePoster = ref(false);
+const isUploadingListingHero = ref(false);
+const isUploadingAboutHero = ref(false);
+const isUploadingAboutHistory = ref(false);
+
 const handleHomeHeroPosterUpload = async (event: Event) => {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   if (file) {
     if (file.size > 10000000) {
-      alert('La imagen supera los 10MB.');
+      triggerToast('La imagen supera los 10MB.', 'warning');
+      input.value = '';
       return;
     }
+    isUploadingHomePoster.value = true;
+    triggerToast('Optimizando y subiendo portada del Hero...', 'warning');
     try {
       homeForm.value.hero.posterImage = await uploadImageToStorageOrBase64(file, { maxWidth: 1600, quality: 0.82, folder: 'home' });
-      triggerToast('Imagen de portada del Hero optimizada y cargada.');
-    } catch {
-      alert('No se pudo procesar la imagen.');
+      triggerToast('Imagen de portada del Hero subida a la nube.');
+    } catch (err: any) {
+      triggerToast(`No se pudo subir la imagen: ${err?.message || ''}`, 'error');
     } finally {
+      isUploadingHomePoster.value = false;
       input.value = '';
     }
   }
@@ -1529,15 +1801,19 @@ const handleListingHeroUpload = async (event: Event) => {
   const file = input.files?.[0];
   if (file) {
     if (file.size > 10000000) {
-      alert('La imagen supera los 10MB.');
+      triggerToast('La imagen supera los 10MB.', 'warning');
+      input.value = '';
       return;
     }
+    isUploadingListingHero.value = true;
+    triggerToast('Optimizando y subiendo cabecera del Catálogo...', 'warning');
     try {
       listingForm.value.heroImage = await uploadImageToStorageOrBase64(file, { maxWidth: 1600, quality: 0.82, folder: 'listing' });
-      triggerToast('Imagen de cabecera del Catálogo optimizada y cargada.');
-    } catch {
-      alert('No se pudo procesar la imagen.');
+      triggerToast('Imagen de cabecera del Catálogo subida a la nube.');
+    } catch (err: any) {
+      triggerToast(`No se pudo subir la imagen: ${err?.message || ''}`, 'error');
     } finally {
+      isUploadingListingHero.value = false;
       input.value = '';
     }
   }
@@ -1548,15 +1824,19 @@ const handleAboutHeroUpload = async (event: Event) => {
   const file = input.files?.[0];
   if (file) {
     if (file.size > 10000000) {
-      alert('La imagen supera los 10MB.');
+      triggerToast('La imagen supera los 10MB.', 'warning');
+      input.value = '';
       return;
     }
+    isUploadingAboutHero.value = true;
+    triggerToast('Optimizando y subiendo cabecera de Nosotros...', 'warning');
     try {
       aboutForm.value.heroImage = await uploadImageToStorageOrBase64(file, { maxWidth: 1200, quality: 0.8, folder: 'about' });
-      triggerToast('Imagen de cabecera de Nosotros optimizada y cargada.');
-    } catch {
-      alert('No se pudo procesar la imagen.');
+      triggerToast('Imagen de cabecera de Nosotros subida a la nube.');
+    } catch (err: any) {
+      triggerToast(`No se pudo subir la imagen: ${err?.message || ''}`, 'error');
     } finally {
+      isUploadingAboutHero.value = false;
       input.value = '';
     }
   }
@@ -1567,59 +1847,99 @@ const handleAboutHistoryUpload = async (event: Event) => {
   const file = input.files?.[0];
   if (file) {
     if (file.size > 10000000) {
-      alert('La imagen supera los 10MB.');
+      triggerToast('La imagen supera los 10MB.', 'warning');
+      input.value = '';
       return;
     }
+    isUploadingAboutHistory.value = true;
+    triggerToast('Optimizando y subiendo imagen de historia...', 'warning');
     try {
       aboutForm.value.historyImage = await uploadImageToStorageOrBase64(file, { maxWidth: 1000, quality: 0.8, folder: 'about' });
-      triggerToast('Imagen de historia optimizada y cargada.');
-    } catch {
-      alert('No se pudo procesar la imagen.');
+      triggerToast('Imagen de historia subida a la nube.');
+    } catch (err: any) {
+      triggerToast(`No se pudo subir la imagen: ${err?.message || ''}`, 'error');
     } finally {
+      isUploadingAboutHistory.value = false;
       input.value = '';
     }
   }
 };
 
 const saveHomeContent = async () => {
-  await contentStore.updateContent({ home: homeForm.value });
-  triggerToast('¡Contenidos de la Página de Inicio guardados!');
+  if (isUploadingHomePoster.value) return;
+  const mergedHome = {
+    ...homeForm.value,
+    services: {
+      ...homeForm.value.services,
+      items: contentStore.content.home.services.items
+    },
+    transport: contentStore.content.home.transport
+  };
+  const res = await contentStore.updateContent({ home: mergedHome });
+  if (!res.ok) {
+    triggerToast(`No se pudieron guardar los contenidos del Inicio: ${res.error || 'Error desconocido'}`, 'error');
+    return;
+  }
+  triggerToast('¡Contenidos de la Página de Inicio guardados en la nube!');
 };
 
 const saveAboutContent = async () => {
-  await contentStore.updateContent({
+  if (isUploadingAboutHero.value || isUploadingAboutHistory.value) return;
+  const res = await contentStore.updateContent({
     about: {
       ...aboutForm.value,
       advisors: contentStore.content.about.advisors
     }
   });
-  triggerToast('¡Contenidos de la Página Nosotros guardados!');
+  if (!res.ok) {
+    triggerToast(`No se pudieron guardar los contenidos de Nosotros: ${res.error || 'Error desconocido'}`, 'error');
+    return;
+  }
+  triggerToast('¡Contenidos de la Página Nosotros guardados en la nube!');
 };
 
 const saveContactContent = async () => {
-  await contentStore.updateContent({
+  const res = await contentStore.updateContent({
     contact: contactForm.value,
     footer: { ...footerForm.value }
   });
-  triggerToast('¡Información de Contacto y Footer guardada!');
+  if (!res.ok) {
+    triggerToast(`No se pudo guardar Contacto y Footer: ${res.error || 'Error desconocido'}`, 'error');
+    return;
+  }
+  triggerToast('¡Información de Contacto y Footer guardada en la nube!');
 };
 
 const saveListingContent = async () => {
-  await contentStore.updateContent({ listing: JSON.parse(JSON.stringify(listingForm.value)) });
-  triggerToast('¡Contenidos de Catálogo & Destinos guardados!');
+  if (isUploadingListingHero.value) return;
+  const res = await contentStore.updateContent({ listing: JSON.parse(JSON.stringify(listingForm.value)) });
+  if (!res.ok) {
+    triggerToast(`No se pudieron guardar los contenidos de Catálogo: ${res.error || 'Error desconocido'}`, 'error');
+    return;
+  }
+  triggerToast('¡Contenidos de Catálogo & Destinos guardados en la nube!');
 };
 
 // --- DESTINATIONS MANAGEMENT ---
 const showDestinationModal = ref(false);
 const destinationMode = ref<'add' | 'edit'>('add');
+const isUploadingDestImg = ref(false);
+const isSavingDestination = ref(false);
 const destinationForm = ref<DestinationItem>({
   id: '',
   slug: '',
   name: '',
   subtitle: '',
+  tag: 'Cordillera',
+  badge: '',
+  zone: 'Cordillera Central',
+  zoneId: 'centro',
   description: '',
   image: '',
-  badge: '',
+  highlights: [],
+  climate: '',
+  bestSeason: 'Todo el año',
+  altitude: '',
   showInHome: true
 });
 
@@ -1630,9 +1950,16 @@ const openAddDestinationModal = () => {
     slug: '',
     name: '',
     subtitle: '',
+    tag: 'Cordillera',
+    badge: '',
+    zone: 'Cordillera Central',
+    zoneId: 'centro',
     description: '',
     image: 'https://images.unsplash.com/photo-1548263594-a71ea65a85b3?auto=format&fit=crop&w=1000&q=80',
-    badge: 'Cordillera',
+    highlights: [],
+    climate: 'Mediterráneo cordillerano',
+    bestSeason: 'Todo el año',
+    altitude: '',
     showInHome: true
   };
   showDestinationModal.value = true;
@@ -1642,6 +1969,14 @@ const openEditDestinationModal = (dest: DestinationItem) => {
   destinationMode.value = 'edit';
   destinationForm.value = {
     ...dest,
+    tag: dest.tag || dest.badge || 'Cordillera',
+    badge: dest.badge || dest.tag || '',
+    zone: dest.zone || 'Chile Central',
+    zoneId: dest.zoneId || 'centro',
+    highlights: Array.isArray(dest.highlights) ? [...dest.highlights] : [],
+    climate: dest.climate || '',
+    bestSeason: dest.bestSeason || 'Todo el año',
+    altitude: dest.altitude || '',
     showInHome: dest.showInHome !== false
   };
   showDestinationModal.value = true;
@@ -1651,45 +1986,70 @@ const handleDestinationImageUpload = async (event: Event) => {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   if (file) {
-    triggerToast('Optimizando imagen del destino...');
+    isUploadingDestImg.value = true;
+    triggerToast('Optimizando y subiendo imagen del destino...', 'warning');
     try {
       destinationForm.value.image = await uploadImageToStorageOrBase64(file, { maxWidth: 1200, quality: 0.8, folder: 'destinations' });
-      triggerToast('¡Imagen de destino optimizada y cargada!');
+      triggerToast('¡Imagen de destino subida a la nube!');
     } catch (err: any) {
-      alert('Error al procesar imagen: ' + (err.message || ''));
+      triggerToast(`Error al subir imagen: ${err?.message || 'Revisa tu sesión admin.'}`, 'error');
     } finally {
+      isUploadingDestImg.value = false;
       input.value = '';
     }
   }
 };
 
 const saveDestinationForm = async () => {
-  if (!destinationForm.value.name.trim()) return;
-  const slug = (destinationForm.value.slug || destinationForm.value.name)
-    .toLowerCase()
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
-  const payload: DestinationItem = {
-    ...destinationForm.value,
-    id: destinationForm.value.id || `dest-${slug || Date.now()}`,
-    slug
-  };
-  await contentStore.saveDestinationItem(payload);
-  triggerToast('¡Destino guardado con éxito!');
-  showDestinationModal.value = false;
+  if (!destinationForm.value.name.trim() || isSavingDestination.value || isUploadingDestImg.value) return;
+  isSavingDestination.value = true;
+  try {
+    const slug = (destinationForm.value.slug || destinationForm.value.name)
+      .toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+    const resolvedTag = destinationForm.value.badge || destinationForm.value.tag || 'Cordillera';
+    const payload: DestinationItem = {
+      ...destinationForm.value,
+      id: destinationForm.value.id || `dest-${slug || Date.now()}`,
+      slug,
+      tag: resolvedTag,
+      badge: resolvedTag,
+      zone: destinationForm.value.zone || 'Chile Central',
+      zoneId: destinationForm.value.zoneId || 'centro',
+      highlights: Array.isArray(destinationForm.value.highlights) ? [...destinationForm.value.highlights] : []
+    };
+    const res = await contentStore.saveDestinationItem(payload);
+    if (!res.ok) {
+      triggerToast(`No se pudo guardar el destino: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
+    triggerToast('¡Destino guardado en la nube con éxito!');
+    showDestinationModal.value = false;
+  } finally {
+    isSavingDestination.value = false;
+  }
 };
 
 const deleteDestination = async (id: string) => {
   if (confirm('¿Deseas eliminar este destino? Las experiencias asociadas mantendrán su registro hasta ser reasignadas.')) {
-    await contentStore.deleteDestinationItem(id);
-    triggerToast('Destino eliminado.');
+    const res = await contentStore.deleteDestinationItem(id);
+    if (!res.ok) {
+      triggerToast(`No se pudo eliminar el destino: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
+    triggerToast('Destino eliminado de la nube.');
   }
 };
 
 const saveGatewayContent = async () => {
-  await contentStore.updateGatewaySettings(gatewayForm.value);
-  triggerToast('¡Configuración de Pasarela y Transferencias guardada con éxito!');
+  const res = await contentStore.updateGatewaySettings(gatewayForm.value);
+  if (!res.ok) {
+    triggerToast(`No se pudo guardar la pasarela: ${res.error || 'Error desconocido'}`, 'error');
+    return;
+  }
+  triggerToast('¡Configuración de Pasarela y Transferencias guardada en la nube!');
 };
 
 // --- PROMOTIONS & DISCOUNT CODES ---
@@ -1728,36 +2088,52 @@ const openEditDiscountModal = (discount: any) => {
   showDiscountModal.value = true;
 };
 
-const saveDiscount = () => {
+const saveDiscount = async () => {
   if (discountMode.value === 'add') {
-    contentStore.addDiscountCode({
+    const res = await contentStore.addDiscountCode({
       code: discountForm.value.code.toUpperCase(),
       type: discountForm.value.type,
       value: Number(discountForm.value.value),
       isActive: discountForm.value.isActive
     });
+    if (!res.ok) {
+      triggerToast(`No se pudo crear el código: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
     triggerToast('Código de descuento añadido exitosamente.');
   } else if (editingDiscountId.value) {
-    contentStore.updateDiscountCode(editingDiscountId.value, {
+    const res = await contentStore.updateDiscountCode(editingDiscountId.value, {
       code: discountForm.value.code.toUpperCase(),
       type: discountForm.value.type,
       value: Number(discountForm.value.value),
       isActive: discountForm.value.isActive
     });
+    if (!res.ok) {
+      triggerToast(`No se pudo actualizar el código: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
     triggerToast('Código de descuento actualizado.');
   }
   showDiscountModal.value = false;
 };
 
-const deleteDiscount = (id: string) => {
+const deleteDiscount = async (id: string) => {
   if (confirm('¿Deseas eliminar este código de descuento?')) {
-    contentStore.deleteDiscountCode(id);
-    triggerToast('Código eliminado.');
+    const res = await contentStore.deleteDiscountCode(id);
+    if (!res.ok) {
+      triggerToast(`No se pudo eliminar el código: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
+    triggerToast('Código eliminado de la nube.');
   }
 };
 
-const toggleDiscountStatus = (id: string, currentStatus: boolean) => {
-  contentStore.updateDiscountCode(id, { isActive: !currentStatus });
+const toggleDiscountStatus = async (id: string, currentStatus: boolean) => {
+  const res = await contentStore.updateDiscountCode(id, { isActive: !currentStatus });
+  if (!res.ok) {
+    triggerToast(`No se pudo actualizar el estado del código: ${res.error || 'Error desconocido'}`, 'error');
+    return;
+  }
   triggerToast(currentStatus ? 'Código desactivado.' : 'Código activado.');
 };
 
@@ -1765,6 +2141,8 @@ const toggleDiscountStatus = (id: string, currentStatus: boolean) => {
 const showPackageModal = ref(false);
 const packageMode = ref<'add' | 'edit'>('add');
 const editingPackageId = ref<string | null>(null);
+const isUploadingPackageImg = ref(false);
+const isSavingPackage = ref(false);
 
 const packageForm = ref({
   title: '',
@@ -1868,51 +2246,91 @@ const toggleTourSelection = (tourId: string) => {
   }
 };
 
-const savePackage = () => {
+const handlePackageImageUpload = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file) {
+    isUploadingPackageImg.value = true;
+    triggerToast('Optimizando y subiendo portada del paquete...', 'warning');
+    try {
+      packageForm.value.imageUrl = await uploadImageToStorageOrBase64(file, { maxWidth: 1200, quality: 0.78, folder: 'packages' });
+      triggerToast('¡Imagen de paquete subida a la nube!');
+    } catch (err: any) {
+      triggerToast(`Error al subir imagen: ${err?.message || 'Revisa tu sesión admin.'}`, 'error');
+    } finally {
+      isUploadingPackageImg.value = false;
+      input.value = '';
+    }
+  }
+};
+
+const savePackage = async () => {
+  if (isSavingPackage.value || isUploadingPackageImg.value) return;
   if (packageForm.value.includedTourIds.length === 0) {
-    alert('Debes seleccionar al menos 1 tour para armar el paquete.');
+    triggerToast('Debes seleccionar al menos 1 tour para armar el paquete.', 'warning');
     return;
   }
 
-  const finalBundlePrice = calculatedBundlePrice.value > 0 ? calculatedBundlePrice.value : 50000;
-  const finalOriginalPrice = calculatedOriginalPrice.value > 0 ? calculatedOriginalPrice.value : finalBundlePrice;
+  isSavingPackage.value = true;
+  try {
+    const finalBundlePrice = calculatedBundlePrice.value > 0 ? calculatedBundlePrice.value : 50000;
+    const finalOriginalPrice = calculatedOriginalPrice.value > 0 ? calculatedOriginalPrice.value : finalBundlePrice;
 
-  let badge = packageForm.value.badgeText.trim();
-  if (!badge && calculatedEffectivePercentage.value > 0) {
-    badge = `Ahorra ${calculatedEffectivePercentage.value}%`;
+    let badge = packageForm.value.badgeText.trim();
+    if (!badge && calculatedEffectivePercentage.value > 0) {
+      badge = `Ahorra ${calculatedEffectivePercentage.value}%`;
+    }
+
+    const dataToSave = {
+      title: packageForm.value.title.trim(),
+      description: packageForm.value.description.trim(),
+      imageUrl: packageForm.value.imageUrl.trim() || 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1200&q=80',
+      includedTourIds: [...packageForm.value.includedTourIds],
+      badgeText: badge,
+      bundlePrice: finalBundlePrice,
+      originalPrice: finalOriginalPrice,
+      isActive: packageForm.value.isActive
+    };
+
+    if (packageMode.value === 'add') {
+      const res = await contentStore.addPackage(dataToSave);
+      if (!res.ok) {
+        triggerToast(`No se pudo crear el paquete: ${res.error || 'Error desconocido'}`, 'error');
+        return;
+      }
+      triggerToast('Paquete de tours creado en la nube exitosamente.');
+    } else if (editingPackageId.value) {
+      const res = await contentStore.updatePackage(editingPackageId.value, dataToSave);
+      if (!res.ok) {
+        triggerToast(`No se pudo actualizar el paquete: ${res.error || 'Error desconocido'}`, 'error');
+        return;
+      }
+      triggerToast('Paquete de tours actualizado en la nube.');
+    }
+
+    showPackageModal.value = false;
+  } finally {
+    isSavingPackage.value = false;
   }
-
-  const dataToSave = {
-    title: packageForm.value.title.trim(),
-    description: packageForm.value.description.trim(),
-    imageUrl: packageForm.value.imageUrl.trim() || 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=1200&q=80',
-    includedTourIds: [...packageForm.value.includedTourIds],
-    badgeText: badge,
-    bundlePrice: finalBundlePrice,
-    originalPrice: finalOriginalPrice,
-    isActive: packageForm.value.isActive
-  };
-
-  if (packageMode.value === 'add') {
-    contentStore.addPackage(dataToSave);
-    triggerToast('Paquete de tours creado exitosamente.');
-  } else if (editingPackageId.value) {
-    contentStore.updatePackage(editingPackageId.value, dataToSave);
-    triggerToast('Paquete de tours actualizado.');
-  }
-
-  showPackageModal.value = false;
 };
 
-const deletePackage = (id: string) => {
+const deletePackage = async (id: string) => {
   if (confirm('¿Estás seguro de que deseas eliminar este paquete promocional?')) {
-    contentStore.deletePackage(id);
-    triggerToast('Paquete eliminado.');
+    const res = await contentStore.deletePackage(id);
+    if (!res.ok) {
+      triggerToast(`No se pudo eliminar el paquete: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
+    triggerToast('Paquete eliminado de la nube.');
   }
 };
 
-const togglePackageStatus = (id: string, currentStatus: boolean) => {
-  contentStore.updatePackage(id, { isActive: !currentStatus });
+const togglePackageStatus = async (id: string, currentStatus: boolean) => {
+  const res = await contentStore.updatePackage(id, { isActive: !currentStatus });
+  if (!res.ok) {
+    triggerToast(`No se pudo actualizar el estado del paquete: ${res.error || 'Error desconocido'}`, 'error');
+    return;
+  }
   triggerToast(currentStatus ? 'Paquete desactivado.' : 'Paquete publicado.');
 };
 
@@ -1937,9 +2355,13 @@ watch(() => contentStore.content.legal, (newLegal) => {
   }
 }, { deep: true });
 
-const saveLegalContent = () => {
-  contentStore.updateContent({ legal: { ...legalForm.value } });
-  triggerToast('¡Datos Legales y Registro SERNATUR guardados exitosamente!');
+const saveLegalContent = async () => {
+  const res = await contentStore.updateContent({ legal: { ...legalForm.value } });
+  if (!res.ok) {
+    triggerToast(`No se pudieron guardar los datos legales: ${res.error || 'Error desconocido'}`, 'error');
+    return;
+  }
+  triggerToast('¡Datos Legales y Registro SERNATUR guardados en la nube!');
 };
 
 // ==============================================================================
@@ -2743,6 +3165,9 @@ const formatQuoteStatus = (status: string) => {
 // ==============================================================================
 // 13. GESTOR DE GALERÍA FOTOGRÁFICA
 // ==============================================================================
+const isUploadingGalleryMain = ref(false);
+const isSavingGalleryMain = ref(false);
+const galleryUrlInputMain = ref('');
 const newGalleryForm = ref({
   title: '',
   category: 'Montaña',
@@ -2754,19 +3179,29 @@ const handleGalleryFilesUpload = async (event: Event) => {
   const input = event.target as HTMLInputElement;
   const files = input.files;
   if (files && files.length > 0) {
-    triggerToast(`Optimizando y procesando ${files.length} fotografías...`);
+    isUploadingGalleryMain.value = true;
+    triggerToast(`Optimizando y subiendo ${files.length} fotografía(s) a la nube...`, 'warning');
     try {
       const urls = await uploadMultipleImagesToStorage(files, { maxWidth: 1200, quality: 0.78, folder: 'gallery_main' });
       urls.forEach(url => {
         newGalleryForm.value.images.push(url);
       });
-      triggerToast('¡Fotografías optimizadas y listas para publicar!');
+      triggerToast('¡Fotografías subidas y listas para publicar!');
     } catch (err: any) {
-      alert('Error al comprimir imágenes: ' + (err.message || ''));
+      triggerToast(`Error al subir fotografías: ${err?.message || 'Revisa tu sesión admin.'}`, 'error');
     } finally {
+      isUploadingGalleryMain.value = false;
       input.value = '';
     }
   }
+};
+
+const addGalleryUrlMain = () => {
+  const url = galleryUrlInputMain.value.trim();
+  if (!url) return;
+  newGalleryForm.value.images.push(url);
+  galleryUrlInputMain.value = '';
+  triggerToast('URL añadida a la cola de publicación.');
 };
 
 const removeNewGalleryImg = (index: number) => {
@@ -2774,34 +3209,48 @@ const removeNewGalleryImg = (index: number) => {
 };
 
 const saveGalleryImages = async () => {
+  if (isSavingGalleryMain.value || isUploadingGalleryMain.value) return;
   if (newGalleryForm.value.images.length === 0) {
-    alert('Por favor selecciona al menos una fotografía para subir.');
+    triggerToast('Por favor selecciona o agrega al menos una fotografía para publicar.', 'warning');
     return;
   }
 
-  for (let i = 0; i < newGalleryForm.value.images.length; i++) {
-    const url = newGalleryForm.value.images[i];
-    await contentStore.addGalleryImage({
+  isSavingGalleryMain.value = true;
+  try {
+    const baseCount = contentStore.galleryImages.length;
+    const batch = newGalleryForm.value.images.map((url, i) => ({
       url,
-      title: newGalleryForm.value.title || `Fotografía Wamani ${contentStore.galleryImages.length + i + 1}`,
+      title: newGalleryForm.value.title.trim() || `Fotografía Wamani ${baseCount + i + 1}`,
       category: newGalleryForm.value.category,
-      caption: newGalleryForm.value.caption
-    });
+      caption: newGalleryForm.value.caption.trim()
+    }));
+
+    const res = await contentStore.addGalleryImages(batch);
+    if (!res.ok) {
+      triggerToast(`No se pudieron publicar las fotografías en la nube: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
+
+    newGalleryForm.value = {
+      title: '',
+      category: 'Montaña',
+      caption: '',
+      images: []
+    };
+
+    triggerToast('¡Fotografías publicadas exitosamente en la galería web!');
+  } finally {
+    isSavingGalleryMain.value = false;
   }
-
-  newGalleryForm.value = {
-    title: '',
-    category: 'Montaña',
-    caption: '',
-    images: []
-  };
-
-  triggerToast('¡Fotografías publicadas exitosamente en la galería web!');
 };
 
-const deleteGalleryImg = (id: string) => {
+const deleteGalleryImg = async (id: string) => {
   if (confirm('¿Estás seguro de que deseas eliminar esta fotografía de la galería pública?')) {
-    contentStore.deleteGalleryImage(id);
+    const res = await contentStore.deleteGalleryImage(id);
+    if (!res.ok) {
+      triggerToast(`No se pudo eliminar la fotografía: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
     triggerToast('Fotografía eliminada de la galería.');
   }
 };
@@ -2810,6 +3259,7 @@ const deleteGalleryImg = (id: string) => {
 // 13.1 EDICIÓN DE TEXTOS DE GALERÍA FOTOGRÁFICA
 // ==============================================================================
 const showEditGalleryModal = ref(false);
+const isSavingEditGallery = ref(false);
 const editingGalleryForm = ref<{
   id: string;
   url: string;
@@ -2835,21 +3285,32 @@ const openEditGalleryModal = (img: GalleryImage) => {
   showEditGalleryModal.value = true;
 };
 
-const saveEditGalleryForm = () => {
+const saveEditGalleryForm = async () => {
+  if (isSavingEditGallery.value) return;
   if (!editingGalleryForm.value.title.trim()) {
-    alert('Por favor ingresa un título para la fotografía.');
+    triggerToast('Por favor ingresa un título para la fotografía.', 'warning');
     return;
   }
-  contentStore.updateGalleryImage({
-    id: editingGalleryForm.value.id,
-    url: editingGalleryForm.value.url,
-    title: editingGalleryForm.value.title.trim(),
-    category: editingGalleryForm.value.category,
-    caption: editingGalleryForm.value.caption.trim(),
-    createdAt: new Date().toISOString()
-  });
-  showEditGalleryModal.value = false;
-  triggerToast('¡Textos de la fotografía actualizados exitosamente!');
+  isSavingEditGallery.value = true;
+  try {
+    const existing = contentStore.galleryImages.find(g => g.id === editingGalleryForm.value.id);
+    const res = await contentStore.updateGalleryImage({
+      id: editingGalleryForm.value.id,
+      url: editingGalleryForm.value.url,
+      title: editingGalleryForm.value.title.trim(),
+      category: editingGalleryForm.value.category,
+      caption: editingGalleryForm.value.caption.trim(),
+      createdAt: existing?.createdAt || new Date().toISOString()
+    });
+    if (!res.ok) {
+      triggerToast(`No se pudieron actualizar los textos: ${res.error || 'Error desconocido'}`, 'error');
+      return;
+    }
+    showEditGalleryModal.value = false;
+    triggerToast('¡Textos de la fotografía actualizados en la nube!');
+  } finally {
+    isSavingEditGallery.value = false;
+  }
 };
 </script>
 
@@ -2917,6 +3378,18 @@ const saveEditGalleryForm = () => {
           </div>
         </div>
         <div class="d-flex flex-wrap gap-2 align-items-center">
+          <span v-if="adminUserEmail" class="small text-white opacity-75 d-none d-xl-inline me-1">{{ adminUserEmail }}</span>
+          <button
+            type="button"
+            class="btn btn-outline-light px-3 py-2 d-flex align-items-center"
+            :disabled="isSyncingCloud"
+            title="Traer los datos más recientes desde Supabase"
+            @click="handleManualCloudSync"
+          >
+            <span v-if="isSyncingCloud" class="spinner-border spinner-border-sm me-2"></span>
+            <i v-else class="bi bi-arrow-repeat me-1"></i>
+            {{ isSyncingCloud ? 'Sincronizando...' : 'Sincronizar nube' }}
+          </button>
           <a href="/" target="_blank" class="btn btn-outline-accent px-3 py-2 fw-semibold d-flex align-items-center" title="Abrir sitio web en vivo">
             <i class="bi bi-box-arrow-up-right me-2"></i>Ver sitio web
           </a>
@@ -2924,6 +3397,29 @@ const saveEditGalleryForm = () => {
             <i class="bi bi-box-arrow-right me-1"></i> Salir
           </button>
         </div>
+      </div>
+
+      <!-- AVISO DE FOTOS HEREDADAS EMBEBIDAS EN BASE64 -->
+      <div
+        v-if="contentStore.hasLegacyEmbeddedImages"
+        class="alert d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 rounded-4 mb-4 border-0 shadow-sm"
+        style="background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(251, 191, 36, 0.42) !important; color: #FEF3C7;"
+      >
+        <div class="small">
+          <i class="bi bi-exclamation-triangle-fill me-2 text-warning"></i>
+          <strong>Se detectaron imágenes heredadas incrustadas (Base64).</strong>
+          Estas hacen que el catálogo pese casi 4 MB y ralentizan el guardado. Puedes optimizarlas y migrarlas a Supabase Storage con un clic.
+        </div>
+        <button
+          type="button"
+          class="btn btn-warning btn-sm fw-bold text-dark text-nowrap px-3 py-2"
+          :disabled="isMigratingMedia"
+          @click="handleMigrateLegacyMedia"
+        >
+          <span v-if="isMigratingMedia" class="spinner-border spinner-border-sm me-2"></span>
+          <i v-else class="bi bi-cloud-arrow-up-fill me-1"></i>
+          {{ isMigratingMedia ? 'Optimizando fotos...' : 'Optimizar fotos heredadas' }}
+        </button>
       </div>
 
       <!-- TABS CONTROL: 2-GROUP WORKSPACE SWITCHER -->
@@ -3063,7 +3559,7 @@ const saveEditGalleryForm = () => {
                   :class="{ active: activeTab === 'destinations-mgmt' }"
                   @click="activeTab = 'destinations-mgmt'"
                 >
-                  <i class="bi bi-geo-alt-fill"></i>Destinos web ({{ contentStore.content.destinations.length }})
+                  <i class="bi bi-geo-alt-fill"></i>Destinos web ({{ (contentStore.content.destinations || []).length }})
                 </button>
               </li>
               <li class="nav-item">
@@ -3544,7 +4040,7 @@ const saveEditGalleryForm = () => {
           <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-3 border-bottom border-secondary border-opacity-25 pb-3">
             <div>
               <div class="d-flex align-items-center gap-2 mb-1">
-                <span class="badge bg-accent text-dark-mountain fw-bold px-3 py-1">{{ contentStore.content.destinations.length }} DESTINOS</span>
+                <span class="badge bg-accent text-dark-mountain fw-bold px-3 py-1">{{ (contentStore.content.destinations || []).length }} DESTINOS</span>
                 <h3 class="h5 fw-bold mb-0 text-white">Gestor de Destinos Web</h3>
               </div>
               <p class="small text-white opacity-85 mb-0">Edita imágenes, nombres y descripciones mostrados en la grilla del Inicio y en las cabeceras del Catálogo.</p>
@@ -3555,12 +4051,12 @@ const saveEditGalleryForm = () => {
           </div>
 
           <div class="row g-4">
-            <div v-for="dest in contentStore.content.destinations" :key="dest.id" class="col-12 col-md-6 col-xl-4">
+            <div v-for="dest in (contentStore.content.destinations || [])" :key="dest.id" class="col-12 col-md-6 col-xl-4">
               <div class="card admin-sub-card rounded-4 shadow-sm overflow-hidden h-100 d-flex flex-column">
                 <div class="position-relative" style="height: 190px;">
                   <img :src="dest.image" :alt="dest.name" class="w-100 h-100 object-fit-cover">
-                  <span v-if="dest.badge" class="badge bg-accent text-dark-mountain position-absolute top-0 start-0 m-3 px-3 py-1 text-uppercase fw-bold" style="font-size: 0.7rem;">
-                    {{ dest.badge }}
+                  <span v-if="dest.badge || dest.tag" class="badge bg-accent text-dark-mountain position-absolute top-0 start-0 m-3 px-3 py-1 text-uppercase fw-bold" style="font-size: 0.7rem;">
+                    {{ dest.badge || dest.tag }}
                   </span>
                   <span
                     class="badge position-absolute top-0 end-0 m-3 px-2 py-1 fw-semibold"
@@ -5583,9 +6079,26 @@ const saveEditGalleryForm = () => {
               <input v-model="newGalleryForm.caption" type="text" class="form-control admin-input text-white" placeholder="Ej: Expedición guiada en Farellones y Valle Nevado">
             </div>
 
-            <div class="col-12">
-              <label class="form-label small fw-bold text-white mb-1">Seleccionar Imágenes (Cualquier tamaño; compresión interna automática)</label>
-              <input type="file" multiple accept="image/*" class="form-control admin-input text-white" @change="handleGalleryFilesUpload">
+            <div class="col-12 col-md-7">
+              <label class="form-label small fw-bold text-white mb-1">Seleccionar Imágenes desde tu dispositivo</label>
+              <input type="file" multiple accept="image/*" class="form-control admin-input text-white" :disabled="isUploadingGalleryMain" @change="handleGalleryFilesUpload">
+            </div>
+
+            <div class="col-12 col-md-5">
+              <label class="form-label small fw-bold text-white mb-1">O pegar URL de imagen</label>
+              <div class="input-group">
+                <input v-model="galleryUrlInputMain" type="text" class="form-control admin-input text-white" placeholder="https://..." @keyup.enter.prevent="addGalleryUrlMain">
+                <button type="button" class="btn btn-outline-accent fw-bold" @click="addGalleryUrlMain">
+                  <i class="bi bi-plus-lg"></i> Añadir
+                </button>
+              </div>
+            </div>
+
+            <div v-if="isUploadingGalleryMain" class="col-12">
+              <div class="alert alert-info py-2 px-3 small d-flex align-items-center gap-2 mb-0">
+                <span class="spinner-border spinner-border-sm" role="status"></span>
+                <span>Optimizando y subiendo fotografías a Supabase Storage...</span>
+              </div>
             </div>
 
             <!-- Miniaturas en cola para subir -->
@@ -5601,8 +6114,15 @@ const saveEditGalleryForm = () => {
               </div>
 
               <div class="mt-3">
-                <button type="button" class="btn btn-accent px-4 py-2 fw-bold text-dark-mountain shadow" @click="saveGalleryImages">
-                  <i class="bi bi-check2-circle me-1"></i> Publicar en la Galería Oficial
+                <button
+                  type="button"
+                  class="btn btn-accent px-4 py-2 fw-bold text-dark-mountain shadow d-inline-flex align-items-center gap-2"
+                  :disabled="isSavingGalleryMain || isUploadingGalleryMain"
+                  @click="saveGalleryImages"
+                >
+                  <span v-if="isSavingGalleryMain" class="spinner-border spinner-border-sm" role="status"></span>
+                  <i v-else class="bi bi-check2-circle"></i>
+                  <span>{{ isSavingGalleryMain ? 'Publicando en la nube...' : 'Publicar en la Galería Oficial' }}</span>
                 </button>
               </div>
             </div>
@@ -5685,11 +6205,13 @@ const saveEditGalleryForm = () => {
           </div>
 
           <div class="d-flex justify-content-end gap-2 pt-2 border-top border-secondary border-opacity-25">
-            <button type="button" class="btn btn-outline-light px-3 py-2 fw-semibold" @click="showEditGalleryModal = false">
+            <button type="button" class="btn btn-outline-light px-3 py-2 fw-semibold" :disabled="isSavingEditGallery" @click="showEditGalleryModal = false">
               Cancelar
             </button>
-            <button type="submit" class="btn btn-accent px-4 py-2 fw-bold text-dark-mountain shadow">
-              <i class="bi bi-check2-circle me-1"></i> Guardar Cambios
+            <button type="submit" class="btn btn-accent px-4 py-2 fw-bold text-dark-mountain shadow d-inline-flex align-items-center gap-2" :disabled="isSavingEditGallery">
+              <span v-if="isSavingEditGallery" class="spinner-border spinner-border-sm" role="status"></span>
+              <i v-else class="bi bi-check2-circle"></i>
+              <span>{{ isSavingEditGallery ? 'Guardando...' : 'Guardar Cambios' }}</span>
             </button>
           </div>
         </form>
@@ -5720,11 +6242,14 @@ const saveEditGalleryForm = () => {
           <div class="col-12">
             <label class="form-label small fw-bold text-white mb-2">Imagen de Portada (Sube una imagen o pega la URL)</label>
             <div class="d-flex flex-column flex-sm-row gap-3 align-items-sm-center">
-              <div v-if="serviceItemForm.coverImage" class="rounded-3 border border-secondary border-opacity-25 overflow-hidden flex-shrink-0" style="width: 120px; height: 90px;">
+              <div v-if="isUploadingServiceCover" class="rounded-3 border border-secondary border-opacity-25 d-flex align-items-center justify-content-center bg-dark bg-opacity-50 flex-shrink-0" style="width: 120px; height: 90px;">
+                <div class="spinner-border spinner-border-sm text-accent" role="status"></div>
+              </div>
+              <div v-else-if="serviceItemForm.coverImage" class="rounded-3 border border-secondary border-opacity-25 overflow-hidden flex-shrink-0" style="width: 120px; height: 90px;">
                 <img :src="serviceItemForm.coverImage" class="w-100 h-100 object-fit-cover" alt="Vista previa">
               </div>
               <div class="flex-grow-1">
-                <input type="file" class="form-control mb-2 admin-input text-white" accept="image/*" @change="handleServiceCoverUpload">
+                <input type="file" class="form-control mb-2 admin-input text-white" accept="image/*" :disabled="isUploadingServiceCover" @change="handleServiceCoverUpload">
                 <input v-model="serviceItemForm.coverImage" type="text" class="form-control admin-input text-white" placeholder="O pega una URL externa de imagen...">
               </div>
             </div>
@@ -5746,13 +6271,49 @@ const saveEditGalleryForm = () => {
           </div>
 
           <div class="col-12">
-            <label class="form-label small fw-bold text-white">Galería de Imágenes del Modal (Una URL de imagen por línea)</label>
-            <textarea v-model="serviceItemForm.galleryRaw" class="form-control admin-input text-white text-monospace" rows="3" placeholder="https://images.unsplash.com/...&#10;https://images.unsplash.com/..."></textarea>
+            <div class="p-3 rounded-4 admin-sub-card">
+              <label class="form-label small fw-bold text-white mb-2 d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-images me-2 text-accent"></i>Galería de Imágenes del Servicio</span>
+                <span class="badge bg-accent text-dark-mountain fw-bold">{{ serviceItemForm.galleryUrls.length }} fotos</span>
+              </label>
+              <div v-if="isUploadingServiceGallery" class="alert alert-info py-2 px-3 small d-flex align-items-center gap-2 mb-2">
+                <span class="spinner-border spinner-border-sm" role="status"></span>
+                <span>Subiendo fotografías del servicio a Supabase Storage...</span>
+              </div>
+              <div class="row g-2 mb-3">
+                <div class="col-12 col-sm-6">
+                  <input type="file" multiple accept="image/*" class="form-control form-control-sm admin-input text-white" :disabled="isUploadingServiceGallery" @change="handleServiceGalleryUpload">
+                  <span class="small text-white opacity-75" style="font-size: 0.72rem;">Sube una o varias fotos desde tu equipo</span>
+                </div>
+                <div class="col-12 col-sm-6">
+                  <div class="input-group input-group-sm">
+                    <input v-model="serviceItemForm.galleryUrlInput" type="text" class="form-control admin-input text-white" placeholder="O pega una URL de imagen..." @keyup.enter.prevent="addServiceGalleryUrl">
+                    <button type="button" class="btn btn-accent fw-bold text-dark-mountain" @click="addServiceGalleryUrl">
+                      <i class="bi bi-plus-circle-fill me-1"></i>Añadir
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div v-if="serviceItemForm.galleryUrls.length > 0" class="d-flex flex-wrap gap-2 pt-2 border-top border-secondary border-opacity-25">
+                <div v-for="(imgUrl, idx) in serviceItemForm.galleryUrls" :key="idx" class="position-relative rounded-3 overflow-hidden border border-secondary border-opacity-25 shadow-sm" style="width: 82px; height: 82px;">
+                  <img :src="imgUrl" class="w-100 h-100 object-fit-cover" :alt="'Foto servicio ' + (idx + 1)">
+                  <button type="button" class="btn btn-danger btn-sm p-0 position-absolute top-0 end-0 m-1 rounded-circle d-flex align-items-center justify-content-center" style="width: 22px; height: 22px; font-size: 0.75rem;" @click="removeServiceGalleryImage(idx)" title="Eliminar foto">
+                    <i class="bi bi-x"></i>
+                  </button>
+                </div>
+              </div>
+              <div v-else class="text-center py-2 text-white opacity-75 small">
+                Sin fotos adicionales en la galería.
+              </div>
+            </div>
           </div>
 
           <div class="col-12 text-end border-top border-secondary border-opacity-25 pt-3 mt-4">
-            <button type="button" class="btn btn-outline-light me-2 px-4" @click="showServiceItemModal = false">Cancelar</button>
-            <button type="submit" class="btn btn-accent px-4 fw-bold text-dark-mountain">Guardar Tarjeta</button>
+            <button type="button" class="btn btn-outline-light me-2 px-4" :disabled="isSavingServiceItem" @click="showServiceItemModal = false">Cancelar</button>
+            <button type="submit" class="btn btn-accent px-4 fw-bold text-dark-mountain d-inline-flex align-items-center gap-2" :disabled="isSavingServiceItem || isUploadingServiceCover || isUploadingServiceGallery">
+              <span v-if="isSavingServiceItem" class="spinner-border spinner-border-sm" role="status"></span>
+              <span>{{ isSavingServiceItem ? 'Guardando...' : 'Guardar Tarjeta' }}</span>
+            </button>
           </div>
         </form>
       </div>
@@ -5861,11 +6422,13 @@ const saveEditGalleryForm = () => {
           </div>
 
           <div class="col-12 d-flex justify-content-end gap-2 pt-3 border-top border-secondary border-opacity-25 mt-3">
-            <button type="button" class="btn btn-outline-light px-4 py-2 fw-semibold" @click="showTransportModal = false">
+            <button type="button" class="btn btn-outline-light px-4 py-2 fw-semibold" :disabled="isSavingTransport" @click="showTransportModal = false">
               Cancelar
             </button>
-            <button type="submit" class="btn btn-accent px-4 py-2 fw-bold text-dark-mountain shadow">
-              <i class="bi bi-check2-circle me-1"></i> Guardar Servicio
+            <button type="submit" class="btn btn-accent px-4 py-2 fw-bold text-dark-mountain shadow d-inline-flex align-items-center gap-2" :disabled="isSavingTransport || isUploadingTransportImg">
+              <span v-if="isSavingTransport || isUploadingTransportImg" class="spinner-border spinner-border-sm" role="status"></span>
+              <i v-else class="bi bi-check2-circle"></i>
+              <span>{{ isUploadingTransportImg ? 'Subiendo foto...' : isSavingTransport ? 'Guardando...' : 'Guardar Servicio' }}</span>
             </button>
           </div>
 
@@ -5911,8 +6474,11 @@ const saveEditGalleryForm = () => {
           </div>
 
           <div class="col-12 text-end border-top border-secondary border-opacity-25 pt-3 mt-4">
-            <button type="button" class="btn btn-outline-light me-2 px-4" @click="showAdvisorModal = false">Cancelar</button>
-            <button type="submit" class="btn btn-accent px-4 fw-bold text-dark-mountain">Guardar Integrante</button>
+            <button type="button" class="btn btn-outline-light me-2 px-4" :disabled="isSavingAdvisor" @click="showAdvisorModal = false">Cancelar</button>
+            <button type="submit" class="btn btn-accent px-4 fw-bold text-dark-mountain d-inline-flex align-items-center gap-2" :disabled="isSavingAdvisor || isUploadingAdvisorImg">
+              <span v-if="isSavingAdvisor || isUploadingAdvisorImg" class="spinner-border spinner-border-sm" role="status"></span>
+              <span>{{ isUploadingAdvisorImg ? 'Subiendo foto...' : isSavingAdvisor ? 'Guardando...' : 'Guardar Integrante' }}</span>
+            </button>
           </div>
         </form>
       </div>
@@ -5941,7 +6507,21 @@ const saveEditGalleryForm = () => {
           
           <div class="col-md-6">
             <label class="form-label small fw-bold text-white">Ubicación / Destino</label>
-            <input v-model="expForm.destinationId" type="text" class="form-control admin-input text-white" required placeholder="Ej: Cordillera de Santiago">
+            <select v-model="expForm.destinationId" class="form-select admin-input text-white" required>
+              <option
+                v-for="dest in (contentStore.content.destinations || [])"
+                :key="dest.id"
+                :value="dest.id"
+              >
+                {{ dest.name }}
+              </option>
+              <option
+                v-if="expForm.destinationId && !(contentStore.content.destinations || []).some(d => d.id === expForm.destinationId)"
+                :value="expForm.destinationId"
+              >
+                {{ expForm.destinationId }}
+              </option>
+            </select>
           </div>
           <div class="col-md-6">
             <label class="form-label small fw-bold text-white">Dificultad</label>
@@ -6442,11 +7022,17 @@ const saveEditGalleryForm = () => {
           </div>
 
           <div class="col-12">
-            <label class="form-label small fw-bold text-white mb-1">URL Foto de Portada *</label>
-            <div class="d-flex gap-3 align-items-center">
-              <input v-model="packageForm.imageUrl" type="url" class="form-control admin-input text-white flex-grow-1" required placeholder="https://images.unsplash.com/...">
-              <div v-if="packageForm.imageUrl" class="flex-shrink-0 rounded-3 overflow-hidden border border-secondary border-opacity-50" style="width: 70px; height: 50px;">
+            <label class="form-label small fw-bold text-white mb-2">Imagen de Portada (Archivo local o URL)</label>
+            <div class="d-flex flex-column flex-sm-row gap-3 align-items-sm-center">
+              <div v-if="isUploadingPackageImg" class="rounded-3 border border-secondary border-opacity-25 d-flex align-items-center justify-content-center bg-dark bg-opacity-50 flex-shrink-0" style="width: 96px; height: 68px;">
+                <div class="spinner-border spinner-border-sm text-accent" role="status"></div>
+              </div>
+              <div v-else-if="packageForm.imageUrl" class="flex-shrink-0 rounded-3 overflow-hidden border border-secondary border-opacity-50" style="width: 96px; height: 68px;">
                 <img :src="packageForm.imageUrl" alt="Preview" class="w-100 h-100 object-fit-cover">
+              </div>
+              <div class="flex-grow-1">
+                <input type="file" class="form-control form-control-sm mb-2 admin-input text-white" accept="image/*" :disabled="isUploadingPackageImg" @change="handlePackageImageUpload">
+                <input v-model="packageForm.imageUrl" type="text" class="form-control admin-input text-white" required placeholder="O pega una URL / ruta de imagen...">
               </div>
             </div>
           </div>
@@ -6602,16 +7188,17 @@ const saveEditGalleryForm = () => {
 
           <!-- BOTONES DE ACCIÓN -->
           <div class="col-12 text-end border-top border-secondary border-opacity-25 pt-3 mt-4">
-            <button type="button" class="btn btn-outline-light me-2 px-4" @click="showPackageModal = false">
+            <button type="button" class="btn btn-outline-light me-2 px-4" :disabled="isSavingPackage" @click="showPackageModal = false">
               Cancelar
             </button>
             <button 
               type="submit" 
-              class="btn btn-accent px-5 fw-bold text-dark-mountain shadow-sm"
-              :disabled="packageForm.includedTourIds.length === 0"
+              class="btn btn-accent px-5 fw-bold text-dark-mountain shadow-sm d-inline-flex align-items-center gap-2"
+              :disabled="packageForm.includedTourIds.length === 0 || isSavingPackage || isUploadingPackageImg"
             >
-              <i class="bi bi-check-lg me-1"></i>
-              {{ packageMode === 'add' ? 'Crear Paquete' : 'Guardar Cambios' }}
+              <span v-if="isSavingPackage || isUploadingPackageImg" class="spinner-border spinner-border-sm" role="status"></span>
+              <i v-else class="bi bi-check-lg"></i>
+              <span>{{ isUploadingPackageImg ? 'Subiendo foto...' : isSavingPackage ? 'Guardando...' : (packageMode === 'add' ? 'Crear Paquete' : 'Guardar Cambios') }}</span>
             </button>
           </div>
         </form>
@@ -7163,11 +7750,13 @@ const saveEditGalleryForm = () => {
             </div>
           </div>
           <div class="col-12 d-flex justify-content-end gap-2 pt-3 border-top border-secondary border-opacity-25">
-            <button type="button" class="btn btn-outline-light px-3 py-2 fw-semibold" @click="showDestinationModal = false">
+            <button type="button" class="btn btn-outline-light px-3 py-2 fw-semibold" :disabled="isSavingDestination" @click="showDestinationModal = false">
               Cancelar
             </button>
-            <button type="submit" class="btn btn-accent px-4 py-2 fw-bold text-dark-mountain shadow">
-              <i class="bi bi-check2-circle me-1"></i> Guardar Destino
+            <button type="submit" class="btn btn-accent px-4 py-2 fw-bold text-dark-mountain shadow d-inline-flex align-items-center gap-2" :disabled="isSavingDestination || isUploadingDestImg">
+              <span v-if="isSavingDestination || isUploadingDestImg" class="spinner-border spinner-border-sm" role="status"></span>
+              <i v-else class="bi bi-check2-circle"></i>
+              <span>{{ isUploadingDestImg ? 'Subiendo foto...' : isSavingDestination ? 'Guardando...' : 'Guardar Destino' }}</span>
             </button>
           </div>
         </form>
@@ -7207,8 +7796,23 @@ const saveEditGalleryForm = () => {
 
     <!-- FLOATING TOAST NOTIFICATION -->
     <Transition name="slide-fade">
-      <div v-if="showToast" class="admin-toast p-3 shadow-lg rounded-4 fw-bold d-flex align-items-center text-white">
-        <i class="bi bi-check-circle-fill me-2 fs-5 text-accent"></i>
+      <div
+        v-if="showToast"
+        class="admin-toast p-3 shadow-lg rounded-4 fw-bold d-flex align-items-center text-white"
+        :class="{
+          'admin-toast--error': toastType === 'error',
+          'admin-toast--warning': toastType === 'warning'
+        }"
+        role="alert"
+      >
+        <i
+          class="bi me-2 fs-5"
+          :class="{
+            'bi-check-circle-fill text-accent': toastType === 'success',
+            'bi-x-circle-fill text-white': toastType === 'error',
+            'bi-exclamation-triangle-fill text-warning': toastType === 'warning'
+          }"
+        ></i>
         <span>{{ toastMessage }}</span>
       </div>
     </Transition>
@@ -7511,9 +8115,20 @@ $accent-turquoise: #E3F0EE;
   right: 2rem;
   z-index: 1200;
   min-width: 280px;
+  max-width: 480px;
   background: #0D5B57;
   border: 1px solid rgba(227, 240, 238, 0.4);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+
+  &--error {
+    background: #7F1D1D;
+    border-color: rgba(254, 202, 202, 0.55);
+  }
+
+  &--warning {
+    background: #78350F;
+    border-color: rgba(253, 230, 138, 0.5);
+  }
 }
 
 .text-monospace {

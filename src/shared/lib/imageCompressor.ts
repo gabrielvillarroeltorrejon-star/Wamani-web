@@ -23,7 +23,9 @@ export function compressImageBlob(
   } = options;
 
   return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
+    const hasImageMime = typeof file.type === 'string' && file.type.startsWith('image/');
+    const hasImageExt = /\.(jpe?g|png|webp|gif|avif|bmp)$/i.test(file.name || '');
+    if (!hasImageMime && !(file.type === '' && hasImageExt)) {
       reject(new Error('El archivo seleccionado no es una imagen válida.'));
       return;
     }

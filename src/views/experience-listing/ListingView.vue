@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import { ArrowUpRight, Compass, MapPin, ConciergeBell, Luggage } from 'lucide-vue-next';
 import { useContentStore, DEFAULT_DESTINATIONS, type ServiceItem } from '@/shared/stores/contentStore';
 import { useServiceCardSlideshow } from '@/shared/lib/serviceGallery';
 import { DESTINATIONS_MAP, formatLanguages } from '@/shared/lib/formatters';
+import { matchesDestinationFilter } from '@/shared/lib/catalogSync';
 import type { Experience } from '@/entities/experience/model/schemas';
 import ExperienceModal from '@/widgets/experience-modal/ExperienceModal.vue';
 import HomePackages from '@/widgets/home-packages/HomePackages.vue';
 import ServiceDetailModal from '@/widgets/service-modal/ServiceDetailModal.vue';
 
 const route = useRoute();
-const router = useRouter();
 const contentStore = useContentStore();
 
 const {
@@ -98,15 +98,6 @@ const toggleDestinationInfo = (destinationId: string) => {
   activeInfoDestinationId.value = activeInfoDestinationId.value === destinationId ? null : destinationId;
 };
 
-// Modalidades de viaje
-const modalities = [
-  { id: 'all', label: 'Todas las Salidas', icon: 'bi-collection' },
-  { id: 'grupales', label: 'Salidas Grupales', icon: 'bi-people' },
-  { id: 'privadas', label: 'Privadas VIP', icon: 'bi-gem' },
-  { id: 'medida', label: 'A Medida / Empresas', icon: 'bi-briefcase' },
-  { id: 'transporte', label: 'Transporte & Transfers', icon: 'bi-car-front' }
-];
-
 // Sub-navegación interna de la página estilo píldora
 const subnavSections = [
   { id: 'catalogo', label: 'Ver Catálogo', icon: Compass },
@@ -140,19 +131,9 @@ const getCityName = (id: string) => {
   return id.replace('dest-', '').replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 };
 
-// Helper de correspondencia de destino para soportar clústeres
+// Helper de correspondencia de destino (IDs canónicos, clústeres y nombres legibles)
 const isExperienceInDestination = (expDestinationId: string, targetDestId: string): boolean => {
-  if (expDestinationId === targetDestId) return true;
-  if (targetDestId === 'dest-vinas') {
-    return ['dest-concha-y-toro', 'dest-casablanca', 'dest-santa-rita', 'dest-undurraga', 'dest-alyan'].includes(expDestinationId);
-  }
-  if (targetDestId === 'dest-cordillera-santiago') {
-    return ['dest-cordillera-santiago', 'dest-portillo'].includes(expDestinationId);
-  }
-  if (targetDestId === 'dest-valparaiso-vina') {
-    return ['dest-valparaiso-vina', 'dest-isla-negra'].includes(expDestinationId);
-  }
-  return false;
+  return matchesDestinationFilter(expDestinationId, targetDestId, contentStore.content.destinations);
 };
 
 // Contador de experiencias por destino (solo activas)
@@ -176,7 +157,7 @@ const filteredExperiences = computed(() => {
     const matchesCity = selectedCity.value ? isExperienceInDestination(exp.destinationId, selectedCity.value) : true;
 
     // 4. Filtro por macrozona de Chile
-    const matchesZone = selectedZone.value === 'all' || exp.macroZone === selectedZone.value;
+    const matchesZone = selectedZone.value === 'all' || !exp.macroZone || exp.macroZone === selectedZone.value;
 
     // 5. Filtro por modalidad de servicio
     let matchesModality = true;
@@ -354,7 +335,7 @@ watch(() => route.query, (newQ) => {
     <!-- 1. HERO INTEGRAL: EXPEDICIONES, DESTINOS & SERVICIOS -->
     <header
       class="portfolio-hero position-relative d-flex align-items-center justify-content-center text-center"
-      :style="{ backgroundImage: `url(${listingContent.heroImage})` }"
+      :style="{ backgroundImage: `url(&quot;${listingContent.heroImage}&quot;)` }"
     >
       <div class="hero-overlay"></div>
       <div class="position-relative z-1 text-white px-3 max-w-900 mx-auto">
@@ -784,12 +765,18 @@ watch(() => route.query, (newQ) => {
           </div>
         </div>
 
-        <!-- Fila 2: Resto de Tarjetas Panorámicas -->
-        <div class="row g-4 justify-content-center">
+        <!-- Fila 2: Resto de Tarjetas (simétricas para 2, grilla 3xN para 3+) -->
+        <div v-if="contentStore.content.home.services.items.length > 3" class="row g-4 justify-content-center">
           <div 
             v-for="service in contentStore.content.home.services.items.slice(3)" 
             :key="service.id" 
-            class="col-12 col-md-6 col-lg-6"
+            :class="
+              contentStore.content.home.services.items.slice(3).length === 2
+                ? 'col-12 col-md-6 col-lg-6'
+                : contentStore.content.home.services.items.slice(3).length === 1
+                  ? 'col-12 col-md-8 col-lg-6'
+                  : 'col-12 col-md-6 col-lg-4'
+            "
           >
             <div 
               class="service-card service-card--wide position-relative overflow-hidden cursor-pointer shadow-sm rounded-custom card-border" 

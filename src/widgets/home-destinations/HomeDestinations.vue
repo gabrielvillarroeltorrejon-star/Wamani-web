@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { ArrowRight } from 'lucide-vue-next';
 import { useContentStore } from '@/shared/stores/contentStore';
 import { useEditorialReveal } from '@/shared/composables/useEditorialReveal';
+import { matchesDestinationFilter } from '@/shared/lib/catalogSync';
 
 const router = useRouter();
 const contentStore = useContentStore();
@@ -72,12 +73,12 @@ const destinations = computed<DestinationSpot[]>(() => {
   const storeList = contentStore.content.destinations;
   if (Array.isArray(storeList) && storeList.length > 0) {
     const visible = storeList.filter((d) => d.showInHome !== false);
-    if (visible.length >= 5) {
+    if (visible.length > 0) {
       return visible.slice(0, 5).map((d) => ({
         id: d.id,
         name: d.name,
         subtitle: d.subtitle,
-        tag: d.tag,
+        tag: d.tag || d.badge || '',
         image: d.image,
         description: d.description,
         featured: Boolean(d.featured)
@@ -85,6 +86,22 @@ const destinations = computed<DestinationSpot[]>(() => {
     }
   }
   return fallbackDestinations;
+});
+
+const leadDestinations = computed(() => {
+  const list = destinations.value;
+  if (list.length >= 4) {
+    return [list[0], list[3]];
+  }
+  return list.slice(0, 2);
+});
+
+const secondaryDestinations = computed(() => {
+  const list = destinations.value;
+  if (list.length >= 4) {
+    return [list[1], list[2], list[4]].filter(Boolean);
+  }
+  return list.slice(2);
 });
 
 const destSection = computed(() => contentStore.content.home.destinations);
@@ -98,19 +115,9 @@ const handleDestinationImageError = (event: Event) => {
 };
 
 const getExperienceCount = (destId: string) => {
-  return contentStore.activeExperiences.filter(e => {
-    if (e.destinationId === destId) return true;
-    if (destId === 'dest-vinas') {
-      return ['dest-concha-y-toro', 'dest-casablanca', 'dest-santa-rita', 'dest-undurraga', 'dest-alyan'].includes(e.destinationId);
-    }
-    if (destId === 'dest-cordillera-santiago') {
-      return ['dest-cordillera-santiago', 'dest-portillo'].includes(e.destinationId);
-    }
-    if (destId === 'dest-valparaiso-vina') {
-      return ['dest-valparaiso-vina', 'dest-isla-negra'].includes(e.destinationId);
-    }
-    return false;
-  }).length;
+  return contentStore.activeExperiences.filter((e) =>
+    matchesDestinationFilter(e.destinationId, destId, contentStore.content.destinations)
+  ).length;
 };
 
 const totalExperiences = computed(() => contentStore.activeExperiences.length);
@@ -137,67 +144,44 @@ const goToAllExperiences = () => {
       <!-- GRILLA VISUAL DE DESTINOS (2 PRINCIPALES + 3 INFERIORES) -->
       <div class="row g-2 g-md-4 mb-4 mb-md-5" data-reveal-group>
         
-        <!-- Tarjeta Grande 1: Cordillera de Santiago (Destacado) -->
-        <div v-if="destinations[0]" class="col-6 col-lg-7" data-reveal-item>
-          <router-link 
-            :to="{ path: '/experiencias', query: { city: destinations[0].id } }"
-            class="destination-showcase-card destination-showcase-card--lead d-block text-decoration-none position-relative overflow-hidden h-100" 
-          >
-            <img :src="destinations[0].image" :alt="destinations[0].name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover" @error="handleDestinationImageError">
-            <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
-            
-            <div class="dest-card-content position-relative z-2 p-3 p-md-4 p-lg-5 d-flex flex-column justify-content-end h-100 text-white">
-              <div>
-                <div class="dest-meta-line mb-1 mb-md-2">
-                  <span class="d-none d-md-inline">{{ destinations[0].tag }}</span>
-                  <span class="d-none d-md-inline mx-2 opacity-50">·</span>
-                  <span class="tabular-nums">{{ getExperienceCount(destinations[0].id) }} expediciones</span>
-                </div>
-                <h3 class="dest-title dest-title--lead display-6 mb-2">{{ destinations[0].name }}</h3>
-                <p class="dest-desc mb-3 max-w-500 d-none d-md-block">{{ destinations[0].description }}</p>
-                <div class="dest-link d-inline-flex align-items-center gap-1 gap-md-2">
-                  <span class="d-md-none">Explorar</span>
-                  <span class="d-none d-md-inline">Explorar {{ destinations[0].name }}</span>
-                  <ArrowRight :size="14" :stroke-width="1.8" class="dest-arrow" aria-hidden="true" />
-                </div>
-              </div>
-            </div>
-          </router-link>
-        </div>
-
-        <!-- Tarjeta Grande 2: Valles Vitivinícolas (Destacado) -->
-        <div v-if="destinations[3]" class="col-6 col-lg-5" data-reveal-item>
-          <router-link 
-            :to="{ path: '/experiencias', query: { city: destinations[3].id } }"
-            class="destination-showcase-card destination-showcase-card--lead d-block text-decoration-none position-relative overflow-hidden h-100" 
-          >
-            <img :src="destinations[3].image" :alt="destinations[3].name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover" @error="handleDestinationImageError">
-            <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
-            
-            <div class="dest-card-content position-relative z-2 p-3 p-md-4 p-lg-5 d-flex flex-column justify-content-end h-100 text-white">
-              <div>
-                <div class="dest-meta-line mb-1 mb-md-2">
-                  <span class="d-none d-md-inline">{{ destinations[3].tag }}</span>
-                  <span class="d-none d-md-inline mx-2 opacity-50">·</span>
-                  <span class="tabular-nums">{{ getExperienceCount(destinations[3].id) }} expediciones</span>
-                </div>
-                <h3 class="dest-title dest-title--lead h2 mb-2">{{ destinations[3].name }}</h3>
-                <p class="dest-desc mb-3 d-none d-md-block">{{ destinations[3].description }}</p>
-                <div class="dest-link d-inline-flex align-items-center gap-1 gap-md-2">
-                  <span class="d-md-none">Explorar</span>
-                  <span class="d-none d-md-inline">Explorar {{ destinations[3].name }}</span>
-                  <ArrowRight :size="14" :stroke-width="1.8" class="dest-arrow" aria-hidden="true" />
-                </div>
-              </div>
-            </div>
-          </router-link>
-        </div>
-
-        <!-- 3 Tarjetas Inferiores: Cajón del Maipo, Valparaíso, Santiago -->
+        <!-- Tarjetas Grandes Principales -->
         <div
-          v-for="spot in [destinations[1], destinations[2], destinations[4]].filter(Boolean)"
+          v-for="(leadSpot, leadIdx) in leadDestinations"
+          :key="leadSpot.id"
+          :class="leadDestinations.length === 1 ? 'col-12' : leadIdx === 0 ? 'col-6 col-lg-7' : 'col-6 col-lg-5'"
+          data-reveal-item
+        >
+          <router-link 
+            :to="{ path: '/experiencias', query: { city: leadSpot.id } }"
+            class="destination-showcase-card destination-showcase-card--lead d-block text-decoration-none position-relative overflow-hidden h-100" 
+          >
+            <img :src="leadSpot.image" :alt="leadSpot.name" width="800" height="600" loading="lazy" decoding="async" class="dest-card-img position-absolute top-0 start-0 w-100 h-100 object-fit-cover" @error="handleDestinationImageError">
+            <div class="dest-card-overlay position-absolute top-0 start-0 w-100 h-100"></div>
+            
+            <div class="dest-card-content position-relative z-2 p-3 p-md-4 p-lg-5 d-flex flex-column justify-content-end h-100 text-white">
+              <div>
+                <div class="dest-meta-line mb-1 mb-md-2">
+                  <span v-if="leadSpot.tag" class="d-none d-md-inline">{{ leadSpot.tag }}</span>
+                  <span v-if="leadSpot.tag" class="d-none d-md-inline mx-2 opacity-50">·</span>
+                  <span class="tabular-nums">{{ getExperienceCount(leadSpot.id) }} expediciones</span>
+                </div>
+                <h3 class="dest-title dest-title--lead mb-2" :class="leadIdx === 0 ? 'display-6' : 'h2'">{{ leadSpot.name }}</h3>
+                <p class="dest-desc mb-3 d-none d-md-block" :class="{ 'max-w-500': leadIdx === 0 }">{{ leadSpot.description }}</p>
+                <div class="dest-link d-inline-flex align-items-center gap-1 gap-md-2">
+                  <span class="d-md-none">Explorar</span>
+                  <span class="d-none d-md-inline">Explorar {{ leadSpot.name }}</span>
+                  <ArrowRight :size="14" :stroke-width="1.8" class="dest-arrow" aria-hidden="true" />
+                </div>
+              </div>
+            </div>
+          </router-link>
+        </div>
+
+        <!-- Tarjetas Inferiores -->
+        <div
+          v-for="spot in secondaryDestinations"
           :key="spot.id"
-          class="col-4 col-md-4"
+          :class="secondaryDestinations.length === 1 ? 'col-12 col-md-6' : secondaryDestinations.length === 2 ? 'col-6 col-md-6' : 'col-4 col-md-4'"
           data-reveal-item
         >
           <router-link 

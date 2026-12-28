@@ -103,12 +103,18 @@ const closeModal = () => {
         </div>
       </div>
 
-      <!-- Fila 2: 2 Tarjetas Panorámicas Simétricas -->
-      <div class="row g-4 justify-content-center" data-reveal-group>
+      <!-- Fila 2: Tarjetas Adicionales (simétricas para 2, grilla 3xN para 3+) -->
+      <div v-if="contentStore.content.home.services.items.length > 3" class="row g-4 justify-content-center" data-reveal-group>
         <div
-          v-for="service in contentStore.content.home.services.items.slice(3, 5)"
+          v-for="service in contentStore.content.home.services.items.slice(3)"
           :key="service.id"
-          class="col-12 col-md-6 col-lg-6"
+          :class="
+            contentStore.content.home.services.items.slice(3).length === 2
+              ? 'col-12 col-md-6 col-lg-6'
+              : contentStore.content.home.services.items.slice(3).length === 1
+                ? 'col-12 col-md-8 col-lg-6'
+                : 'col-12 col-md-6 col-lg-4'
+          "
           data-reveal-item
         >
           <div

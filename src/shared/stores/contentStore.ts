@@ -10,6 +10,26 @@ import {
 } from '@/entities/experience/model/schemas';
 import { supabase, isSupabaseConfigured } from '@/shared/api/supabaseClient';
 import { safeReadStorage, safeWriteStorage } from '@/shared/lib/storageSafe';
+import { uploadDataUrlToStorage } from '@/shared/lib/supabaseStorage';
+import {
+  isObsoleteTour,
+  normalizeCapacity,
+  generateUniqueExperienceSlug,
+  mergeCloudExperiences
+} from '@/shared/lib/catalogSync';
+
+export type SiteContentKey =
+  | 'main_content'
+  | 'experiences_catalog'
+  | 'gallery_images'
+  | 'discount_codes'
+  | 'tour_packages';
+
+export interface PersistResult {
+  ok: boolean;
+  error?: string;
+  warning?: string;
+}
 
 export interface Passenger {
   fullName: string;
@@ -148,9 +168,11 @@ export interface TransportSectionContent {
 
 export interface DestinationItem {
   id: string;
+  slug?: string;
   name: string;
   subtitle: string;
   tag: string;
+  badge?: string;
   zone: string;
   zoneId: string;
   image: string;
@@ -178,6 +200,7 @@ export interface ListingPageContent {
     title: string;
     description: string;
     buttonText: string;
+    ctaLink?: string;
   };
 }
 
@@ -476,16 +499,29 @@ const TRANSPORT_SERVICE_IMAGES = [
   '/images/servicios/transporte/flota-transporte-privado.jpg'
 ];
 
+const LEGACY_SERVICE_PLACEHOLDER_IDS = [
+  'photo-1506744038136-46273834b3fb',
+  'photo-1510798831971-661eb04b3739',
+  'photo-1454496522488-7a8e488e8606',
+  'photo-1501785888041-af3ef285b470',
+  'photo-1464822759023-fed622ff2c3b'
+];
+
+const isLegacyPlaceholderUrl = (url?: string): boolean => {
+  if (!url || typeof url !== 'string') return false;
+  return LEGACY_SERVICE_PLACEHOLDER_IDS.some((id) => url.includes(id));
+};
+
 const upgradeLegacyServiceItems = (items?: ServiceItem[]): ServiceItem[] => {
   if (!Array.isArray(items) || items.length === 0) {
     return JSON.parse(JSON.stringify(DEFAULT_CONTENT.home.services.items));
   }
   return items.map((item) => {
     if (item && (item.id === 'privadas' || /experiencias privadas/i.test(item.title || ''))) {
-      const hasLegacyCover = !item.coverImage || item.coverImage.includes('photo-1506744038136-46273834b3fb');
+      const hasLegacyCover = !item.coverImage || isLegacyPlaceholderUrl(item.coverImage);
       const hasLegacyGallery = !Array.isArray(item.gallery) ||
         item.gallery.length === 0 ||
-        item.gallery.every((u) => typeof u === 'string' && u.includes('images.unsplash.com'));
+        item.gallery.every((u) => isLegacyPlaceholderUrl(u));
       return {
         ...item,
         coverImage: hasLegacyCover ? PRIVATE_SERVICE_IMAGES[0] : item.coverImage,
@@ -493,10 +529,10 @@ const upgradeLegacyServiceItems = (items?: ServiceItem[]): ServiceItem[] => {
       };
     }
     if (item && (item.id === 'grupales' || /experiencias grupales/i.test(item.title || ''))) {
-      const hasLegacyCover = !item.coverImage || item.coverImage.includes('photo-1510798831971-661eb04b3739') || item.coverImage.includes('images.unsplash.com');
+      const hasLegacyCover = !item.coverImage || isLegacyPlaceholderUrl(item.coverImage);
       const hasLegacyGallery = !Array.isArray(item.gallery) ||
         item.gallery.length === 0 ||
-        item.gallery.every((u) => typeof u === 'string' && u.includes('images.unsplash.com'));
+        item.gallery.every((u) => isLegacyPlaceholderUrl(u));
       return {
         ...item,
         coverImage: hasLegacyCover ? GROUP_SERVICE_IMAGES[0] : item.coverImage,
@@ -504,10 +540,10 @@ const upgradeLegacyServiceItems = (items?: ServiceItem[]): ServiceItem[] => {
       };
     }
     if (item && (item.id === 'medida' || /experiencias a medida/i.test(item.title || ''))) {
-      const hasLegacyCover = !item.coverImage || item.coverImage.includes('photo-1454496522488-7a8e488e8606') || item.coverImage.includes('images.unsplash.com');
+      const hasLegacyCover = !item.coverImage || isLegacyPlaceholderUrl(item.coverImage);
       const hasLegacyGallery = !Array.isArray(item.gallery) ||
         item.gallery.length === 0 ||
-        item.gallery.every((u) => typeof u === 'string' && u.includes('images.unsplash.com'));
+        item.gallery.every((u) => isLegacyPlaceholderUrl(u));
       return {
         ...item,
         coverImage: hasLegacyCover ? CUSTOM_SERVICE_IMAGES[0] : item.coverImage,
@@ -515,10 +551,10 @@ const upgradeLegacyServiceItems = (items?: ServiceItem[]): ServiceItem[] => {
       };
     }
     if (item && (item.id === 'aliado' || /experiencias con aliados/i.test(item.title || ''))) {
-      const hasLegacyCover = !item.coverImage || item.coverImage.includes('photo-1501785888041-af3ef285b470') || item.coverImage.includes('images.unsplash.com');
+      const hasLegacyCover = !item.coverImage || isLegacyPlaceholderUrl(item.coverImage);
       const hasLegacyGallery = !Array.isArray(item.gallery) ||
         item.gallery.length === 0 ||
-        item.gallery.every((u) => typeof u === 'string' && u.includes('images.unsplash.com'));
+        item.gallery.every((u) => isLegacyPlaceholderUrl(u));
       return {
         ...item,
         coverImage: hasLegacyCover ? ALLY_SERVICE_IMAGES[0] : item.coverImage,
@@ -526,10 +562,10 @@ const upgradeLegacyServiceItems = (items?: ServiceItem[]): ServiceItem[] => {
       };
     }
     if (item && (item.id === 'transporte' || /transporte personalizado|transporte privado/i.test(item.title || ''))) {
-      const hasLegacyCover = !item.coverImage || item.coverImage.includes('photo-1464822759023-fed622ff2c3b') || item.coverImage.includes('images.unsplash.com');
+      const hasLegacyCover = !item.coverImage || isLegacyPlaceholderUrl(item.coverImage);
       const hasLegacyGallery = !Array.isArray(item.gallery) ||
         item.gallery.length === 0 ||
-        item.gallery.every((u) => typeof u === 'string' && u.includes('images.unsplash.com'));
+        item.gallery.every((u) => isLegacyPlaceholderUrl(u));
       return {
         ...item,
         coverImage: hasLegacyCover ? TRANSPORT_SERVICE_IMAGES[0] : item.coverImage,
@@ -891,30 +927,6 @@ const DEFAULT_GALLERY: GalleryImage[] = [
 
 const CATALOG_VERSION = 'v3_2026_12_min1pax';
 
-const OBSOLETE_TOUR_NAMES = [
-  'villarrica',
-  'pucón',
-  'pucon',
-  'geysers del tatio',
-  'siete lagos',
-  'ruta de los lagos',
-  'torres del paine',
-  'glaciar el morado'
-];
-
-const isObsoleteTour = (tour: any): boolean => {
-  if (!tour || !tour.title) return false;
-  const title = String(tour.title).toLowerCase();
-  return OBSOLETE_TOUR_NAMES.some(obs => title.includes(obs));
-};
-
-const normalizeCapacity = (cap?: { min?: number; max?: number } | null): { min: number; max: number } => {
-  const max = Math.max(1, Number(cap?.max) || 12);
-  const rawMin = Number(cap?.min);
-  const min = !Number.isFinite(rawMin) || rawMin <= 2 ? 1 : Math.min(rawMin, max);
-  return { min, max };
-};
-
 const DEFAULT_PACKAGES: TourPackage[] = [
   {
     id: 'pkg-1',
@@ -1200,140 +1212,35 @@ export const useContentStore = defineStore('content', () => {
     if (!isSupabaseConfigured || !supabase) return;
     isLoading.value = true;
     try {
-      // 1. Cargar catálogo completo enriquecido desde site_content (contiene languages, duration, capacity completos)
-      const catalogBackupMap = new Map<string, Experience>();
+      // 1. Cargar catálogo completo enriquecido desde site_content
+      let catalogBackupList: Experience[] = [];
       try {
-        const { data: catData } = await supabase.from('site_content').select('data').eq('key', 'experiences_catalog').single();
+        const { data: catData } = await supabase.from('site_content').select('data').eq('key', 'experiences_catalog').maybeSingle();
         if (catData?.data && Array.isArray(catData.data)) {
-          catData.data.forEach((exp: Experience) => {
-            if (exp && exp.id && !isObsoleteTour(exp)) {
-              catalogBackupMap.set(exp.id, exp);
-            }
-          });
+          catalogBackupList = (catData.data as Experience[]).filter(exp => exp && exp.id && !isObsoleteTour(exp));
         }
       } catch (catErr) {
         console.warn('Aviso: no se pudo leer catálogo enriquecido de respaldo:', catErr);
       }
 
-      // 2. Cargar experiencias desde Supabase
-      const { data: expData, error: expError } = await supabase.from('experiences').select('*');
-      if (!expError && expData && expData.length > 0) {
-        const cloudExperiences: Experience[] = expData
-          .map((e: any): Experience => {
-            const backupExp = catalogBackupMap.get(e.id);
-            const localExp = experiences.value.find(loc => loc.id === e.id);
+      // 2. Cargar experiencias desde Supabase (tabla public.experiences como fuente autoritativa)
+      const { data: expData, error: expError } = await supabase
+        .from('experiences')
+        .select('*')
+        .order('created_at', { ascending: false });
 
-            // Resolver idiomas preservando la selección guardada
-            const resolvedLanguages = (backupExp?.languages && backupExp.languages.length > 0)
-              ? backupExp.languages
-              : (localExp?.languages && localExp.languages.length > 0)
-                ? localExp.languages
-                : (e.languages && e.languages.length > 0)
-                  ? e.languages
-                  : ['Español', 'Inglés'];
-
-            // Resolver portada: preferir la portada personalizada del respaldo si existe
-            const resolvedCover = (backupExp?.coverImage?.url && (
-              backupExp.coverImage.url.startsWith('data:') ||
-              backupExp.coverImage.url.includes('supabase') ||
-              !e.cover_image?.url
-            )) ? backupExp.coverImage : (e.cover_image || backupExp?.coverImage || { url: '', alt: e.title });
-
-            // Resolver galería: no permitir que un array vacío de la tabla pise fotos cargadas en el catálogo
-            const resolvedGallery = (backupExp?.gallery && backupExp.gallery.length > 0)
-              ? backupExp.gallery
-              : (e.gallery && Array.isArray(e.gallery) && e.gallery.length > 0 ? e.gallery : []);
-
-            // Resolver banner panorámico
-            const resolvedHeroBanner = (backupExp?.heroBannerUrl && backupExp.heroBannerUrl !== e.cover_image?.url)
-              ? backupExp.heroBannerUrl
-              : (e.hero_banner_url || backupExp?.heroBannerUrl || resolvedCover?.url || '');
-
-            // Resolver garantías oficiales
-            const resolvedGuarantees = (backupExp?.guarantees && backupExp.guarantees.length > 0)
-              ? backupExp.guarantees
-              : (e.guarantees && Array.isArray(e.guarantees) && e.guarantees.length > 0 ? e.guarantees : []);
-
-            const cloudDiff = e.difficulty || backupExp?.difficulty || 'moderate';
-            const curatedMatch = mockExperiences.find(m => m.slug === e.slug || m.id === e.id);
-            const resolvedDifficulty =
-              cloudDiff === 'moderate' && curatedMatch && curatedMatch.difficulty !== 'moderate'
-                ? curatedMatch.difficulty
-                : cloudDiff;
-
-            return {
-              id: e.id,
-              slug: e.slug,
-              title: e.title || backupExp?.title || '',
-              subtitle: e.subtitle || backupExp?.subtitle || '',
-              summary: e.summary || backupExp?.summary || '',
-              description: e.description || backupExp?.description || '',
-              destinationId: e.destination_id || backupExp?.destinationId || 'dest-cordillera-santiago',
-              macroZone: e.macro_zone || backupExp?.macroZone || 'centro',
-              difficulty: resolvedDifficulty,
-              pricing: {
-                basePrice: Number(e.base_price) || backupExp?.pricing?.basePrice || 50000,
-                currency: 'CLP' as const,
-                childPrice: e.child_price ?? backupExp?.pricing?.childPrice ?? undefined,
-                childMaxAge: e.child_max_age ?? backupExp?.pricing?.childMaxAge ?? undefined
-              },
-              duration: backupExp?.duration || (e.duration ? e.duration : { value: 8, unit: 'hours' }),
-              languages: resolvedLanguages,
-              capacity: normalizeCapacity(backupExp?.capacity || e.capacity),
-              coverImage: resolvedCover,
-              gallery: resolvedGallery,
-              tags: (e.tags && e.tags.length > 0) ? e.tags : (backupExp?.tags || []),
-              categories: (e.categories && e.categories.length > 0) ? e.categories : (backupExp?.categories || []),
-              schedule: e.schedule || backupExp?.schedule || '',
-              meetingPoint: e.meeting_point || backupExp?.meetingPoint || '',
-              cancellationPolicy: e.cancellation_policy || backupExp?.cancellationPolicy || '',
-              itinerary: (backupExp?.itinerary && backupExp.itinerary.length > 0) ? backupExp.itinerary : (e.itinerary || []),
-              included: (backupExp?.included && backupExp.included.length > 0) ? backupExp.included : (e.included || []),
-              notIncluded: (backupExp?.notIncluded && backupExp.notIncluded.length > 0) ? backupExp.notIncluded : (e.not_included || []),
-              heroBannerUrl: resolvedHeroBanner,
-              guarantees: resolvedGuarantees,
-              status: (e.status as 'active' | 'paused' | 'draft' | 'archived') || (backupExp?.status as 'active' | 'paused' | 'draft' | 'archived') || 'active',
-              availability: e.availability || backupExp?.availability || undefined
-            };
-          })
-          .filter((e: any) => !isObsoleteTour(e));
-
-        // Incorporar tours adicionales presentes en el respaldo pero ausentes en la tabla individual
-        const expDataIds = new Set(expData.map(e => e.id));
-        catalogBackupMap.forEach((exp, id) => {
-          if (!expDataIds.has(id) && !isObsoleteTour(exp)) {
-            cloudExperiences.push({ ...exp, capacity: normalizeCapacity(exp.capacity) });
-          }
-        });
-
+      if (!expError && Array.isArray(expData) && expData.length > 0) {
+        const cloudExperiences = mergeCloudExperiences(expData, catalogBackupList, mockExperiences);
         if (cloudExperiences.length > 0) {
-          // Fusión inteligente: preservar tours locales que aún no se hayan subido a la nube (excluyendo obsoletos)
-          const cloudIds = new Set(cloudExperiences.map(e => e.id));
-          const localOnly = experiences.value.filter(e => !cloudIds.has(e.id) && !isObsoleteTour(e));
-          experiences.value = [...cloudExperiences, ...localOnly];
-
-          try {
-            localStorage.setItem('wamani_experiences', JSON.stringify(experiences.value));
-          } catch (e) {
-            console.warn('Aviso cuota storage:', e);
-          }
+          experiences.value = cloudExperiences;
+          safeWriteStorage('wamani_experiences', experiences.value);
         }
-      } else {
+      } else if (catalogBackupList.length > 0) {
         // Fallback a respaldo en site_content si la tabla individual no devolvió datos
-        try {
-          const { data: catData } = await supabase.from('site_content').select('data').eq('key', 'experiences_catalog').single();
-          if (catData?.data && Array.isArray(catData.data) && catData.data.length > 0) {
-            const cloudCat = (catData.data as Experience[])
-              .filter(e => !isObsoleteTour(e))
-              .map(e => ({ ...e, capacity: normalizeCapacity(e.capacity) }));
-            if (cloudCat.length > 0) {
-              const cloudIds = new Set(cloudCat.map(e => e.id));
-              const localOnly = experiences.value.filter(e => !cloudIds.has(e.id) && !isObsoleteTour(e));
-              experiences.value = [...cloudCat, ...localOnly];
-            }
-          }
-        } catch (catErr) {
-          console.warn('Aviso: no se pudo leer catálogo de respaldo:', catErr);
+        const cloudCat = mergeCloudExperiences([], catalogBackupList, mockExperiences);
+        if (cloudCat.length > 0) {
+          experiences.value = cloudCat;
+          safeWriteStorage('wamani_experiences', experiences.value);
         }
       }
 
@@ -1503,29 +1410,22 @@ export const useContentStore = defineStore('content', () => {
             emailNotifications: { ...DEFAULT_CONTENT.gateway.emailNotifications, ...cloud.gateway?.emailNotifications }
           }
         };
+        safeWriteStorage('wamani_content', content.value);
       }
 
-      if (!galRes.error && Array.isArray(galRes.data?.data) && galRes.data.data.length > 0) {
+      if (!galRes.error && Array.isArray(galRes.data?.data)) {
         galleryImages.value = galRes.data.data;
-        try {
-          localStorage.setItem('wamani_gallery', JSON.stringify(galleryImages.value));
-        } catch (e) {
-          console.warn('Storage quota gallery notice:', e);
-        }
+        safeWriteStorage('wamani_gallery', galleryImages.value);
       }
 
       if (!discRes.error && Array.isArray(discRes.data?.data)) {
         discountCodes.value = discRes.data.data;
-        try {
-          localStorage.setItem('wamani_discounts', JSON.stringify(discountCodes.value));
-        } catch {}
+        safeWriteStorage('wamani_discounts', discountCodes.value);
       }
 
       if (!pkgRes.error && Array.isArray(pkgRes.data?.data) && pkgRes.data.data.length > 0) {
         tourPackages.value = pkgRes.data.data;
-        try {
-          localStorage.setItem('wamani_packages', JSON.stringify(tourPackages.value));
-        } catch {}
+        safeWriteStorage('wamani_packages', tourPackages.value);
       }
     } catch (e) {
       console.warn('Nota: Supabase offline o no alcanzable, usando caché local:', e);
@@ -1591,50 +1491,143 @@ export const useContentStore = defineStore('content', () => {
   loadFromStorage();
   syncFromSupabase();
 
-  // Guardar en Storage y Nube con persistencia garantizada y reporte real de errores
-  const persist = async (): Promise<{ ok: boolean; error?: string }> => {
-    const sanitizedContent: SectionContent = {
-      ...content.value,
-      gateway: {
-        ...content.value.gateway,
-        transbank: {
-          environment: content.value.gateway.transbank.environment,
-          isEnabled: content.value.gateway.transbank.isEnabled
-        }
-      }
-    };
+  const ALL_SITE_CONTENT_KEYS: SiteContentKey[] = [
+    'main_content',
+    'experiences_catalog',
+    'gallery_images',
+    'discount_codes',
+    'tour_packages'
+  ];
 
-    safeWriteStorage('wamani_experiences', experiences.value);
-    safeWriteStorage('wamani_content', sanitizedContent);
-    safeWriteStorage('wamani_bookings', bookings.value);
-    safeWriteStorage('wamani_discounts', discountCodes.value);
-    safeWriteStorage('wamani_packages', tourPackages.value);
-    safeWriteStorage('wamani_gallery', galleryImages.value);
+  const isDataImageUrl = (val: unknown): val is string =>
+    typeof val === 'string' && val.startsWith('data:image/');
 
-    if (isSupabaseConfigured && supabase) {
-      try {
-        const results = await Promise.all([
-          supabase.from('site_content').upsert({ key: 'main_content', data: sanitizedContent }, { onConflict: 'key' }),
-          supabase.from('site_content').upsert({ key: 'experiences_catalog', data: experiences.value }, { onConflict: 'key' }),
-          supabase.from('site_content').upsert({ key: 'gallery_images', data: galleryImages.value }, { onConflict: 'key' }),
-          supabase.from('site_content').upsert({ key: 'discount_codes', data: discountCodes.value }, { onConflict: 'key' }),
-          supabase.from('site_content').upsert({ key: 'tour_packages', data: tourPackages.value }, { onConflict: 'key' })
-        ]);
-        const firstErr = results.find(r => r.error)?.error;
-        if (firstErr) {
-          console.error('Error al sincronizar site_content en Supabase:', firstErr);
-          return { ok: false, error: firstErr.message };
-        }
-        return { ok: true };
-      } catch (e: any) {
-        console.warn('Error al sincronizar contenidos con Supabase:', e);
-        return { ok: false, error: e?.message || 'Error de red al guardar en Supabase' };
-      }
+  const hasLegacyEmbeddedImages = computed(() => {
+    const expHas = experiences.value.some((e) =>
+      isDataImageUrl(e.coverImage?.url) ||
+      isDataImageUrl(e.heroBannerUrl) ||
+      (Array.isArray(e.gallery) && e.gallery.some((g) => isDataImageUrl(g?.url)))
+    );
+    if (expHas) return true;
+
+    const galHas = galleryImages.value.some((g) => isDataImageUrl(g?.url));
+    if (galHas) return true;
+
+    const svcHas = (content.value.home?.services?.items || []).some((s) =>
+      isDataImageUrl(s?.coverImage) ||
+      (Array.isArray(s?.gallery) && s.gallery.some((u) => isDataImageUrl(u)))
+    );
+    if (svcHas) return true;
+
+    return false;
+  });
+
+  const getMissingColumnName = (error: any): string | null => {
+    if (!error) return null;
+    const code = String(error.code || '');
+    const msg = String(error.message || '');
+    const pgrstMatch = msg.match(/Could not find the '([^']+)' column/i);
+    if (pgrstMatch && pgrstMatch[1]) return pgrstMatch[1];
+    const pgMatch = msg.match(/column\s+(?:[a-z0-9_]+\.)?"?([a-z0-9_]+)"?\s+(?:of relation\s+"?[a-z0-9_]+"?\s+)?does not exist/i);
+    if ((code === '42703' || code === 'PGRST204' || pgMatch) && pgMatch && pgMatch[1]) {
+      return pgMatch[1];
     }
-    return { ok: true };
+    return null;
   };
 
-  // Helpers for Supabase mapping (sólo columnas soportadas por public.experiences)
+  const formatSupabaseError = (label: string, error: any): string => {
+    const code = String(error?.code || 'DB');
+    const msg = String(error?.message || 'Error desconocido');
+    if (code === '42501' || /row-level security|permission denied|violates row-level/i.test(msg)) {
+      return `Sin permisos para ${label} (${code}). Verifica que tu cuenta esté autorizada como administrador en Supabase.`;
+    }
+    if (code === '23505' || /duplicate key|unique constraint/i.test(msg)) {
+      return `Conflicto de enlace/ID duplicado al ${label} (${code}): ${msg}`;
+    }
+    return `Error al ${label} (${code}): ${msg}`;
+  };
+
+  const callAdminContentApi = async (body: Record<string, unknown>): Promise<PersistResult & { data?: any }> => {
+    if (!supabase) {
+      return { ok: false, error: 'Supabase no configurado.' };
+    }
+    let token = '';
+    try {
+      const { data } = await supabase.auth.getSession();
+      token = data?.session?.access_token || '';
+    } catch {
+      token = '';
+    }
+    if (!token) {
+      return { ok: false, error: 'Tu sesión administrativa expiró. Vuelve a iniciar sesión en /admin.' };
+    }
+
+    try {
+      const res = await fetch('/api/admin-content', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(body)
+      });
+      const text = await res.text();
+      let payload: any = {};
+      try {
+        payload = text ? JSON.parse(text) : {};
+      } catch {
+        payload = {};
+      }
+      if (!res.ok || payload?.ok === false) {
+        return {
+          ok: false,
+          error: payload?.error || `Error del servidor (HTTP ${res.status}).`
+        };
+      }
+      return { ok: true, data: payload };
+    } catch (e: any) {
+      return { ok: false, error: e?.message || 'Error de red al conectar con el servidor.' };
+    }
+  };
+
+  const getSanitizedMainContent = (): SectionContent => ({
+    ...content.value,
+    gateway: {
+      ...content.value.gateway,
+      transbank: {
+        environment: content.value.gateway.transbank.environment,
+        isEnabled: content.value.gateway.transbank.isEnabled
+      }
+    }
+  });
+
+  const upsertSiteContentKey = async (key: SiteContentKey, data: unknown): Promise<PersistResult> => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: true };
+    }
+    try {
+      const { error } = await supabase
+        .from('site_content')
+        .upsert({ key, data, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+      if (!error) {
+        return { ok: true };
+      }
+      // Fallback vía endpoint serverless autenticado (maneja cuentas admin por email / ADMIN_EMAILS / RLS)
+      const apiRes = await callAdminContentApi({ action: 'upsert_site_content', key, data });
+      if (apiRes.ok) {
+        return { ok: true };
+      }
+      return { ok: false, error: apiRes.error || formatSupabaseError(`guardar ${key}`, error) };
+    } catch (e: any) {
+      const apiRes = await callAdminContentApi({ action: 'upsert_site_content', key, data });
+      if (apiRes.ok) {
+        return { ok: true };
+      }
+      return { ok: false, error: apiRes.error || e?.message || `Error de red al guardar ${key}.` };
+    }
+  };
+
+  // Helpers for Supabase mapping (columnas completas de public.experiences con fallback automático si falta alguna columna opcional)
   const mapExpToDb = (e: Experience) => ({
     id: e.id,
     slug: e.slug,
@@ -1643,138 +1636,431 @@ export const useContentStore = defineStore('content', () => {
     summary: e.summary || '',
     description: e.description || '',
     destination_id: e.destinationId || 'dest-cordillera-santiago',
+    macro_zone: e.macroZone || 'centro',
     difficulty: e.difficulty || 'moderate',
     base_price: Number(e.pricing?.basePrice) || 50000,
+    child_price: e.pricing?.childPrice ?? null,
+    child_max_age: e.pricing?.childMaxAge ?? null,
+    duration: e.duration || { value: 8, unit: 'hours' },
+    languages: Array.isArray(e.languages) && e.languages.length > 0 ? e.languages : ['Español', 'Inglés'],
+    capacity: normalizeCapacity(e.capacity),
     cover_image: e.coverImage || { url: '', alt: e.title },
-    gallery: e.gallery || [],
-    tags: e.tags || [],
-    categories: e.categories || [],
+    hero_banner_url: e.heroBannerUrl || e.coverImage?.url || '',
+    gallery: Array.isArray(e.gallery) ? e.gallery : [],
+    tags: Array.isArray(e.tags) ? e.tags : [],
+    categories: Array.isArray(e.categories) ? e.categories : [],
     schedule: e.schedule || '',
     meeting_point: e.meetingPoint || '',
     cancellation_policy: e.cancellationPolicy || '',
-    itinerary: e.itinerary || [],
-    included: e.included || [],
-    not_included: e.notIncluded || [],
+    itinerary: Array.isArray(e.itinerary) ? e.itinerary : [],
+    included: Array.isArray(e.included) ? e.included : [],
+    not_included: Array.isArray(e.notIncluded) ? e.notIncluded : [],
+    guarantees: Array.isArray(e.guarantees) ? e.guarantees : [],
     status: e.status || 'active',
     availability: e.availability ?? null,
-    updated_at: new Date().toISOString()
+    updated_at: e.updatedAt || new Date().toISOString()
   });
 
-  const upsertExperienceToSupabase = async (exp: Experience) => {
-    if (!isSupabaseConfigured || !supabase) return;
+  const upsertExperienceToSupabase = async (exp: Experience): Promise<PersistResult> => {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    const fullPayload = mapExpToDb(exp);
+    const payload: Record<string, any> = { ...fullPayload };
+    let lastError: any = null;
+
     try {
-      const payload = mapExpToDb(exp);
-      const { error } = await supabase.from('experiences').upsert(payload, { onConflict: 'id' });
-      if (error) {
-        const msg = String(error.message || '');
-        const code = String((error as any).code || '');
-        if (code === '42703' || code === 'PGRST204' || /availability/i.test(msg)) {
-          const { availability: _omit, ...legacyPayload } = payload;
-          const retryRes = await supabase.from('experiences').upsert(legacyPayload, { onConflict: 'id' });
-          if (retryRes.error) {
-            console.warn('Supabase upsert experience warning:', retryRes.error.message, retryRes.error);
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const { error } = await supabase.from('experiences').upsert(payload, { onConflict: 'id' });
+        if (!error) {
+          return { ok: true };
+        }
+        lastError = error;
+        const missingCol = getMissingColumnName(error);
+        if (missingCol && Object.prototype.hasOwnProperty.call(payload, missingCol)) {
+          delete payload[missingCol];
+          continue;
+        }
+        break;
+      }
+    } catch (e: any) {
+      lastError = e;
+    }
+
+    // Fallback vía endpoint serverless autenticado
+    const apiRes = await callAdminContentApi({ action: 'upsert_experience', record: fullPayload });
+    if (apiRes.ok) {
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      error: apiRes.error || formatSupabaseError('guardar el tour', lastError)
+    };
+  };
+
+  const deleteExperienceFromSupabase = async (id: string): Promise<PersistResult> => {
+    if (!isSupabaseConfigured || !supabase) return { ok: true };
+    try {
+      const { error } = await supabase.from('experiences').delete().eq('id', id);
+      if (!error) {
+        return { ok: true };
+      }
+      const apiRes = await callAdminContentApi({ action: 'delete_experience', id });
+      if (apiRes.ok) {
+        return { ok: true };
+      }
+      return { ok: false, error: apiRes.error || formatSupabaseError('eliminar el tour', error) };
+    } catch (e: any) {
+      const apiRes = await callAdminContentApi({ action: 'delete_experience', id });
+      if (apiRes.ok) {
+        return { ok: true };
+      }
+      return { ok: false, error: apiRes.error || e?.message || 'Error de red al eliminar el tour.' };
+    }
+  };
+
+  // Migra imágenes data:image/... heredadas a Supabase Storage para evitar payloads de >3MB
+  const migrateLegacyEmbeddedImages = async (
+    scope: 'all' | 'experiences' | 'gallery' | 'main_content' = 'all'
+  ): Promise<{ ok: boolean; migratedCount: number; error?: string }> => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: true, migratedCount: 0 };
+    }
+
+    let migratedCount = 0;
+    const touchedExpIds = new Set<string>();
+    let galleryChanged = false;
+    let mainChanged = false;
+    const errors: string[] = [];
+
+    if (scope === 'all' || scope === 'experiences') {
+      for (const exp of experiences.value) {
+        let changed = false;
+        if (isDataImageUrl(exp.coverImage?.url)) {
+          try {
+            exp.coverImage = {
+              ...exp.coverImage,
+              url: await uploadDataUrlToStorage(exp.coverImage.url, { folder: 'covers', fileName: `${exp.slug}-cover` })
+            };
+            migratedCount++;
+            changed = true;
+          } catch (err: any) {
+            errors.push(`${exp.title} (portada): ${err?.message || 'Error'}`);
           }
-        } else {
-          console.warn('Supabase upsert experience warning:', error.message, error);
+        }
+        if (isDataImageUrl(exp.heroBannerUrl)) {
+          try {
+            exp.heroBannerUrl = await uploadDataUrlToStorage(exp.heroBannerUrl, { folder: 'banners', fileName: `${exp.slug}-banner` });
+            migratedCount++;
+            changed = true;
+          } catch (err: any) {
+            errors.push(`${exp.title} (banner): ${err?.message || 'Error'}`);
+          }
+        }
+        if (Array.isArray(exp.gallery)) {
+          for (let i = 0; i < exp.gallery.length; i++) {
+            const gItem = exp.gallery[i];
+            if (isDataImageUrl(gItem?.url)) {
+              try {
+                exp.gallery[i] = {
+                  ...gItem,
+                  url: await uploadDataUrlToStorage(gItem.url, { folder: 'gallery', fileName: `${exp.slug}-gal-${i + 1}` })
+                };
+                migratedCount++;
+                changed = true;
+              } catch (err: any) {
+                errors.push(`${exp.title} (galería #${i + 1}): ${err?.message || 'Error'}`);
+              }
+            }
+          }
+        }
+        if (changed) {
+          exp.updatedAt = new Date().toISOString();
+          touchedExpIds.add(exp.id);
         }
       }
-    } catch (e) {
-      console.warn('Error saving experience to Supabase:', e);
     }
+
+    if (scope === 'all' || scope === 'gallery') {
+      for (let i = 0; i < galleryImages.value.length; i++) {
+        const gImg = galleryImages.value[i];
+        if (isDataImageUrl(gImg?.url)) {
+          try {
+            gImg.url = await uploadDataUrlToStorage(gImg.url, { folder: 'gallery_main', fileName: `${gImg.id}-img` });
+            migratedCount++;
+            galleryChanged = true;
+          } catch (err: any) {
+            errors.push(`Galería "${gImg.title}": ${err?.message || 'Error'}`);
+          }
+        }
+      }
+    }
+
+    if (scope === 'all' || scope === 'main_content') {
+      const items = content.value.home?.services?.items || [];
+      for (const svc of items) {
+        if (isDataImageUrl(svc.coverImage)) {
+          try {
+            svc.coverImage = await uploadDataUrlToStorage(svc.coverImage, { folder: 'services', fileName: `${svc.id}-cover` });
+            migratedCount++;
+            mainChanged = true;
+          } catch (err: any) {
+            errors.push(`Servicio "${svc.title}" (portada): ${err?.message || 'Error'}`);
+          }
+        }
+        if (Array.isArray(svc.gallery)) {
+          for (let i = 0; i < svc.gallery.length; i++) {
+            if (isDataImageUrl(svc.gallery[i])) {
+              try {
+                svc.gallery[i] = await uploadDataUrlToStorage(svc.gallery[i], { folder: 'services', fileName: `${svc.id}-gal-${i + 1}` });
+                migratedCount++;
+                mainChanged = true;
+              } catch (err: any) {
+                errors.push(`Servicio "${svc.title}" (galería #${i + 1}): ${err?.message || 'Error'}`);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (touchedExpIds.size > 0) {
+      safeWriteStorage('wamani_experiences', experiences.value);
+      for (const expId of touchedExpIds) {
+        const target = experiences.value.find((e) => e.id === expId);
+        if (target) {
+          const expRes = await upsertExperienceToSupabase(target);
+          if (!expRes.ok && expRes.error) errors.push(`${target.title}: ${expRes.error}`);
+        }
+      }
+      const catRes = await upsertSiteContentKey('experiences_catalog', experiences.value);
+      if (!catRes.ok && catRes.error) errors.push(catRes.error);
+    }
+
+    if (galleryChanged) {
+      safeWriteStorage('wamani_gallery', galleryImages.value);
+      const galRes = await upsertSiteContentKey('gallery_images', galleryImages.value);
+      if (!galRes.ok && galRes.error) errors.push(galRes.error);
+    }
+
+    if (mainChanged) {
+      const sanitized = getSanitizedMainContent();
+      safeWriteStorage('wamani_content', sanitized);
+      const mainRes = await upsertSiteContentKey('main_content', sanitized);
+      if (!mainRes.ok && mainRes.error) errors.push(mainRes.error);
+    }
+
+    if (errors.length > 0) {
+      return { ok: false, migratedCount, error: errors[0] };
+    }
+    return { ok: true, migratedCount };
+  };
+
+  // Guardar en Storage y Nube únicamente las claves solicitadas, con reporte real de errores
+  const persist = async (keys?: SiteContentKey[]): Promise<PersistResult> => {
+    const targetKeys: SiteContentKey[] = keys && keys.length > 0 ? keys : ALL_SITE_CONTENT_KEYS;
+    const sanitizedContent = getSanitizedMainContent();
+
+    const shouldPersist = (k: SiteContentKey) => targetKeys.includes(k);
+
+    if (shouldPersist('experiences_catalog') && isSupabaseConfigured && supabase) {
+      const hasInlineExpImages = experiences.value.some((e) =>
+        isDataImageUrl(e.coverImage?.url) ||
+        isDataImageUrl(e.heroBannerUrl) ||
+        (Array.isArray(e.gallery) && e.gallery.some((g) => isDataImageUrl(g?.url)))
+      );
+      if (hasInlineExpImages) {
+        await migrateLegacyEmbeddedImages('experiences');
+      }
+    }
+
+    const payloadByKey: Record<SiteContentKey, unknown> = {
+      main_content: sanitizedContent,
+      experiences_catalog: experiences.value,
+      gallery_images: galleryImages.value,
+      discount_codes: discountCodes.value,
+      tour_packages: tourPackages.value
+    };
+
+    const localKeyMap: Record<SiteContentKey, string> = {
+      main_content: 'wamani_content',
+      experiences_catalog: 'wamani_experiences',
+      gallery_images: 'wamani_gallery',
+      discount_codes: 'wamani_discounts',
+      tour_packages: 'wamani_packages'
+    };
+
+    for (const key of targetKeys) {
+      safeWriteStorage(localKeyMap[key], payloadByKey[key]);
+    }
+    if (!keys) {
+      safeWriteStorage('wamani_bookings', bookings.value);
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      const results = await Promise.all(
+        targetKeys.map((key) => upsertSiteContentKey(key, payloadByKey[key]))
+      );
+      const firstErr = results.find((r) => !r.ok);
+      if (firstErr) {
+        console.error('Error al sincronizar site_content en Supabase:', firstErr.error);
+        return { ok: false, error: firstErr.error };
+      }
+    }
+
+    return { ok: true };
   };
 
   const activeExperiences = computed(() =>
     experiences.value.filter(e => e.status === 'active')
   );
 
-  // CRUD de Experiencias
-  const addExperience = async (exp: Omit<Experience, 'id' | 'slug'>) => {
-    const nextIdNum = experiences.value.length + 1;
-    const cleanTitleSlug = exp.title
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)/g, '');
+  // CRUD de Experiencias (con persistencia verificada y rollback si la nube rechaza)
+  const addExperience = async (exp: Omit<Experience, 'id' | 'slug'>): Promise<PersistResult & { experience?: Experience }> => {
+    const uniqueSlug = generateUniqueExperienceSlug(
+      exp.title,
+      experiences.value.map(e => e.slug)
+    );
+    const nowIso = new Date().toISOString();
     const newExp: Experience = {
       ...exp,
       id: `exp-${Date.now()}`,
-      slug: `${cleanTitleSlug}-${nextIdNum}`,
-      status: exp.status || 'active'
+      slug: uniqueSlug,
+      macroZone: exp.macroZone || 'centro',
+      status: exp.status || 'active',
+      updatedAt: nowIso
     };
     experiences.value.unshift(newExp);
-    await persist();
-    await upsertExperienceToSupabase(newExp);
-    return newExp;
-  };
 
-  const updateExperience = async (id: string, updated: Partial<Experience>) => {
-    const index = experiences.value.findIndex(e => e.id === id);
-    if (index !== -1) {
-      experiences.value[index] = { ...experiences.value[index], ...updated } as Experience;
-      await persist();
-      await upsertExperienceToSupabase(experiences.value[index]);
-      return true;
+    const dbRes = await upsertExperienceToSupabase(newExp);
+    if (!dbRes.ok) {
+      experiences.value = experiences.value.filter(e => e.id !== newExp.id);
+      safeWriteStorage('wamani_experiences', experiences.value);
+      return { ok: false, error: dbRes.error };
     }
-    return false;
+
+    const catRes = await persist(['experiences_catalog']);
+    if (!catRes.ok) {
+      return {
+        ok: true,
+        experience: newExp,
+        warning: `El tour se guardó en la base principal, pero falló la copia de catálogo: ${catRes.error}`
+      };
+    }
+
+    return { ok: true, experience: newExp };
   };
 
-  const toggleExperienceStatus = async (id: string): Promise<'active' | 'paused' | null> => {
+  const updateExperience = async (id: string, updated: Partial<Experience>): Promise<PersistResult> => {
+    const index = experiences.value.findIndex(e => e.id === id);
+    if (index === -1) {
+      return { ok: false, error: 'Experiencia no encontrada.' };
+    }
+    const previous = JSON.parse(JSON.stringify(experiences.value[index])) as Experience;
+    const nextExp: Experience = {
+      ...experiences.value[index],
+      ...updated,
+      updatedAt: new Date().toISOString()
+    };
+    experiences.value[index] = nextExp;
+
+    const dbRes = await upsertExperienceToSupabase(nextExp);
+    if (!dbRes.ok) {
+      experiences.value[index] = previous;
+      safeWriteStorage('wamani_experiences', experiences.value);
+      return { ok: false, error: dbRes.error };
+    }
+
+    const catRes = await persist(['experiences_catalog']);
+    if (!catRes.ok) {
+      return {
+        ok: true,
+        warning: `El tour se actualizó en la base principal, pero falló la copia de catálogo: ${catRes.error}`
+      };
+    }
+
+    return { ok: true };
+  };
+
+  const toggleExperienceStatus = async (id: string): Promise<{ ok: boolean; status: 'active' | 'paused' | null; error?: string }> => {
     const exp = experiences.value.find(e => e.id === id);
-    if (!exp) return null;
+    if (!exp) return { ok: false, status: null, error: 'Experiencia no encontrada.' };
     const nextStatus: 'active' | 'paused' = exp.status === 'paused' ? 'active' : 'paused';
-    await updateExperience(id, { status: nextStatus });
-    return nextStatus;
+    const res = await updateExperience(id, { status: nextStatus });
+    if (!res.ok) return { ok: false, status: exp.status === 'paused' ? 'paused' : 'active', error: res.error };
+    return { ok: true, status: nextStatus };
   };
 
-  const updateExperienceAvailability = async (id: string, availability: ExperienceAvailability | undefined) => {
+  const updateExperienceAvailability = async (id: string, availability: ExperienceAvailability | undefined): Promise<PersistResult> => {
     return updateExperience(id, { availability });
   };
 
-  const deleteExperience = async (id: string) => {
+  const deleteExperience = async (id: string): Promise<PersistResult> => {
     const index = experiences.value.findIndex(e => e.id === id);
-    if (index !== -1) {
-      experiences.value.splice(index, 1);
-      await persist();
-      
-      if (isSupabaseConfigured && supabase) {
-        try {
-          await supabase.from('experiences').delete().eq('id', id);
-        } catch (e) {
-          console.warn('Error deleting experience in Supabase:', e);
-        }
-      }
-      
-      return true;
+    if (index === -1) return { ok: false, error: 'Experiencia no encontrada.' };
+
+    const removed = experiences.value[index];
+    experiences.value.splice(index, 1);
+
+    const dbRes = await deleteExperienceFromSupabase(id);
+    if (!dbRes.ok) {
+      experiences.value.splice(index, 0, removed);
+      safeWriteStorage('wamani_experiences', experiences.value);
+      return { ok: false, error: dbRes.error };
     }
-    return false;
+
+    const catRes = await persist(['experiences_catalog']);
+    if (!catRes.ok) {
+      return {
+        ok: true,
+        warning: `Tour eliminado de la base principal, pero falló actualizar copia de catálogo: ${catRes.error}`
+      };
+    }
+
+    return { ok: true };
   };
 
   // CRUD de Servicios de Inicio (Tarjetas de Inicio)
-  const saveServiceItem = async (item: ServiceItem) => {
+  const saveServiceItem = async (item: ServiceItem): Promise<PersistResult> => {
+    const previous = JSON.parse(JSON.stringify(content.value.home.services.items || [])) as ServiceItem[];
     if (!content.value.home.services.items) {
       content.value.home.services.items = [];
     }
     const idx = content.value.home.services.items.findIndex(s => s.id === item.id);
+    const cloned: ServiceItem = {
+      ...item,
+      description: [...(item.description || [])],
+      characteristics: [...(item.characteristics || [])],
+      gallery: [...(item.gallery || [])]
+    };
     if (idx !== -1) {
-      content.value.home.services.items[idx] = { ...item };
+      content.value.home.services.items[idx] = cloned;
     } else {
-      content.value.home.services.items.push({ ...item });
+      content.value.home.services.items.push(cloned);
     }
-    await persist();
+    const res = await persist(['main_content']);
+    if (!res.ok) {
+      content.value.home.services.items = previous;
+      safeWriteStorage('wamani_content', getSanitizedMainContent());
+    }
+    return res;
   };
 
-  const deleteServiceItem = async (id: string) => {
-    if (!content.value.home.services.items) return;
+  const deleteServiceItem = async (id: string): Promise<PersistResult> => {
+    if (!content.value.home.services.items) return { ok: false, error: 'Lista de servicios vacía.' };
     const idx = content.value.home.services.items.findIndex(s => s.id === id);
-    if (idx !== -1) {
-      content.value.home.services.items.splice(idx, 1);
-      await persist();
+    if (idx === -1) return { ok: false, error: 'Tarjeta de servicio no encontrada.' };
+    const previous = JSON.parse(JSON.stringify(content.value.home.services.items)) as ServiceItem[];
+    content.value.home.services.items.splice(idx, 1);
+    const res = await persist(['main_content']);
+    if (!res.ok) {
+      content.value.home.services.items = previous;
+      safeWriteStorage('wamani_content', getSanitizedMainContent());
     }
+    return res;
   };
 
   // CRUD de Advisors / Equipo
-  const saveAdvisor = async (adv: Advisor) => {
+  const saveAdvisor = async (adv: Advisor): Promise<PersistResult> => {
+    const previous = JSON.parse(JSON.stringify(content.value.about.advisors || [])) as Advisor[];
     if (!content.value.about.advisors) {
       content.value.about.advisors = [];
     }
@@ -1784,40 +2070,67 @@ export const useContentStore = defineStore('content', () => {
     } else {
       content.value.about.advisors.push({ ...adv });
     }
-    await persist();
+    const res = await persist(['main_content']);
+    if (!res.ok) {
+      content.value.about.advisors = previous;
+      safeWriteStorage('wamani_content', getSanitizedMainContent());
+    }
+    return res;
   };
 
-  const deleteAdvisor = async (id: string) => {
-    if (!content.value.about.advisors) return;
+  const deleteAdvisor = async (id: string): Promise<PersistResult> => {
+    if (!content.value.about.advisors) return { ok: false, error: 'Lista de asesores vacía.' };
     const idx = content.value.about.advisors.findIndex(a => a.id === id);
-    if (idx !== -1) {
-      content.value.about.advisors.splice(idx, 1);
-      await persist();
+    if (idx === -1) return { ok: false, error: 'Integrante no encontrado.' };
+    const previous = JSON.parse(JSON.stringify(content.value.about.advisors)) as Advisor[];
+    content.value.about.advisors.splice(idx, 1);
+    const res = await persist(['main_content']);
+    if (!res.ok) {
+      content.value.about.advisors = previous;
+      safeWriteStorage('wamani_content', getSanitizedMainContent());
     }
+    return res;
   };
 
   // CRUD de Destinos Emblemáticos
-  const saveDestinationItem = async (dest: DestinationItem) => {
+  const saveDestinationItem = async (dest: DestinationItem): Promise<PersistResult> => {
+    const previous = content.value.destinations
+      ? (JSON.parse(JSON.stringify(content.value.destinations)) as DestinationItem[])
+      : undefined;
     if (!Array.isArray(content.value.destinations)) {
       content.value.destinations = JSON.parse(JSON.stringify(DEFAULT_DESTINATIONS));
     }
     const list = content.value.destinations!;
     const idx = list.findIndex(d => d.id === dest.id);
+    const normalized: DestinationItem = {
+      ...dest,
+      highlights: [...(dest.highlights || [])]
+    };
     if (idx !== -1) {
-      list[idx] = { ...dest, highlights: [...(dest.highlights || [])] };
+      list[idx] = normalized;
     } else {
-      list.push({ ...dest, highlights: [...(dest.highlights || [])] });
+      list.push(normalized);
     }
-    await persist();
+    const res = await persist(['main_content']);
+    if (!res.ok) {
+      content.value.destinations = previous;
+      safeWriteStorage('wamani_content', getSanitizedMainContent());
+    }
+    return res;
   };
 
-  const deleteDestinationItem = async (id: string) => {
-    if (!Array.isArray(content.value.destinations)) return;
+  const deleteDestinationItem = async (id: string): Promise<PersistResult> => {
+    if (!Array.isArray(content.value.destinations)) return { ok: false, error: 'Lista de destinos vacía.' };
     const idx = content.value.destinations.findIndex(d => d.id === id);
-    if (idx !== -1) {
-      content.value.destinations.splice(idx, 1);
-      await persist();
+    if (idx === -1) return { ok: false, error: 'Destino no encontrado.' };
+    const previous = JSON.parse(JSON.stringify(content.value.destinations)) as DestinationItem[];
+    content.value.destinations.splice(idx, 1);
+    const res = await persist(['main_content']);
+    if (!res.ok) {
+      content.value.destinations = previous;
+      safeWriteStorage('wamani_content', getSanitizedMainContent());
     }
+    return res;
   };
 
   // CRM Reservas / Ventas Actions
@@ -1909,92 +2222,167 @@ export const useContentStore = defineStore('content', () => {
   };
 
   // Actualizar Secciones
-  const updateContent = async (newContent: Partial<SectionContent>) => {
+  const updateContent = async (newContent: Partial<SectionContent>): Promise<PersistResult> => {
+    const previous = JSON.parse(JSON.stringify(content.value)) as SectionContent;
     content.value = { ...content.value, ...newContent } as SectionContent;
-    await persist();
+    const res = await persist(['main_content']);
+    if (!res.ok) {
+      content.value = previous;
+      safeWriteStorage('wamani_content', getSanitizedMainContent());
+    }
+    return res;
   };
 
   // Actualizar Pasarela y Datos Bancarios
-  const updateGatewaySettings = async (settings: Partial<GatewaySettings>) => {
+  const updateGatewaySettings = async (settings: Partial<GatewaySettings>): Promise<PersistResult> => {
+    const previous = JSON.parse(JSON.stringify(content.value.gateway)) as GatewaySettings;
     content.value.gateway = {
       transbank: { ...content.value.gateway.transbank, ...settings.transbank },
       bankTransfer: { ...content.value.gateway.bankTransfer, ...settings.bankTransfer },
       emailNotifications: { ...content.value.gateway.emailNotifications, ...settings.emailNotifications }
     };
-    await persist();
+    const res = await persist(['main_content']);
+    if (!res.ok) {
+      content.value.gateway = previous;
+      safeWriteStorage('wamani_content', getSanitizedMainContent());
+    }
+    return res;
   };
 
-  const addDiscountCode = async (code: Omit<DiscountCode, 'id'>) => {
+  const addDiscountCode = async (code: Omit<DiscountCode, 'id'>): Promise<PersistResult> => {
+    const previous = [...discountCodes.value];
     const newCode: DiscountCode = {
       ...code,
       id: `disc-${Date.now()}`
     };
     discountCodes.value.push(newCode);
-    await persist();
-  };
-
-  const updateDiscountCode = async (id: string, code: Partial<DiscountCode>) => {
-    const idx = discountCodes.value.findIndex(d => d.id === id);
-    if (idx !== -1) {
-      discountCodes.value[idx] = { ...discountCodes.value[idx], ...code };
-      await persist();
+    const res = await persist(['discount_codes']);
+    if (!res.ok) {
+      discountCodes.value = previous;
+      safeWriteStorage('wamani_discounts', discountCodes.value);
     }
+    return res;
   };
 
-  const deleteDiscountCode = async (id: string) => {
+  const updateDiscountCode = async (id: string, code: Partial<DiscountCode>): Promise<PersistResult> => {
+    const idx = discountCodes.value.findIndex(d => d.id === id);
+    if (idx === -1) return { ok: false, error: 'Código de descuento no encontrado.' };
+    const previous = JSON.parse(JSON.stringify(discountCodes.value)) as DiscountCode[];
+    discountCodes.value[idx] = { ...discountCodes.value[idx], ...code };
+    const res = await persist(['discount_codes']);
+    if (!res.ok) {
+      discountCodes.value = previous;
+      safeWriteStorage('wamani_discounts', discountCodes.value);
+    }
+    return res;
+  };
+
+  const deleteDiscountCode = async (id: string): Promise<PersistResult> => {
+    const previous = [...discountCodes.value];
     discountCodes.value = discountCodes.value.filter(d => d.id !== id);
-    await persist();
+    const res = await persist(['discount_codes']);
+    if (!res.ok) {
+      discountCodes.value = previous;
+      safeWriteStorage('wamani_discounts', discountCodes.value);
+    }
+    return res;
   };
 
-  const addPackage = async (pkg: Omit<TourPackage, 'id'>) => {
+  const addPackage = async (pkg: Omit<TourPackage, 'id'>): Promise<PersistResult> => {
+    const previous = [...tourPackages.value];
     const newPkg: TourPackage = {
       ...pkg,
       id: `pkg-${Date.now()}`
     };
     tourPackages.value.push(newPkg);
-    await persist();
-  };
-
-  const updatePackage = async (id: string, pkg: Partial<TourPackage>) => {
-    const idx = tourPackages.value.findIndex(p => p.id === id);
-    if (idx !== -1) {
-      tourPackages.value[idx] = { ...tourPackages.value[idx], ...pkg };
-      await persist();
+    const res = await persist(['tour_packages']);
+    if (!res.ok) {
+      tourPackages.value = previous;
+      safeWriteStorage('wamani_packages', tourPackages.value);
     }
+    return res;
   };
 
-  const deletePackage = async (id: string) => {
+  const updatePackage = async (id: string, pkg: Partial<TourPackage>): Promise<PersistResult> => {
+    const idx = tourPackages.value.findIndex(p => p.id === id);
+    if (idx === -1) return { ok: false, error: 'Paquete no encontrado.' };
+    const previous = JSON.parse(JSON.stringify(tourPackages.value)) as TourPackage[];
+    tourPackages.value[idx] = { ...tourPackages.value[idx], ...pkg };
+    const res = await persist(['tour_packages']);
+    if (!res.ok) {
+      tourPackages.value = previous;
+      safeWriteStorage('wamani_packages', tourPackages.value);
+    }
+    return res;
+  };
+
+  const deletePackage = async (id: string): Promise<PersistResult> => {
+    const previous = [...tourPackages.value];
     tourPackages.value = tourPackages.value.filter(p => p.id !== id);
-    await persist();
+    const res = await persist(['tour_packages']);
+    if (!res.ok) {
+      tourPackages.value = previous;
+      safeWriteStorage('wamani_packages', tourPackages.value);
+    }
+    return res;
   };
 
   // CRUD de Galería Fotográfica
-  const addGalleryImage = async (img: Omit<GalleryImage, 'id' | 'createdAt'>) => {
-    const newImg: GalleryImage = {
-      ...img,
-      id: `gal-${Date.now()}`,
-      createdAt: new Date().toISOString()
-    };
-    galleryImages.value.unshift(newImg);
-    await persist();
-    return newImg;
-  };
-
-  const updateGalleryImage = async (updated: GalleryImage) => {
-    const idx = galleryImages.value.findIndex(g => g.id === updated.id);
-    if (idx !== -1) {
-      galleryImages.value[idx] = { ...galleryImages.value[idx], ...updated };
-      await persist();
+  const addGalleryImages = async (imgs: Array<Omit<GalleryImage, 'id' | 'createdAt'>>): Promise<PersistResult & { images?: GalleryImage[] }> => {
+    if (!Array.isArray(imgs) || imgs.length === 0) {
+      return { ok: false, error: 'No hay fotografías para agregar.' };
     }
+    const previous = [...galleryImages.value];
+    const baseTs = Date.now();
+    const created: GalleryImage[] = imgs.map((img, i) => ({
+      ...img,
+      id: `gal-${baseTs}-${i}`,
+      createdAt: new Date(baseTs + i).toISOString()
+    }));
+    galleryImages.value = [...created, ...galleryImages.value];
+    const res = await persist(['gallery_images']);
+    if (!res.ok) {
+      galleryImages.value = previous;
+      safeWriteStorage('wamani_gallery', galleryImages.value);
+      return { ok: false, error: res.error };
+    }
+    return { ok: true, images: created };
   };
 
-  const deleteGalleryImage = async (id: string) => {
+  const addGalleryImage = async (img: Omit<GalleryImage, 'id' | 'createdAt'>): Promise<PersistResult & { image?: GalleryImage }> => {
+    const res = await addGalleryImages([img]);
+    return { ok: res.ok, error: res.error, warning: res.warning, image: res.images?.[0] };
+  };
+
+  const updateGalleryImage = async (updated: GalleryImage): Promise<PersistResult> => {
+    const idx = galleryImages.value.findIndex(g => g.id === updated.id);
+    if (idx === -1) return { ok: false, error: 'Fotografía no encontrada.' };
+    const previous = JSON.parse(JSON.stringify(galleryImages.value)) as GalleryImage[];
+    galleryImages.value[idx] = { ...galleryImages.value[idx], ...updated };
+    const res = await persist(['gallery_images']);
+    if (!res.ok) {
+      galleryImages.value = previous;
+      safeWriteStorage('wamani_gallery', galleryImages.value);
+    }
+    return res;
+  };
+
+  const deleteGalleryImage = async (id: string): Promise<PersistResult> => {
+    const previous = [...galleryImages.value];
     galleryImages.value = galleryImages.value.filter(g => g.id !== id);
-    await persist();
+    const res = await persist(['gallery_images']);
+    if (!res.ok) {
+      galleryImages.value = previous;
+      safeWriteStorage('wamani_gallery', galleryImages.value);
+    }
+    return res;
   };
 
   // CRUD de Transporte Exclusivo & Traslados
-  const updateTransportHeader = async (header: { badge: string; title: string; description: string; quickQuote?: TransportQuickQuoteContent }) => {
+  const updateTransportHeader = async (header: { badge: string; title: string; description: string; quickQuote?: TransportQuickQuoteContent }): Promise<PersistResult> => {
+    const previous = content.value.home.transport
+      ? (JSON.parse(JSON.stringify(content.value.home.transport)) as TransportSectionContent)
+      : undefined;
     const transport = content.value.home.transport ?? (content.value.home.transport = JSON.parse(JSON.stringify(DEFAULT_TRANSPORT_SECTION)));
     transport.badge = header.badge;
     transport.title = header.title;
@@ -2002,26 +2390,45 @@ export const useContentStore = defineStore('content', () => {
     if (header.quickQuote) {
       transport.quickQuote = { ...DEFAULT_TRANSPORT_QUICK_QUOTE, ...(transport.quickQuote || {}), ...header.quickQuote };
     }
-    await persist();
+    const res = await persist(['main_content']);
+    if (!res.ok) {
+      content.value.home.transport = previous;
+      safeWriteStorage('wamani_content', getSanitizedMainContent());
+    }
+    return res;
   };
 
-  const saveTransportService = async (service: TransportServiceCard) => {
+  const saveTransportService = async (service: TransportServiceCard): Promise<PersistResult> => {
+    const previous = content.value.home.transport
+      ? (JSON.parse(JSON.stringify(content.value.home.transport)) as TransportSectionContent)
+      : undefined;
     const transport = content.value.home.transport ?? (content.value.home.transport = JSON.parse(JSON.stringify(DEFAULT_TRANSPORT_SECTION)));
     const list = [...(transport.services || [])];
     const idx = list.findIndex(s => s.id === service.id);
     if (idx >= 0) {
-      list[idx] = { ...service };
+      list[idx] = { ...service, features: [...(service.features || [])] };
     } else {
-      list.push({ ...service, id: service.id || `trans-${Date.now()}` });
+      list.push({ ...service, id: service.id || `trans-${Date.now()}`, features: [...(service.features || [])] });
     }
     transport.services = list;
-    await persist();
+    const res = await persist(['main_content']);
+    if (!res.ok) {
+      content.value.home.transport = previous;
+      safeWriteStorage('wamani_content', getSanitizedMainContent());
+    }
+    return res;
   };
 
-  const deleteTransportService = async (id: string) => {
-    if (!content.value.home.transport) return;
+  const deleteTransportService = async (id: string): Promise<PersistResult> => {
+    if (!content.value.home.transport) return { ok: false, error: 'Sección de transporte no encontrada.' };
+    const previous = JSON.parse(JSON.stringify(content.value.home.transport)) as TransportSectionContent;
     content.value.home.transport.services = (content.value.home.transport.services || []).filter(s => s.id !== id);
-    await persist();
+    const res = await persist(['main_content']);
+    if (!res.ok) {
+      content.value.home.transport = previous;
+      safeWriteStorage('wamani_content', getSanitizedMainContent());
+    }
+    return res;
   };
 
   return {
@@ -2035,8 +2442,11 @@ export const useContentStore = defineStore('content', () => {
     deleteDiscountCode,
     galleryImages,
     addGalleryImage,
+    addGalleryImages,
     updateGalleryImage,
     deleteGalleryImage,
+    hasLegacyEmbeddedImages,
+    migrateLegacyEmbeddedImages,
     updateTransportHeader,
     saveTransportService,
     deleteTransportService,

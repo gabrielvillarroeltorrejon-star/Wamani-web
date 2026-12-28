@@ -418,7 +418,7 @@ const handleBookWhatsApp = () => {
   <div v-else class="experience-detail-page min-vh-100 font-sans">
     
     <!-- Hero Gallery / Cabecera Panorámica del Tour -->
-    <div class="gallery-hero position-relative" :style="`background-image: url(${heroBannerBackground})`">
+    <div class="gallery-hero position-relative" :style="{ backgroundImage: `url(&quot;${heroBannerBackground}&quot;)` }">
       <!-- Capa de Oscurecimiento y Contraste Profesional -->
       <div class="hero-gradient-overlay position-absolute top-0 start-0 w-100 h-100"></div>
 

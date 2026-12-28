@@ -102,7 +102,8 @@ export const ExperienceSchema = z.object({
   }).optional(),
   schedule: z.string().optional(),
   restrictions: z.array(z.string()).optional(),
-  availability: ExperienceAvailabilitySchema.optional()
+  availability: ExperienceAvailabilitySchema.optional(),
+  updatedAt: z.string().optional()
 });
 
 export const DiscountCodeSchema = z.object({

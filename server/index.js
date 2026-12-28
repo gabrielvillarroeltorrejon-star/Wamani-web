@@ -8,6 +8,7 @@ import healthHandler from '../api/health.js';
 import webpayCreateHandler from '../api/webpay-create.js';
 import webpayCommitHandler from '../api/webpay-commit.js';
 import sendVoucherHandler from '../api/send-voucher.js';
+import adminContentHandler from '../api/admin-content.js';
 
 dotenv.config();
 
@@ -42,6 +43,7 @@ app.get('/api/health', (req, res) => healthHandler(req, res));
 app.post(['/api/webpay-create', '/api/webpay/create'], (req, res) => webpayCreateHandler(req, res));
 app.post(['/api/webpay-commit', '/api/webpay/commit'], (req, res) => webpayCommitHandler(req, res));
 app.post(['/api/send-voucher', '/api/email/send-voucher'], (req, res) => sendVoucherHandler(req, res));
+app.all('/api/admin-content', express.json({ limit: '4mb' }), (req, res) => adminContentHandler(req, res));
 
 app.listen(PORT, () => {
   console.log(`Wamani Experience Backend API escuchando en puerto ${PORT}`);

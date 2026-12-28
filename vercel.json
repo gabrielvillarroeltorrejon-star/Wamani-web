@@ -32,6 +32,10 @@
       "destination": "/api/exchange-rates"
     },
     {
+      "source": "/api/admin-content",
+      "destination": "/api/admin-content"
+    },
+    {
       "source": "/api/health",
       "destination": "/api/health"
     },

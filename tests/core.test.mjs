@@ -20,6 +20,18 @@ import {
   parseDolarApiChilePayload,
   mergeChileanRates
 } from '../api/_lib/exchangeRates.js';
+import {
+  isAllowedSiteContentKey,
+  sanitizeStorageFolder,
+  sanitizeStorageFileName,
+  validateMediaUploadPayload,
+  extractMissingColumnName
+} from '../api/_lib/adminContent.js';
+import {
+  generateUniqueExperienceSlug,
+  mergeCloudExperiences,
+  matchesDestinationFilter
+} from '../src/shared/lib/catalogSync.ts';
 
 test('rutUtils valida RUTs de 7 y 8 dígitos y rechaza inválidos', () => {
   assert.equal(cleanRut('12.345.678-5'), '123456785');
@@ -441,4 +453,159 @@ test('exchangeRates parsea fuentes chilenas (mindicador.cl Banco Central + cl.do
   assert.equal(offlineFallback.rates.USD.rate, DEFAULT_CHILE_RATES.USD);
   assert.equal(offlineFallback.rates.EUR.rate, DEFAULT_CHILE_RATES.EUR);
   assert.equal(offlineFallback.rates.BRL.rate, DEFAULT_CHILE_RATES.BRL);
+});
+
+test('adminContent.js valida claves, nombres/MIME de subida y detecta columnas faltantes', () => {
+  assert.equal(isAllowedSiteContentKey('main_content'), true);
+  assert.equal(isAllowedSiteContentKey('experiences_catalog'), true);
+  assert.equal(isAllowedSiteContentKey('gallery_images'), true);
+  assert.equal(isAllowedSiteContentKey('secret_keys'), false);
+
+  assert.equal(sanitizeStorageFolder('gallery_main'), 'gallery_main');
+  assert.equal(sanitizeStorageFolder('../../etc'), 'uploads');
+  assert.equal(sanitizeStorageFileName('Foto Montaña.JPG', 'image/webp'), 'foto-montana.webp');
+
+  const tinyPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const okMedia = validateMediaUploadPayload({
+    folder: 'covers',
+    fileName: 'portada.jpg',
+    contentType: 'image/png',
+    base64Data: `data:image/png;base64,${tinyPngBase64}`
+  });
+  assert.equal(okMedia.ok, true);
+  assert.ok(okMedia.path.startsWith('covers/') && okMedia.path.endsWith('-portada.png'));
+  assert.ok(okMedia.buffer.length > 0);
+
+  const badMime = validateMediaUploadPayload({
+    folder: 'covers',
+    fileName: 'script.svg',
+    contentType: 'image/svg+xml',
+    base64Data: tinyPngBase64
+  });
+  assert.equal(badMime.ok, false);
+
+  assert.equal(
+    extractMissingColumnName({ code: 'PGRST204', message: "Could not find the 'child_price' column of 'experiences' in the schema cache" }),
+    'child_price'
+  );
+  assert.equal(
+    extractMissingColumnName({ code: '42703', message: 'column "availability" of relation "experiences" does not exist' }),
+    'availability'
+  );
+  assert.equal(extractMissingColumnName({ code: '42501', message: 'new row violates row-level security policy' }), null);
+});
+
+test('catalogSync.ts evita colisiones de slug, prioriza public.experiences y no resucita tours eliminados', () => {
+  const existing = ['andes-panoramico', 'andes-panoramico-2'];
+  assert.equal(generateUniqueExperienceSlug('Andes Panorámico', existing), 'andes-panoramico-3');
+  assert.equal(generateUniqueExperienceSlug('Nuevo Tour Maipo', existing), 'nuevo-tour-maipo');
+
+  const expRows = [
+    {
+      id: 'exp-001',
+      slug: 'andes-panoramico',
+      title: 'Andes Panorámico',
+      base_price: 39000,
+      cover_image: { url: 'https://cdn.example.com/new-cover.webp', alt: 'New' },
+      gallery: [{ url: 'https://cdn.example.com/new-gal-1.webp', alt: 'G1' }],
+      updated_at: '2026-12-08T10:00:00.000Z',
+      created_at: '2026-10-01T10:00:00.000Z'
+    },
+    {
+      id: 'exp-brand-new',
+      slug: 'nuevo-tour-nieve',
+      title: 'Nuevo Tour Nieve',
+      base_price: 55000,
+      cover_image: { url: 'https://cdn.example.com/brand-new.webp', alt: 'Brand New' },
+      gallery: [],
+      updated_at: '2026-12-20T10:00:00.000Z',
+      created_at: '2026-12-20T10:00:00.000Z'
+    }
+  ];
+
+  const staleBackup = [
+    {
+      id: 'exp-001',
+      slug: 'andes-panoramico',
+      status: 'active',
+      title: 'Andes Panorámico',
+      subtitle: '',
+      summary: '',
+      description: '',
+      destinationId: 'dest-cordillera-santiago',
+      categories: [],
+      tags: [],
+      duration: { value: 9, unit: 'hours' },
+      difficulty: 'moderate',
+      languages: ['Español', 'Inglés'],
+      pricing: { basePrice: 35000, currency: 'CLP', childPrice: 25000, childMaxAge: 12 },
+      capacity: { min: 1, max: 12 },
+      coverImage: { url: 'data:image/webp;base64,OLDSTALE', alt: 'Old' },
+      gallery: [{ url: 'data:image/webp;base64,OLDGAL', alt: 'Old Gal' }],
+      itinerary: [],
+      included: [],
+      notIncluded: [],
+      meetingPoint: '',
+      cancellationPolicy: '',
+      updatedAt: '2026-11-04T10:00:00.000Z'
+    },
+    {
+      id: 'exp-deleted',
+      slug: 'tour-eliminado',
+      status: 'active',
+      title: 'Tour Eliminado',
+      subtitle: '',
+      summary: '',
+      description: '',
+      destinationId: 'dest-santiago',
+      categories: [],
+      tags: [],
+      duration: { value: 4, unit: 'hours' },
+      difficulty: 'easy',
+      languages: ['Español'],
+      pricing: { basePrice: 30000, currency: 'CLP' },
+      capacity: { min: 1, max: 10 },
+      coverImage: { url: 'https://cdn.example.com/del.webp', alt: 'Del' },
+      gallery: [],
+      itinerary: [],
+      included: [],
+      notIncluded: [],
+      meetingPoint: '',
+      cancellationPolicy: ''
+    }
+  ];
+
+  const merged = mergeCloudExperiences(expRows, staleBackup, []);
+  // No resucita exp-deleted
+  assert.equal(merged.length, 2);
+  assert.equal(merged.some((e) => e.id === 'exp-deleted'), false);
+  // Tour nuevo ausente en backup aparece primero
+  assert.equal(merged[0].id, 'exp-brand-new');
+  // Fotos nuevas de public.experiences NO son pisadas por Data URI viejo del backup
+  const exp001 = merged.find((e) => e.id === 'exp-001');
+  assert.equal(exp001.coverImage.url, 'https://cdn.example.com/new-cover.webp');
+  assert.equal(exp001.gallery[0].url, 'https://cdn.example.com/new-gal-1.webp');
+  // Tarifa infantil faltante en tabla sí se rescata del backup
+  assert.equal(exp001.pricing.childPrice, 25000);
+  assert.equal(exp001.pricing.childMaxAge, 12);
+});
+
+test('matchesDestinationFilter reconoce IDs canónicos, clústeres y nombres legibles', () => {
+  const destList = [
+    { id: 'dest-cordillera-santiago', name: 'Cordillera de Santiago & Farellones' },
+    { id: 'dest-cajon-maipo', name: 'Cajón del Maipo' },
+    { id: 'dest-vinas', name: 'Valles Vitivinícolas' }
+  ];
+  assert.equal(matchesDestinationFilter('dest-cordillera-santiago', 'dest-cordillera-santiago', destList), true);
+  assert.equal(matchesDestinationFilter('Cordillera de Santiago', 'dest-cordillera-santiago', destList), true);
+  assert.equal(matchesDestinationFilter('Cajon del Maipo', 'dest-cajon-maipo', destList), true);
+  assert.equal(matchesDestinationFilter('dest-concha-y-toro', 'dest-vinas', destList), true);
+  assert.equal(matchesDestinationFilter('dest-santiago', 'dest-cajon-maipo', destList), false);
+});
+
+test('serviceGallery.ts conserva todas las imágenes únicas sin filtrar Unsplash en nuevos servicios', () => {
+  const svcGallerySource = fs.readFileSync(new URL('../src/shared/lib/serviceGallery.ts', import.meta.url), 'utf8');
+  assert.equal(svcGallerySource.includes("includes('images.unsplash.com')"), false);
+  const homeServicesSource = fs.readFileSync(new URL('../src/widgets/home-services/HomeServices.vue', import.meta.url), 'utf8');
+  assert.equal(homeServicesSource.includes('.slice(3, 5)'), false);
 });

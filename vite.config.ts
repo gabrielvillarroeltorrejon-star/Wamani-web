@@ -62,6 +62,9 @@ export default defineConfig(({ command, mode }) => {
               '/api/send-voucher': './api/send-voucher.js',
               '/api/email/send-voucher': './api/send-voucher.js',
               '/api/exchange-rates': './api/exchange-rates.js',
+              '/api/quotes': './api/quotes.js',
+              '/api/availability': './api/availability.js',
+              '/api/admin-content': './api/admin-content.js',
               '/api/health': './api/health.js'
             }
 

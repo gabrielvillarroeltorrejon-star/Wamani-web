@@ -9,18 +9,7 @@ export function getServiceSlideImages(service?: Partial<ServiceItem> | null): st
   if (!service) return [];
   const rawList = [service.coverImage, ...(Array.isArray(service.gallery) ? service.gallery : [])]
     .filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
-  const unique = Array.from(new Set(rawList));
-  if (unique.length <= 1) return unique;
-
-  const hasCustomGallery =
-    service.id === 'privadas' ||
-    service.id === 'grupales' ||
-    service.id === 'medida' ||
-    service.id === 'aliado' ||
-    service.id === 'transporte' ||
-    unique.some((url) => !url.includes('images.unsplash.com'));
-
-  return hasCustomGallery ? unique : [unique[0]];
+  return Array.from(new Set(rawList));
 }
 
 export function useServiceCardSlideshow(getItems: () => ServiceItem[] | undefined, intervalMs = 4200) {
