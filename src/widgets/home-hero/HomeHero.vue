@@ -14,7 +14,7 @@ const videoFailed = ref(false);
 
 let ctx: gsap.Context | null = null;
 
-const DEFAULT_HERO_VIDEO = '/hero-video.mp4?v=20261228';
+const DEFAULT_HERO_VIDEO = '/hero-video.mp4?v=20261228-2';
 
 const videoSrc = computed(() => {
   const url = (contentStore.content.home.hero.videoUrl || '').trim();
