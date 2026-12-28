@@ -11,35 +11,29 @@ const heroRef = ref<HTMLElement | null>(null);
 const mediaRef = ref<HTMLElement | null>(null);
 const videoRef = ref<HTMLVideoElement | null>(null);
 const videoFailed = ref(false);
-const videoReady = ref(false);
 
 let ctx: gsap.Context | null = null;
 
-const posterSrc = computed(() => {
-  return contentStore.content.home.hero.posterImage || '/hero-poster.jpg';
-});
+const DEFAULT_HERO_VIDEO = '/hero-video.mp4?v=20261228';
 
 const videoSrc = computed(() => {
   const url = (contentStore.content.home.hero.videoUrl || '').trim();
-  if (!url) return '/hero-video.mp4';
+  if (!url || url === '/hero-video.mp4') return DEFAULT_HERO_VIDEO;
   if (url.startsWith('https://') || url.startsWith('/')) {
     return url;
   }
-  return '/hero-video.mp4';
+  return DEFAULT_HERO_VIDEO;
 });
 
 watch(videoSrc, () => {
   videoFailed.value = false;
-  videoReady.value = false;
 });
 
 const handleVideoError = () => {
   videoFailed.value = true;
-  videoReady.value = false;
 };
 
 const handleVideoCanPlay = () => {
-  videoReady.value = true;
   forcePlay();
 };
 
@@ -88,9 +82,6 @@ onMounted(() => {
   }
 
   if (videoSrc.value && !prefersReduced) {
-    if (videoRef.value && videoRef.value.readyState >= 2) {
-      videoReady.value = true;
-    }
     forcePlay();
     window.addEventListener('touchstart', forcePlay, { once: true, passive: true });
     window.addEventListener('click', forcePlay, { once: true, passive: true });
@@ -107,18 +98,8 @@ onUnmounted(() => {
 
 <template>
   <section ref="heroRef" class="hero-section position-relative d-flex align-items-end overflow-hidden">
-    <!-- Capa Visual Cinematográfica con Parallax y Ken Burns sutil -->
+    <!-- Capa de Video Cinematográfico con Parallax sutil -->
     <div ref="mediaRef" class="hero-media-layer position-absolute top-0 start-0 w-100 h-100">
-      <img
-        :src="posterSrc"
-        alt="Paisaje andino de expediciones Wamani Experience en Chile"
-        width="1920"
-        height="1080"
-        fetchpriority="high"
-        decoding="sync"
-        class="hero-poster-img w-100 h-100 object-fit-cover"
-      />
-
       <video
         v-if="videoSrc && !videoFailed"
         ref="videoRef"
@@ -131,13 +112,10 @@ onUnmounted(() => {
         disablepictureinpicture
         disableremoteplayback
         preload="auto"
-        :poster="posterSrc"
         class="hero-video position-absolute top-0 start-0 w-100 h-100"
-        :class="{ 'is-ready': videoReady }"
         aria-label="Video de fondo de experiencias en la naturaleza"
         @loadeddata="handleVideoCanPlay"
         @canplay="handleVideoCanPlay"
-        @playing="videoReady = true"
         @error="handleVideoError"
       >
         <source :src="videoSrc" type="video/mp4" @error="handleVideoError">
@@ -189,36 +167,14 @@ onUnmounted(() => {
   will-change: transform;
 }
 
-.hero-poster-img {
-  object-fit: cover;
-  object-position: 50% 42%;
-  filter: contrast(1.04) saturate(1.02) brightness(0.96);
-  animation: heroKenBurns 26s ease-in-out infinite alternate;
-  transform-origin: center center;
-}
-
 .hero-video {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 42%;
-  opacity: 0;
-  transition: opacity 0.3s ease;
+  object-position: 50% 45%;
+  opacity: 1;
   pointer-events: none;
   filter: contrast(1.03) brightness(0.95);
-
-  &.is-ready {
-    opacity: 1;
-  }
-}
-
-@keyframes heroKenBurns {
-  0% {
-    transform: scale(1) translate3d(0, 0, 0);
-  }
-  100% {
-    transform: scale(1.06) translate3d(-0.8%, -0.8%, 0);
-  }
 }
 
 .hero-scrim {
@@ -279,12 +235,6 @@ onUnmounted(() => {
   max-width: 14ch;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .hero-poster-img {
-    animation: none;
-  }
-}
-
 @media (max-width: 767.98px) {
   .hero-section {
     height: 70svh;
@@ -296,9 +246,8 @@ onUnmounted(() => {
     }
   }
 
-  .hero-poster-img,
   .hero-video {
-    object-position: 76% 32%;
+    object-position: 50% 45%;
   }
 
   .hero-brand-logo {
